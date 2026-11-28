@@ -213,34 +213,47 @@ impl Lines {
     pub fn observe(&mut self, mains2_enabled: bool, windows: [PowerState; 2], now_ms: u64) -> Vec<(Line, Change)> {
         let [mains_window, mains2_window] = windows;
         let mains = self.mains.observe(mains_window, now_ms);
-        let mut changes: Vec<_> = mains.map(|event| (Line::Mains, Change::Confirmed(event))).into_iter().collect();
-        let mains2 = match (self.mains2.as_mut(), mains2_enabled) {
-            (None, false) => return changes,
-            (Some(_), false) => {
-                self.mains2 = None;
-                changes.push((Line::Mains2, Change::Off));
-                return changes;
-            }
-            (Some(detector), true) => detector,
-            (None, true) => self.mains2.insert(Detector::new(self.confirm_windows)),
-        };
         let mains_on = self.mains.state() == Some(PowerState::Present) && mains_window == PowerState::Present;
-        let event = match mains {
-            Some(event) => {
-                let state = match event.state {
-                    PowerState::Present => mains2_window,
-                    PowerState::Absent => PowerState::Absent,
-                };
-                mains2.settle(state, event.at_ms)
-            }
-            None if mains_on => mains2.observe(mains2_window, now_ms),
-            None => {
-                mains2.hold();
-                None
-            }
+        let mains2 = match self.switch_mains2(mains2_enabled) {
+            Ok(Some(detector)) => step_mains2(detector, mains, mains_on, mains2_window, now_ms).map(Change::Confirmed),
+            Ok(None) => None,
+            Err(off) => Some(off),
         };
-        changes.extend(event.map(|event| (Line::Mains2, Change::Confirmed(event))));
-        changes
+        let mains = mains.map(|event| (Line::Mains, Change::Confirmed(event)));
+        mains.into_iter().chain(mains2.map(|change| (Line::Mains2, change))).collect()
+    }
+
+    /// The second input's detector while it is on; `Err(Change::Off)` the
+    /// moment it is switched off.
+    fn switch_mains2(&mut self, enabled: bool) -> Result<Option<&mut Detector>, Change> {
+        match (self.mains2.is_some(), enabled) {
+            (true, false) => {
+                self.mains2 = None;
+                Err(Change::Off)
+            }
+            (false, true) => Ok(Some(self.mains2.insert(Detector::new(self.confirm_windows)))),
+            _ => Ok(self.mains2.as_mut()),
+        }
+    }
+}
+
+/// The second input's window: settled by a mains change, watched on its
+/// own while the mains is on, held otherwise.
+fn step_mains2(
+    detector: &mut Detector,
+    mains: Option<PowerEvent>,
+    mains_on: bool,
+    window: PowerState,
+    now_ms: u64,
+) -> Option<PowerEvent> {
+    match mains {
+        Some(PowerEvent { state: PowerState::Present, at_ms, .. }) => detector.settle(window, at_ms),
+        Some(PowerEvent { state: PowerState::Absent, at_ms, .. }) => detector.settle(PowerState::Absent, at_ms),
+        None if mains_on => detector.observe(window, now_ms),
+        None => {
+            detector.hold();
+            None
+        }
     }
 }
 

@@ -125,15 +125,11 @@ impl Settings {
     }
 
     pub fn save_wifi(&self, wifi: WifiCredentials) -> anyhow::Result<()> {
-        self.write(WIFI, &wifi.to_form())?;
-        *self.wifi.write().unwrap() = Some(wifi);
-        Ok(())
+        self.keep(WIFI, Some(wifi.to_form()), &self.wifi, Some(wifi))
     }
 
     pub fn save_bot(&self, bot: Bot) -> anyhow::Result<()> {
-        self.write(BOT, &bot.to_form())?;
-        *self.bot.write().unwrap() = Some(bot);
-        Ok(())
+        self.keep(BOT, Some(bot.to_form()), &self.bot, Some(bot))
     }
 
     /// Changes one field of the texts (see Messages::set) and stores only it.
@@ -155,14 +151,7 @@ impl Settings {
 
     /// `None` opens the page to everyone again.
     pub fn save_password(&self, password: Option<PasswordHash>) -> anyhow::Result<()> {
-        match &password {
-            Some(hash) => self.write(PASSWORD, &hash.to_stored())?,
-            None => {
-                self.nvs.lock().unwrap().remove(PASSWORD)?;
-            }
-        }
-        *self.password.write().unwrap() = password;
-        Ok(())
+        self.keep(PASSWORD, password.as_ref().map(PasswordHash::to_stored), &self.password, password)
     }
 
     pub fn last_ip(&self) -> Option<String> {
@@ -181,14 +170,7 @@ impl Settings {
 
     /// `None` stops reading any BMS.
     pub fn save_battery(&self, battery: Option<Battery>) -> anyhow::Result<()> {
-        match &battery {
-            Some(battery) => self.write(BATTERY, &battery.to_form())?,
-            None => {
-                self.nvs.lock().unwrap().remove(BATTERY)?;
-            }
-        }
-        *self.battery.write().unwrap() = battery;
-        Ok(())
+        self.keep(BATTERY, battery.as_ref().map(Battery::to_form), &self.battery, battery)
     }
 
     pub fn divider(&self) -> Option<Divider> {
@@ -197,9 +179,7 @@ impl Settings {
 
     /// `None`: no divider fitted, the battery voltage is not read.
     pub fn save_divider(&self, divider: Option<Divider>) -> anyhow::Result<()> {
-        self.write(DIVIDER, &Divider::to_stored(divider))?;
-        *self.divider.write().unwrap() = divider;
-        Ok(())
+        self.keep(DIVIDER, Some(Divider::to_stored(divider)), &self.divider, divider)
     }
 
     /// The second mains input, `None` while it is switched off.
@@ -213,14 +193,7 @@ impl Settings {
 
     /// `None` switches the second input off.
     pub fn save_mains2(&self, mains2: Option<Mains2>) -> anyhow::Result<()> {
-        match &mains2 {
-            Some(mains2) => self.write(MAINS2, &mains2.to_form())?,
-            None => {
-                self.nvs.lock().unwrap().remove(MAINS2)?;
-            }
-        }
-        *self.mains2.write().unwrap() = mains2;
-        Ok(())
+        self.keep(MAINS2, mains2.as_ref().map(Mains2::to_form), &self.mains2, mains2)
     }
 
     pub fn remote(&self) -> RemoteSettings {
@@ -239,9 +212,7 @@ impl Settings {
     }
 
     pub fn save_remote(&self, remote: RemoteSettings) -> anyhow::Result<()> {
-        self.write(REMOTE, &remote.to_form())?;
-        *self.remote.write().unwrap() = remote;
-        Ok(())
+        self.keep(REMOTE, Some(remote.to_form()), &self.remote, remote)
     }
 
     /// Who this device is to the remote server: the id comes from the
@@ -308,6 +279,19 @@ impl Settings {
 
     pub(super) fn write(&self, key: &str, value: &str) -> anyhow::Result<()> {
         self.nvs.lock().unwrap().set_str(key, value)?;
+        Ok(())
+    }
+
+    /// Stores `stored` under `key` (`None` removes the key), then holds
+    /// `value` in memory: what is held has always been stored first.
+    fn keep<T>(&self, key: &str, stored: Option<String>, slot: &RwLock<T>, value: T) -> anyhow::Result<()> {
+        match stored {
+            Some(stored) => self.write(key, &stored)?,
+            None => {
+                self.nvs.lock().unwrap().remove(key)?;
+            }
+        }
+        *slot.write().unwrap() = value;
         Ok(())
     }
 }
