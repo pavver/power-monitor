@@ -22,7 +22,6 @@ pub enum SettingsError {
     DeviceName,
     BmsAddress,
     Divider,
-    Mains2Name,
     MqttHost,
     MqttPort,
     MqttLogin,
@@ -46,7 +45,6 @@ impl fmt::Display for SettingsError {
             SettingsError::Divider => {
                 f.write_str("Опір резисторів — ціле число ом від 1 до 100 000 000, наприклад 330000 і 10000.")
             }
-            SettingsError::Mains2Name => f.write_str("Назва другого входу має бути від 1 до 32 символів."),
             SettingsError::MqttHost => f.write_str("Адреса брокера MQTT — до 64 символів без пробілів."),
             SettingsError::MqttPort => f.write_str("Порт брокера MQTT — число від 1 до 65535."),
             SettingsError::MqttLogin => f.write_str("Логін і пароль MQTT — до 64 символів."),
@@ -192,31 +190,6 @@ impl Divider {
         let total = u64::from(self.top_ohm) + u64::from(self.bottom_ohm);
         let mv = u64::from(pin_mv) * total / u64::from(self.bottom_ohm);
         u32::try_from(mv).unwrap_or(u32::MAX)
-    }
-}
-
-/// The second mains input, watched where the user wired it (past the main
-/// breaker, an RCD, …); only an enabled input has a name, and only an
-/// enabled one is watched: an unwired pin would read as "no voltage".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Mains2 {
-    name: String,
-}
-
-impl Mains2 {
-    /// Reads `name`, 1 to 32 characters once trimmed.
-    pub fn from_form(body: &str) -> Result<Self, SettingsError> {
-        let fields = form::parse(body);
-        let name = messages::short_name(form::field(&fields, "name")).ok_or(SettingsError::Mains2Name)?;
-        Ok(Self { name })
-    }
-
-    pub fn to_form(&self) -> String {
-        form::encode(&[("name", &self.name)])
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
     }
 }
 
@@ -452,20 +425,5 @@ mod tests {
         for (error, text) in cases {
             assert_eq!(error.to_string(), text);
         }
-    }
-
-    #[test]
-    fn mains2_keeps_a_trimmed_name_across_storage() {
-        let mains2 = Mains2::from_form(&form::encode(&[("name", " УЗО ")])).unwrap();
-        assert_eq!(mains2.name(), "УЗО");
-        assert_eq!(Mains2::from_form(&mains2.to_form()), Ok(mains2));
-    }
-
-    #[test]
-    fn mains2_needs_a_name_of_1_to_32_characters() {
-        for name in ["", "   ", &"я".repeat(33)] {
-            assert_eq!(Mains2::from_form(&form::encode(&[("name", name)])), Err(SettingsError::Mains2Name), "{name}");
-        }
-        assert!(Mains2::from_form(&form::encode(&[("name", &"я".repeat(32))])).is_ok());
     }
 }

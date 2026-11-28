@@ -16,7 +16,7 @@ use power_core::outbox::Outbox;
 use power_core::power::{Kept, Line, PowerState};
 use power_core::settings::Bot;
 use power_core::telegram::Outcome;
-use power_core::texts::{self, Mains2Reading, Values};
+use power_core::texts::{self, Values};
 
 use crate::bms::Bms;
 use crate::mqtt::Ha;
@@ -128,7 +128,7 @@ impl Notifier {
                 *match line {
                     Line::Mains => &mut self.mains,
                     Line::Mains2 => &mut self.mains2,
-                } = state;
+                } = Some(state);
                 if self.settings.status_config().important.iter().any(|name| name == line.name()) {
                     self.live.important_changed();
                 }
@@ -142,13 +142,12 @@ impl Notifier {
     /// templates' values.
     fn measure(&mut self) -> Values {
         let device = self.settings.with_messages(|messages| messages.device_name().to_string());
-        let mains2 = self.settings.mains2();
         let reading = self.settings.battery().and_then(|_| self.bms.recent_reading(BMS_MAX_AGE));
         let ip = self.ip.clone();
         let snap = texts::Snapshot {
             device: &device,
             mains: self.mains,
-            mains2: mains2.as_ref().map(|m| Mains2Reading { name: m.name(), state: self.mains2 }),
+            mains2: self.mains2.filter(|_| crate::MAINS2),
             ip: ip.as_deref(),
             voltage_mv: self.voltmeter.battery_mv(),
             bms: reading.as_ref(),

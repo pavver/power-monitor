@@ -191,15 +191,14 @@ fn connect(settings: &Mqtt, id: &str) -> Result<Link, String> {
 }
 
 /// What the announcements are made from.
-fn announced<'a>(settings: &Settings, status: &'a Status, snap: &Snapshot<'a>, id: &'a str) -> (Device<'a>, Fitted<'a>) {
-    let mains2 = snap.mains2.map(|m| m.name);
+fn announced<'a>(settings: &Settings, status: &'a Status, snap: &Snapshot<'a>, id: &'a str) -> (Device<'a>, Fitted) {
     let device = Device {
         id,
         name: snap.device,
         version: &status.firmware().version,
         url: settings.last_ip().map(|ip| format!("http://{ip}/")),
     };
-    let fitted = Fitted { mains2, divider: settings.divider().is_some() };
+    let fitted = Fitted { mains2: crate::MAINS2, divider: settings.divider().is_some() };
     (device, fitted)
 }
 

@@ -62,6 +62,7 @@ impl Settings {
             Some(stored) => {
                 let tmpls = Templates::from_stored(&stored);
                 let n = auto.get_u32(N_KEY).ok().flatten().unwrap_or(0);
+                migrate(tpl, auto, nvs, &tmpls, n)?;
                 let mut autos = Vec::new();
                 let lib = TplNvsLib(tpl);
                 for i in 0..n {
@@ -274,4 +275,31 @@ impl Library for Settings {
         with(text);
         true
     }
+}
+
+/// Brings what an older firmware stored up to the current variable names,
+/// before anything is parsed. Writes only what changes.
+fn migrate(
+    tpl: &EspNvs<NvsDefault>,
+    auto: &EspNvs<NvsDefault>,
+    nvs: &EspNvs<NvsDefault>,
+    tmpls: &Templates,
+    automations: u32,
+) -> anyhow::Result<()> {
+    let stored = |store: &EspNvs<NvsDefault>, key: &str| read(store, key, |s| Ok::<_, ()>(s.to_string()));
+    for name in tmpls.names() {
+        if let Some(text) = stored(tpl, name).and_then(|text| texts::migrate::template(name, &text)) {
+            tpl.set_str(name, &text)?;
+        }
+    }
+    for i in 0..automations {
+        let key = format!("a{i}");
+        if let Some(form) = stored(auto, &key).and_then(|form| texts::migrate::automation(&form)) {
+            auto.set_str(&key, &form)?;
+        }
+    }
+    if let Some(form) = stored(nvs, STATUS_CFG).and_then(|form| texts::migrate::status_config(&form)) {
+        nvs.set_str(STATUS_CFG, &form)?;
+    }
+    Ok(())
 }

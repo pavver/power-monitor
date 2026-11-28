@@ -7,7 +7,7 @@
 #   ./flash.sh --no-monitor    do not open the monitor after flashing
 #   ./flash.sh --image         only build the images: power-monitor.bin for the web
 #                              OTA update, power-monitor-full.bin for a first flash at 0x0
-#   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…
+#   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…, MAINS2=1 (input 2 wired)
 #                              defaults built in for new devices (see README)
 set -euo pipefail
 

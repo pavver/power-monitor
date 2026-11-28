@@ -1,6 +1,6 @@
 //! Samples both optocouplers once per millisecond and hands each window to
 //! `Lines`: the mains right after the meter, and the second input wherever
-//! the user wired it, watched only while it is switched on.
+//! the user wired it, watched only when built in (`MAINS2=1`).
 
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -8,9 +8,8 @@ use std::sync::Arc;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Input, InputPin, PinDriver, Pull};
 use power_core::message::Notice;
-use power_core::power::{Change, Kept, Line, Lines, PowerState};
+use power_core::power::{Kept, Line, Lines, PowerEvent, PowerState};
 
-use crate::settings::Settings;
 use crate::status::{now_ms, Status};
 
 /// Samples per window, one per FreeRTOS tick (1 ms, see sdkconfig.defaults).
@@ -25,7 +24,6 @@ pub fn spawn(
     pins: (impl InputPin + 'static, impl InputPin + 'static),
     notices: Sender<Notice>,
     status: Arc<Status>,
-    settings: Arc<Settings>,
     kept: Kept,
 ) -> anyhow::Result<()> {
     let inputs: Inputs = [PinDriver::input(pins.0, Pull::Up)?, PinDriver::input(pins.1, Pull::Up)?];
@@ -35,31 +33,22 @@ pub fn spawn(
             status.set_power(line, Some((state, None)));
         }
     }
-    let mut lines = Lines::new(CONFIRM_WINDOWS, kept, settings.mains2_enabled());
+    let mut lines = Lines::new(CONFIRM_WINDOWS, kept, crate::MAINS2);
     crate::tasks::spawn("sensor", 3 * 1024, move || loop {
         let started_ms = now_ms();
         let windows = window(&inputs);
-        for (line, change) in lines.observe(settings.mains2_enabled(), windows, started_ms) {
-            tell(line, change, &status, &notices);
+        for (line, event) in lines.observe(windows, started_ms) {
+            tell(line, event, &status, &notices);
         }
     })?;
     Ok(())
 }
 
-fn tell(line: Line, change: Change, status: &Status, notices: &Sender<Notice>) {
-    log::info!("{} {change:?}", line.name());
-    let state = match change {
-        Change::Confirmed(event) => {
-            status.set_power(line, Some((event.state, event.began_ms())));
-            Some(event.state)
-        }
-        Change::Off => {
-            status.set_power(line, None);
-            None
-        }
-    };
+fn tell(line: Line, event: PowerEvent, status: &Status, notices: &Sender<Notice>) {
+    log::info!("{} {event:?}", line.name());
+    status.set_power(line, Some((event.state, event.began_ms())));
     // Nobody listens until the bot is configured; that is fine.
-    let _ = notices.send(Notice::Power { line, state });
+    let _ = notices.send(Notice::Power { line, state: event.state });
 }
 
 #[cfg(not(mock_mains))]

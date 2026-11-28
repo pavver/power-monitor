@@ -112,7 +112,6 @@ impl Status {
         let telegram = self.telegram.lock().unwrap().clone();
         let mqtt = self.mqtt();
         let power = self.power_shown(Line::Mains);
-        let mains2 = settings.mains2();
         let setup_ap = self.setup_ap.lock().unwrap().clone();
         // Asked before the texts are locked: no other lock is taken under it.
         let (stage, password_set) = (settings.stage(), settings.password().is_some());
@@ -120,7 +119,7 @@ impl Status {
             let state = api::State {
                 stage,
                 power,
-                mains2: mains2.as_ref().map(|m| Mains2 { name: m.name(), power: self.power_shown(Line::Mains2) }),
+                mains2: crate::MAINS2.then(|| Mains2 { power: self.power_shown(Line::Mains2) }),
                 link: &link,
                 setup_ap: setup_ap.as_ref(),
                 telegram: &telegram,

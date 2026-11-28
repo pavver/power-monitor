@@ -84,10 +84,9 @@ impl Power {
     }
 }
 
-/// The second mains input as the page shows it.
+/// Input 2 as the page shows it, when built in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Mains2<'a> {
-    pub name: &'a str,
+pub struct Mains2 {
     /// `None` until its first state is confirmed.
     pub power: Option<Power>,
 }
@@ -107,7 +106,7 @@ pub struct State<'a> {
     /// `None` until the first state is confirmed.
     pub power: Option<Power>,
     /// The second input; `None` while it is switched off.
-    pub mains2: Option<Mains2<'a>>,
+    pub mains2: Option<Mains2>,
     pub link: &'a Link,
     /// The setup access point while it is up.
     pub setup_ap: Option<&'a SetupAp>,
@@ -169,7 +168,7 @@ mod tests {
         let state = State {
             stage: Stage::Dashboard,
             power: Some(Power::new(PowerState::Present, Some(2 * 3_600_000 + 60_000))),
-            mains2: Some(Mains2 { name: "УЗО", power: Some(Power::new(PowerState::Absent, None)) }),
+            mains2: Some(Mains2 { power: Some(Power::new(PowerState::Absent, None)) }),
             link: &link,
             setup_ap: None,
             telegram: "ok",
@@ -186,7 +185,7 @@ mod tests {
         assert_eq!(value["remote"], json!({"phase": "off"}));
         assert_eq!(value["stage"], json!("dashboard"));
         assert_eq!(value["power"], json!({"present": true, "lasted": "2 год 1 хв"}));
-        assert_eq!(value["mains2"], json!({"name": "УЗО", "power": {"present": false, "lasted": "🤷‍♂️"}}));
+        assert_eq!(value["mains2"], json!({"power": {"present": false, "lasted": "🤷‍♂️"}}));
         assert_eq!(value["mqtt"], json!("вимкнено"));
         assert_eq!(value["link"], json!({"state": "connected", "ssid": "Home", "ip": "192.168.1.5"}));
         assert_eq!(value["setup_ap"], json!(null));

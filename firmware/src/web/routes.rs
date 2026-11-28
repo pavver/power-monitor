@@ -10,7 +10,7 @@ use power_core::auth::{expired_cookie, NewPassword, PasswordHash};
 use power_core::form;
 use power_core::remote::RemoteSettings;
 use power_core::power::Line;
-use power_core::settings::{Battery, Bot, Divider, Mains2, WifiCredentials};
+use power_core::settings::{Battery, Bot, Divider, WifiCredentials};
 
 use super::{
     accept, deny, get, json, json_text, login, planned_restart, post, post_text, read_body, respond, restart_soon,
@@ -351,22 +351,6 @@ pub(super) fn battery(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) ->
     })
 }
 
-/// The second mains input: switched on with a name, or off.
-pub(super) fn mains2(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
-    let dev = d.clone();
-    post(server, auth, "/api/mains2", move |body| {
-        let mains2 = Mains2::from_form(body).map_err(|e| e.to_string())?;
-        dev.settings.save_mains2(Some(mains2)).map_err(|e| e.to_string())?;
-        json(&"saved")
-    })?;
-
-    let dev = d.clone();
-    post(server, auth, "/api/mains2/off", move |_| {
-        dev.settings.save_mains2(None).map_err(|e| e.to_string())?;
-        json(&"off")
-    })
-}
-
 /// Remote support.
 pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
@@ -482,11 +466,10 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
     } else {
         None
     };
-    let mains2 = dev.settings.mains2();
     let snap = power_core::texts::Snapshot {
         device: &device_name,
         mains: dev.status.power(Line::Mains),
-        mains2: mains2.as_ref().map(|m| power_core::texts::Mains2Reading { name: m.name(), state: dev.status.power(Line::Mains2) }),
+        mains2: dev.status.power(Line::Mains2).filter(|_| crate::MAINS2),
         ip: last_ip.as_deref(),
         voltage_mv: dev.voltmeter.battery_mv(),
         bms: bms_reading.as_ref(),

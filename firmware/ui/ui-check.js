@@ -10,7 +10,7 @@ const exe = fs.readdirSync(process.env.HOME + "/.cache/ms-playwright/chromium_he
   .filter(d => d.startsWith("chrome")).map(d => path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228", d, "chrome-headless-shell"))[0];
 
 const DEFAULT_TEMPLATES = [
-  { name: "svitlo", text: "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}" },
+  { name: "svitlo", text: "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}" },
   { name: "battery_icon", text: "{!bms_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}" },
   { name: "battery", text: "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
   { name: "runtime", text: "{bms_runtime?\n⏳ Вистачить на ~{bms_runtime}}{bms_charge_time?\n⏳ До повного ~{bms_charge_time}}" },
@@ -31,7 +31,7 @@ const DEFAULT_AUTOMATIONS = [
 
 const DEFAULT_STATUS_CONFIG = {
   every: 300,
-  important: ["mains", "mains2"],
+  important: ["mains1", "mains2"],
   bottom: true
 };
 
@@ -45,7 +45,7 @@ function device() {
     mqttSaved: [],
     texts: {
       values: [
-        "device", "mains", "mains2", "mains2_name", "ip", "battery_voltage",
+        "device", "mains1", "mains2", "ip", "battery_voltage",
         "bms_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power", "bms_runtime", "bms_charge_time",
         "time", "date"
       ],
@@ -124,11 +124,6 @@ function route(page, dev) {
       }, 1500);
       return json("scanning");
     }
-    if (url.pathname === "/api/mains2") {
-      dev.mains2Saved = Object.fromEntries(new URLSearchParams(route.request().postData()));
-      dev.mains2 = { name: dev.mains2Saved.name, power: { present: false, lasted: "2 хв" } };
-      return json("saved");
-    }
     if (url.pathname === "/api/mqtt") {
       if (route.request().method() === "POST") {
         const form = Object.fromEntries(new URLSearchParams(route.request().postData()));
@@ -139,7 +134,6 @@ function route(page, dev) {
       }
       return json(dev.mqtt);
     }
-    if (url.pathname === "/api/mains2/off") { dev.mains2 = null; return json("off"); }
     if (url.pathname === "/api/remote") {
       dev.remoteSaved = Object.fromEntries(new URLSearchParams(route.request().postData()));
       const on = dev.remoteSaved.enabled === "1";
@@ -174,7 +168,7 @@ function route(page, dev) {
       });
     }
     if (url.pathname === "/api/values") {
-      return json(Object.fromEntries(dev.texts.values.map(n => [n, n === "mains" ? "on" : n === "bms_soc" ? "85" : n === "bms_energy" ? "4.28" : null])));
+      return json(Object.fromEntries(dev.texts.values.map(n => [n, n === "mains1" ? "on" : n === "bms_soc" ? "85" : n === "bms_energy" ? "4.28" : null])));
     }
     if (url.pathname === "/api/template") {
       const name = url.searchParams.get("name");
@@ -210,8 +204,8 @@ function route(page, dev) {
         .replace(/\{bms_soc\}/g, "85")
         .replace(/\{ip\}/g, "192.168.1.50")
         .replace(/\{battery_voltage\}/g, "12.45")
-        .replace(/\{mains=on\?([^}]*)\}/g, "$1")
-        .replace(/\{mains=off\?[^}]*\}/g, "")
+        .replace(/\{mains1=on\?([^}]*)\}/g, "$1")
+        .replace(/\{mains1=off\?[^}]*\}/g, "")
         .replace(/\\n/g, "\n");
       return json({ text: rendered });
     }
@@ -464,7 +458,7 @@ async function runMessages() {
   await page.fill("#a-hyst", "0.2");
   await page.click("#a-cond-add");
   await page.waitForSelector("#a-conditions input");
-  await page.fill("#a-conditions input", "mains=off");
+  await page.fill("#a-conditions input", "mains1=off");
   await pick(page, "#a-do", "send");
   await page.fill("#a-area", "Акумулятор розряджено: {battery_voltage} В");
   await page.click("#a-save");
@@ -514,7 +508,7 @@ async function runMessages() {
     && autoRows.length === 1
     && dev.automationSaved && dev.automationSaved.on === "below" && dev.automationSaved.sensor === "battery_voltage"
       && dev.automationSaved.threshold === 11.5 && dev.automationSaved.hysteresis === 0.2
-      && dev.automationSaved.if[0] === "mains=off" && dev.automationSaved.text === "Акумулятор розряджено: {battery_voltage} В"
+      && dev.automationSaved.if[0] === "mains1=off" && dev.automationSaved.text === "Акумулятор розряджено: {battery_voltage} В"
     && autoRowsAfter.length === 2;
 
   if (!ok) process.exitCode = 1;
@@ -573,6 +567,7 @@ async function runRemote() {
 
 /* The second input: off and unseen by default; switched on it takes a
    name (the placeholder if none is typed) and shows on the dashboard. */
+/* Input 2 is a build option: one input says "light", two say which is which. */
 async function runMains2() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -583,33 +578,20 @@ async function runMains2() {
   await route(page, dev);
   await page.goto("http://192.168.1.50/");
   await page.waitForSelector("#s-dashboard.on");
-  const hiddenWhileOff = await page.$eval("#mains2-row", n => n.classList.contains("hidden"));
-  await page.click('[data-go="settings"]');
-  await page.waitForSelector("#s-settings.on");
-  await page.click("#mains2-switch");
-  await page.waitForFunction(() => document.getElementById("mains2-switch").getAttribute("aria-checked") === "true", null, { timeout: 6000 });
-  const defaultName = dev.mains2Saved && dev.mains2Saved.name;
-  await page.fill("#mains2-name", "УЗО кухні");
-  await page.click("#mains2-save");
-  await page.waitForFunction(() => document.getElementById("mains2-msg").textContent.includes("збережено"), null, { timeout: 6000 });
-  await page.$eval("#mains2-card", n => n.scrollIntoView());
-  await page.screenshot({ path: OUT + "/mains2-0-settings.png" });
-  await page.click('[data-go="dashboard"]');
-  await page.waitForSelector("#s-dashboard.on");
-  await page.waitForFunction(() => document.getElementById("mains2-text").textContent.includes("КУХНІ"), null, { timeout: 6000 });
-  const row = await page.$eval("#mains2-text", n => n.textContent);
+  await page.waitForFunction(() => document.getElementById("power-text").textContent === "СВІТЛО Є", null, { timeout: 6000 });
+  const one = await page.$eval("#power-text", n => n.textContent);
+  const hiddenWithOne = await page.$eval("#mains2-row", n => n.classList.contains("hidden"));
+  const noCard = await page.$("#mains2-card") === null && await page.$("#mains2-switch") === null;
+  dev.mains2 = { power: { present: false, lasted: "2 хв" } };
+  await page.waitForFunction(() => document.getElementById("mains2-text").textContent.includes("МЕРЕЖА 2"), null, { timeout: 6000 });
+  const rows = [await page.$eval("#power-text", n => n.textContent), await page.$eval("#mains2-text", n => n.textContent)];
   const badge = await page.$eval("#mains2-badge", n => n.className);
-  await page.screenshot({ path: OUT + "/mains2-1-dashboard.png" });
-  await page.click('[data-go="settings"]');
-  await page.waitForSelector("#s-settings.on");
-  await page.click("#mains2-switch");
-  await page.waitForFunction(() => document.getElementById("mains2-switch").getAttribute("aria-checked") === "false", null, { timeout: 6000 });
-  const hiddenAgain = await page.$eval("#mains2-row", n => n.classList.contains("hidden"));
+  await page.screenshot({ path: OUT + "/mains2-dashboard.png" });
   await browser.close();
-  const ok = errors.length === 0 && hiddenWhileOff && defaultName === "ввідний автомат"
-    && dev.mains2 === null && row === "УЗО КУХНІ: НАПРУГИ НЕМАЄ" && badge.includes("alarm") && hiddenAgain;
+  const ok = errors.length === 0 && one === "СВІТЛО Є" && hiddenWithOne && noCard
+    && rows[0] === "МЕРЕЖА 1: НАПРУГА Є" && rows[1] === "МЕРЕЖА 2: НАПРУГИ НЕМАЄ" && badge.includes("alarm");
   if (!ok) process.exitCode = 1;
-  console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ hiddenWhileOff, defaultName, row, badge, hiddenAgain, errors }));
+  console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, noCard, rows, badge, errors }));
 }
 
 /* Home Assistant: defaults shown, the switch saves, the password goes out only when typed. */

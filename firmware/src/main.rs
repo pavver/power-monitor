@@ -7,6 +7,9 @@
 mod bms;
 mod clock;
 mod mqtt;
+
+/// Input 2 is wired and watched: `MAINS2=1` at build time.
+pub const MAINS2: bool = cfg!(mains2);
 mod network;
 mod notifier;
 mod ota;
@@ -59,7 +62,7 @@ fn main() -> anyhow::Result<()> {
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(&settings)?;
     let pins = (peripherals.pins.gpio4, peripherals.pins.gpio27);
-    sensor::spawn(pins, notices.clone(), status.clone(), settings.clone(), kept)?;
+    sensor::spawn(pins, notices.clone(), status.clone(), kept)?;
     notifier::spawn(inbox, settings.clone(), status.clone(), bms.clone(), voltmeter.clone(), kept)?;
     let network = network::start(peripherals.modem, sys_loop, nvs, settings.clone(), status.clone(), notices)?;
     let remote = remote::Remote::start(settings.clone(), status.clone())?;
@@ -89,7 +92,7 @@ fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
 fn kept_power(settings: &Settings) -> anyhow::Result<Kept> {
     let planned = ResetReason::get() == ResetReason::Software;
     let take = |line| Ok::<_, anyhow::Error>(settings.take_kept_power(line)?.filter(|_| planned));
-    let mains2 = take(Line::Mains2)?.filter(|_| settings.mains2_enabled());
+    let mains2 = take(Line::Mains2)?.filter(|_| MAINS2);
     Ok(Kept { mains: take(Line::Mains)?, mains2 })
 }
 

@@ -24,7 +24,7 @@ pub fn format_duration(ms: u64) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
     /// A line's confirmed state; `None` once the second input is switched off.
-    Power { line: Line, state: Option<PowerState> },
+    Power { line: Line, state: PowerState },
     /// The device got a new address on the home network.
     Address(String),
 }

@@ -7,7 +7,7 @@ use autotext::status::StatusConfig;
 pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     (
         "svitlo",
-        "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
+        "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}",
     ),
     (
         "battery_icon",
@@ -56,7 +56,7 @@ pub fn default_automations() -> Vec<Automation> {
 pub fn default_status_config() -> StatusConfig {
     StatusConfig {
         every_ms: 300_000,
-        important: vec!["mains".to_string(), "mains2".to_string()],
+        important: vec!["mains1".to_string(), "mains2".to_string()],
         keep_at_bottom: true,
     }
 }
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(rendered, expected);
     }
 
-    fn divider_snapshot<'a>(mains: PowerState, mains2: Option<values::Mains2Reading<'a>>) -> Snapshot<'a> {
+    fn divider_snapshot<'a>(mains: PowerState, mains2: Option<PowerState>) -> Snapshot<'a> {
         Snapshot {
             device: "Дім",
             mains: Some(mains),
@@ -224,14 +224,14 @@ mod tests {
         }
     }
 
-    fn uzo(state: PowerState) -> Option<values::Mains2Reading<'static>> {
-        Some(values::Mains2Reading { name: "УЗО", state: Some(state) })
+    fn uzo(state: PowerState) -> Option<PowerState> {
+        Some(state)
     }
 
     #[test]
     fn status_tells_the_second_input_tripped_while_mains_is_on() {
         let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Absent)));
-        assert_eq!(rendered, "Дім: УЗО вибило ❗\n🔋 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа 2 вимкнена ❗\n🔋 12.45 В");
     }
 
     #[test]
@@ -248,23 +248,20 @@ mod tests {
     }
 
     #[test]
-    fn mains_is_on_while_the_second_input_is_off_in_settings_or_not_yet_known() {
-        let unknown = Some(values::Mains2Reading { name: "УЗО", state: None });
-        for mains2 in [None, unknown] {
-            let rendered = render_status(&divider_snapshot(PowerState::Present, mains2));
-            assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
-        }
+    fn mains_is_on_while_the_second_input_is_not_built_in_or_not_yet_known() {
+        let rendered = render_status(&divider_snapshot(PowerState::Present, None));
+        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
     }
 
     #[test]
     fn a_change_of_either_input_is_important() {
-        assert_eq!(default_status_config().important, vec!["mains".to_string(), "mains2".to_string()]);
+        assert_eq!(default_status_config().important, vec!["mains1".to_string(), "mains2".to_string()]);
     }
 
     fn discharging_snapshot<'a>(
         bms: &'a jk::Reading,
         mains: PowerState,
-        mains2: Option<values::Mains2Reading<'a>>,
+        mains2: Option<PowerState>,
     ) -> Snapshot<'a> {
         Snapshot { device: "Дім", mains: Some(mains), mains2, ip: None, voltage_mv: None, bms: Some(bms), local: None }
     }

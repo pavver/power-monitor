@@ -27,9 +27,9 @@ pub struct Device<'a> {
 
 /// What is fitted and switched on: only that is announced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Fitted<'a> {
-    /// The second input's name while it is switched on.
-    pub mains2: Option<&'a str>,
+pub struct Fitted {
+    /// Input 2 is built in.
+    pub mains2: bool,
     pub divider: bool,
 }
 
@@ -59,9 +59,8 @@ struct Entity {
 }
 
 const ENTITIES: [Entity; 3] = [
-    Entity { key: "mains", binary: true, name: "Мережа", unit: None, class: Some("power"), needs: Needs::Always },
-    // Named as the user named the input.
-    Entity { key: "mains2", binary: true, name: "", unit: None, class: Some("power"), needs: Needs::Mains2 },
+    Entity { key: "mains1", binary: true, name: "Мережа 1", unit: None, class: Some("power"), needs: Needs::Always },
+    Entity { key: "mains2", binary: true, name: "Мережа 2", unit: None, class: Some("power"), needs: Needs::Mains2 },
     Entity { key: "battery_voltage", binary: false, name: "Напруга акумулятора", unit: Some("V"), class: Some("voltage"), needs: Needs::Divider },
 ];
 
@@ -73,19 +72,20 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
         .map(|entity| {
             let component = if entity.binary { "binary_sensor" } else { "sensor" };
             let topic = format!("{DISCOVERY_PREFIX}/{component}/{}/{}/config", device.id, entity.key);
-            let payload = match entity.needs {
-                Needs::Always => Some(announce(entity, entity.name, device)),
-                Needs::Mains2 => fitted.mains2.map(|name| announce(entity, name, device)),
-                Needs::Divider => fitted.divider.then(|| announce(entity, entity.name, device)),
+            let fitted_here = match entity.needs {
+                Needs::Always => true,
+                Needs::Mains2 => fitted.mains2,
+                Needs::Divider => fitted.divider,
             };
+            let payload = fitted_here.then(|| announce(entity, device));
             (topic, payload.map(|payload| payload.to_string()).unwrap_or_default())
         })
         .collect()
 }
 
-fn announce(entity: &Entity, name: &str, device: &Device) -> Value {
+fn announce(entity: &Entity, device: &Device) -> Value {
     let mut payload = Map::new();
-    payload.insert("name".into(), name.into());
+    payload.insert("name".into(), entity.name.into());
     payload.insert("uniq_id".into(), format!("{}_{}", device.id, entity.key).into());
     payload.insert("stat_t".into(), state_topic(device.id).into());
     payload.insert("val_tpl".into(), format!("{{{{ value_json.{} }}}}", entity.key).into());
@@ -124,9 +124,9 @@ pub struct State {
 
 pub fn state(snap: &Snapshot) -> State {
     let on_off = |state: Option<PowerState>| state.map(|state| if state == PowerState::Present { "on" } else { "off" });
-    let mains2 = snap.mains2.and_then(|m| m.state);
+    let mains2 = snap.mains2;
     let state = json!({
-        "mains": on_off(snap.mains),
+        "mains1": on_off(snap.mains),
         "mains2": on_off(mains2),
         "battery_voltage": snap.voltage_mv.map(|mv| round(f64::from(mv) / 1e3, 2)),
     });

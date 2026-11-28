@@ -106,24 +106,23 @@ pub fn start(
     routes::bot(&mut server, &auth, &device)?;
     routes::texts(&mut server, &auth, &device)?;
     routes::battery(&mut server, &auth, &device)?;
-    routes::mains2(&mut server, &auth, &device)?;
     mqtt::routes(&mut server, &auth, &device)?;
     routes::remote(&mut server, &auth, &device)?;
     routes::clock(&mut server, &auth, &device)?;
     routes::access(&mut server, &auth, &device)?;
     #[cfg(mock_mains)]
     post(&mut server, &auth, "/api/mock/mains", |body| {
-        // "on", "off" for the mains; "mains2=on", "mains2=off" for the second input.
-        let (line, state) = body.trim().split_once('=').unwrap_or(("mains", body.trim()));
+        // "on", "off" for input 1; "mains2=on", "mains2=off" for input 2.
+        let (line, state) = body.trim().split_once('=').unwrap_or(("mains1", body.trim()));
         let present = match state {
             "on" => true,
             "off" => false,
             _ => return Err("on або off".into()),
         };
         let index = match line {
-            "mains" => 0,
+            "mains1" => 0,
             "mains2" => 1,
-            _ => return Err("mains або mains2".into()),
+            _ => return Err("mains1 або mains2".into()),
         };
         crate::sensor::mock::PRESENT[index].store(present, std::sync::atomic::Ordering::Relaxed);
         json(&body.trim())

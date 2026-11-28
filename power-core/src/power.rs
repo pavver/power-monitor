@@ -41,7 +41,7 @@ impl Line {
     /// Its template variable.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Mains => "mains",
+            Self::Mains => "mains1",
             Self::Mains2 => "mains2",
         }
     }
@@ -167,14 +167,6 @@ impl Detector {
     }
 }
 
-/// What an input has to tell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
-    Confirmed(PowerEvent),
-    /// The second input was switched off: its state is no longer known.
-    Off,
-}
-
 /// The state each line had before a planned restart.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Kept {
@@ -187,9 +179,8 @@ pub struct Kept {
 /// window: confirmed apart, an outage would show for a moment as "mains on,
 /// second input off". So the second input confirms a change of its own only
 /// while the mains is on, and a mains change settles it in the same step.
-/// It is watched only while switched on: an unwired pin reads as "no voltage".
+/// It is watched only when built in: an unwired pin reads as "no voltage".
 pub struct Lines {
-    confirm_windows: u32,
     mains: Detector,
     mains2: Option<Detector>,
 }
@@ -197,20 +188,16 @@ pub struct Lines {
 impl Lines {
     /// `confirm_windows` agreeing windows confirm a state; `kept` was seen
     /// before a planned restart, so only a change from it is news.
-    pub fn new(confirm_windows: u32, kept: Kept, mains2_enabled: bool) -> Self {
+    pub fn new(confirm_windows: u32, kept: Kept, mains2_fitted: bool) -> Self {
         let detector = |kept: Option<PowerState>| match kept {
             Some(state) => Detector::resume(confirm_windows, state),
             None => Detector::new(confirm_windows),
         };
-        Self {
-            confirm_windows,
-            mains: detector(kept.mains),
-            mains2: mains2_enabled.then(|| detector(kept.mains2)),
-        }
+        Self { mains: detector(kept.mains), mains2: mains2_fitted.then(|| detector(kept.mains2)) }
     }
 
     /// One window of each pin: what changed, mains first.
-    pub fn observe(&mut self, mains2_enabled: bool, windows: [PowerState; 2], now_ms: u64) -> Vec<(Line, Change)> {
+    pub fn observe(&mut self, windows: [PowerState; 2], now_ms: u64) -> Vec<(Line, PowerEvent)> {
         let [mains_window, mains2_window] = windows;
         let mains = self.mains.observe(mains_window, now_ms);
         let mains_now = match (self.mains.state(), mains_window) {
@@ -219,32 +206,15 @@ impl Lines {
             // Mains on but this window says otherwise: perhaps an outage beginning.
             _ => None,
         };
-        let mains2 = match self.switch_mains2(mains2_enabled) {
-            Ok(Some(detector)) => step_mains2(detector, mains, mains_now, mains2_window, now_ms).map(Change::Confirmed),
-            Ok(None) => None,
-            Err(off) => Some(off),
-        };
-        let mains = mains.map(|event| (Line::Mains, Change::Confirmed(event)));
-        mains.into_iter().chain(mains2.map(|change| (Line::Mains2, change))).collect()
-    }
-
-    /// The second input's detector while it is on; `Err(Change::Off)` the
-    /// moment it is switched off.
-    fn switch_mains2(&mut self, enabled: bool) -> Result<Option<&mut Detector>, Change> {
-        match (self.mains2.is_some(), enabled) {
-            (true, false) => {
-                self.mains2 = None;
-                Err(Change::Off)
-            }
-            (false, true) => Ok(Some(self.mains2.insert(Detector::new(self.confirm_windows)))),
-            _ => Ok(self.mains2.as_mut()),
-        }
+        let mains2 = self.mains2.as_mut().and_then(|detector| step_mains2(detector, mains, mains_now, mains2_window, now_ms));
+        let mains = mains.map(|event| (Line::Mains, event));
+        mains.into_iter().chain(mains2.map(|event| (Line::Mains2, event))).collect()
     }
 }
 
 /// The second input's window: settled by a mains change, watched on its
 /// own while the mains is on, without voltage while the mains is off (as
-/// when switched on in an outage), held while the mains is uncertain.
+/// when started in an outage), held while the mains is uncertain.
 fn step_mains2(
     detector: &mut Detector,
     mains: Option<PowerEvent>,
@@ -380,108 +350,77 @@ mod tests {
         const ON: Kept = Kept { mains: None, mains2: None };
 
         /// Feeds `count` windows of `windows`, 100 ms apart from `start_ms`.
-        fn feed(l: &mut Lines, enabled: bool, windows: [PowerState; 2], start_ms: u64, count: u64) -> Vec<(Line, Change)> {
-            (0..count).flat_map(|i| l.observe(enabled, windows, start_ms + i * 100)).collect()
+        fn feed(l: &mut Lines, windows: [PowerState; 2], start_ms: u64, count: u64) -> Vec<(Line, PowerEvent)> {
+            (0..count).flat_map(|i| l.observe(windows, start_ms + i * 100)).collect()
         }
 
-        fn states(changes: &[(Line, Change)]) -> Vec<(Line, Option<PowerState>)> {
-            changes
-                .iter()
-                .map(|&(line, change)| match change {
-                    Change::Confirmed(event) => (line, Some(event.state)),
-                    Change::Off => (line, None),
-                })
-                .collect()
+        fn states(changes: &[(Line, PowerEvent)]) -> Vec<(Line, PowerState)> {
+            changes.iter().map(|&(line, event)| (line, event.state)).collect()
         }
 
         #[test]
         fn both_are_found_together_at_start_up() {
             let mut l = Lines::new(3, ON, true);
-            let changes = feed(&mut l, true, [Present, Absent], 0, 3);
-            assert_eq!(states(&changes), vec![(Line::Mains, Some(Present)), (Line::Mains2, Some(Absent))]);
+            let changes = feed(&mut l, [Present, Absent], 0, 3);
+            assert_eq!(states(&changes), vec![(Line::Mains, Present), (Line::Mains2, Absent)]);
         }
 
         #[test]
-        fn a_second_input_switched_off_is_not_watched() {
+        fn a_second_input_not_built_in_is_not_watched() {
             let mut l = Lines::new(3, ON, false);
-            assert_eq!(states(&feed(&mut l, false, [Present, Absent], 0, 50)), vec![(Line::Mains, Some(Present))]);
+            assert_eq!(states(&feed(&mut l, [Present, Absent], 0, 50)), vec![(Line::Mains, Present)]);
         }
 
         #[test]
         fn the_second_input_trips_on_its_own_while_mains_holds() {
             let mut l = Lines::new(3, ON, true);
-            feed(&mut l, true, [Present, Present], 0, 5);
-            let changes = feed(&mut l, true, [Present, Absent], 500, 3);
-            assert_eq!(changes, vec![(Line::Mains2, Change::Confirmed(PowerEvent { state: Absent, at_ms: 500, before: Before::Unmeasured }))]);
+            feed(&mut l, [Present, Present], 0, 5);
+            let changes = feed(&mut l, [Present, Absent], 500, 3);
+            assert_eq!(changes, vec![(Line::Mains2, PowerEvent { state: Absent, at_ms: 500, before: Before::Unmeasured })]);
         }
 
         #[test]
         fn an_outage_takes_both_in_the_same_step_even_if_the_second_input_falls_first() {
             // Its filter capacitor charged a window sooner: still no "breaker tripped" in between.
             let mut l = Lines::new(3, ON, true);
-            feed(&mut l, true, [Present, Present], 0, 5);
-            assert_eq!(feed(&mut l, true, [Present, Absent], 500, 2), vec![]);
-            let changes = feed(&mut l, true, [Absent, Absent], 700, 3);
-            assert_eq!(states(&changes), vec![(Line::Mains, Some(Absent)), (Line::Mains2, Some(Absent))]);
+            feed(&mut l, [Present, Present], 0, 5);
+            assert_eq!(feed(&mut l, [Present, Absent], 500, 2), vec![]);
+            let changes = feed(&mut l, [Absent, Absent], 700, 3);
+            assert_eq!(states(&changes), vec![(Line::Mains, Absent), (Line::Mains2, Absent)]);
         }
 
         #[test]
         fn mains_back_brings_the_second_input_in_the_same_step() {
             let mut l = Lines::new(3, ON, true);
-            feed(&mut l, true, [Absent, Absent], 0, 5);
+            feed(&mut l, [Absent, Absent], 0, 5);
             // The second input lags a window behind the mains.
-            let mut changes = feed(&mut l, true, [Present, Absent], 500, 1);
-            changes.extend(feed(&mut l, true, [Present, Present], 600, 2));
-            assert_eq!(states(&changes), vec![(Line::Mains, Some(Present)), (Line::Mains2, Some(Present))]);
+            let mut changes = feed(&mut l, [Present, Absent], 500, 1);
+            changes.extend(feed(&mut l, [Present, Present], 600, 2));
+            assert_eq!(states(&changes), vec![(Line::Mains, Present), (Line::Mains2, Present)]);
         }
 
         #[test]
         fn mains_back_with_the_breaker_still_off_says_so_at_once() {
             let mut l = Lines::new(3, ON, true);
-            feed(&mut l, true, [Present, Absent], 0, 5);
-            feed(&mut l, true, [Absent, Absent], 500, 5);
-            let changes = feed(&mut l, true, [Present, Absent], 1_000, 3);
-            assert_eq!(states(&changes), vec![(Line::Mains, Some(Present))]);
-            assert_eq!(feed(&mut l, true, [Present, Absent], 1_300, 50), vec![]);
+            feed(&mut l, [Present, Absent], 0, 5);
+            feed(&mut l, [Absent, Absent], 500, 5);
+            let changes = feed(&mut l, [Present, Absent], 1_000, 3);
+            assert_eq!(states(&changes), vec![(Line::Mains, Present)]);
+            assert_eq!(feed(&mut l, [Present, Absent], 1_300, 50), vec![]);
         }
 
         #[test]
-        fn switched_on_in_an_outage_the_second_input_has_no_voltage_either() {
-            let mut l = Lines::new(3, ON, false);
-            feed(&mut l, false, [Absent, Absent], 0, 5);
-            let changes = feed(&mut l, true, [Absent, Absent], 500, 1);
-            assert_eq!(changes, vec![(Line::Mains2, Change::Confirmed(PowerEvent { state: Absent, at_ms: 500, before: Before::StartUp }))]);
-        }
-
-        #[test]
-        fn switching_the_second_input_off_is_reported_once() {
+        fn started_in_an_outage_the_second_input_has_no_voltage_whatever_its_pin_says() {
             let mut l = Lines::new(3, ON, true);
-            feed(&mut l, true, [Present, Present], 0, 5);
-            assert_eq!(states(&feed(&mut l, false, [Present, Present], 500, 5)), vec![(Line::Mains2, None)]);
-        }
-
-        #[test]
-        fn switched_on_again_the_second_input_starts_afresh() {
-            let mut l = Lines::new(3, ON, true);
-            feed(&mut l, true, [Present, Present], 0, 5);
-            feed(&mut l, false, [Present, Present], 500, 1);
-            let changes = feed(&mut l, true, [Present, Present], 600, 3);
-            assert_eq!(changes, vec![(Line::Mains2, Change::Confirmed(PowerEvent { state: Present, at_ms: 600, before: Before::StartUp }))]);
+            let changes = feed(&mut l, [Absent, Present], 0, 3);
+            assert_eq!(states(&changes), vec![(Line::Mains, Absent), (Line::Mains2, Absent)]);
         }
 
         #[test]
         fn after_a_planned_restart_only_a_change_is_reported() {
             let kept = Kept { mains: Some(Present), mains2: Some(Absent) };
             let mut l = Lines::new(3, kept, true);
-            assert_eq!(feed(&mut l, true, [Present, Absent], 0, 50), vec![]);
-        }
-
-        #[test]
-        fn a_state_kept_for_a_second_input_now_off_is_dropped() {
-            let kept = Kept { mains: Some(Present), mains2: Some(Present) };
-            let mut l = Lines::new(3, kept, false);
-            let changes = feed(&mut l, true, [Present, Present], 0, 3);
-            assert_eq!(changes, vec![(Line::Mains2, Change::Confirmed(PowerEvent { state: Present, at_ms: 0, before: Before::StartUp }))]);
+            assert_eq!(feed(&mut l, [Present, Absent], 0, 50), vec![]);
         }
     }
 }

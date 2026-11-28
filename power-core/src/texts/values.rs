@@ -9,28 +9,21 @@ use crate::power::PowerState;
 #[derive(Debug, Clone, Copy)]
 pub struct Snapshot<'a> {
     pub device: &'a str,
+    /// Input 1, right after the meter.
     pub mains: Option<PowerState>,
-    /// `None` while the second input is switched off.
-    pub mains2: Option<Mains2Reading<'a>>,
+    /// Input 2: `None` while unknown or not built in.
+    pub mains2: Option<PowerState>,
     pub ip: Option<&'a str>,
     pub voltage_mv: Option<u32>,
     pub bms: Option<&'a jk::Reading>,
     pub local: Option<clock::Local>,
 }
 
-/// The second mains input, switched on: its name, and its state once confirmed.
-#[derive(Debug, Clone, Copy)]
-pub struct Mains2Reading<'a> {
-    pub name: &'a str,
-    pub state: Option<PowerState>,
-}
-
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 14] = [
     "device",
-    "mains",
+    "mains1",
     "mains2",
-    "mains2_name",
     "ip",
     "battery_voltage",
     "bms_soc",
@@ -52,7 +45,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 15],
+    entries: [(&'static str, Option<String>); 14],
 }
 
 impl Values {
@@ -73,7 +66,7 @@ impl Values {
 /// Extracts template values from a measurement snapshot.
 pub fn values(s: &Snapshot) -> Values {
     let mains_str = s.mains.map(on_off);
-    let mains2_str = s.mains2.and_then(|m| m.state).map(on_off);
+    let mains2_str = s.mains2.map(on_off);
 
     let battery_voltage_str = s.voltage_mv.map(|mv| format!("{:.2}", f64::from(mv) / 1e3));
     let time_str = s.local.map(|l| l.time());
@@ -90,9 +83,8 @@ pub fn values(s: &Snapshot) -> Values {
     Values {
         entries: [
             ("device", Some(s.device.to_string())),
-            ("mains", mains_str),
+            ("mains1", mains_str),
             ("mains2", mains2_str),
-            ("mains2_name", s.mains2.map(|m| m.name.to_string())),
             ("ip", s.ip.map(ToString::to_string)),
             ("battery_voltage", battery_voltage_str),
             ("bms_soc", soc),
@@ -142,7 +134,7 @@ mod tests {
         let snap = Snapshot {
             device: "Головний",
             mains: Some(PowerState::Present),
-            mains2: Some(Mains2Reading { name: "УЗО", state: Some(PowerState::Absent) }),
+            mains2: Some(PowerState::Absent),
             ip: Some("192.168.1.55"),
             voltage_mv: Some(52_400),
             bms: Some(&reading),
@@ -151,9 +143,8 @@ mod tests {
 
         let v = values(&snap);
         assert_eq!(v.get("device"), Some("Головний"));
-        assert_eq!(v.get("mains"), Some("on"));
+        assert_eq!(v.get("mains1"), Some("on"));
         assert_eq!(v.get("mains2"), Some("off"));
-        assert_eq!(v.get("mains2_name"), Some("УЗО"));
         assert_eq!(v.get("ip"), Some("192.168.1.55"));
         assert_eq!(v.get("battery_voltage"), Some("52.40"));
         assert_eq!(v.get("bms_soc"), Some("85"));
@@ -187,9 +178,8 @@ mod tests {
 
         let v = values(&snap);
         assert_eq!(v.get("device"), Some("Дім"));
-        assert_eq!(v.get("mains"), None);
+        assert_eq!(v.get("mains1"), None);
         assert_eq!(v.get("mains2"), None);
-        assert_eq!(v.get("mains2_name"), None);
         assert_eq!(v.get("ip"), None);
         assert_eq!(v.get("battery_voltage"), None);
         assert_eq!(v.get("bms_soc"), None);
@@ -212,7 +202,7 @@ mod tests {
             bms: None,
             local: None,
         };
-        assert_eq!(values(&snap_on).get("mains"), Some("on"));
+        assert_eq!(values(&snap_on).get("mains1"), Some("on"));
 
         let snap_off = Snapshot {
             device: "Д",
@@ -223,25 +213,7 @@ mod tests {
             bms: None,
             local: None,
         };
-        assert_eq!(values(&snap_off).get("mains"), Some("off"));
-    }
-
-    #[test]
-    fn enabled_mains2_has_its_name_before_its_state_is_known() {
-        let snap = Snapshot {
-            device: "Д",
-            mains: Some(PowerState::Present),
-            mains2: Some(Mains2Reading { name: "Автомат", state: None }),
-            ip: None,
-            voltage_mv: None,
-            bms: None,
-            local: None,
-        };
-        let v = values(&snap);
-        assert_eq!(v.get("mains2_name"), Some("Автомат"));
-        assert_eq!(v.get("mains2"), None);
-        let snap = Snapshot { mains2: Some(Mains2Reading { name: "Автомат", state: Some(PowerState::Present) }), ..snap };
-        assert_eq!(values(&snap).get("mains2"), Some("on"));
+        assert_eq!(values(&snap_off).get("mains1"), Some("off"));
     }
 
     #[test]

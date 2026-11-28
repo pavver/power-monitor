@@ -4,21 +4,21 @@ use autotext::library::{CallError, NoTemplates};
 
 #[test]
 fn check_template_valid() {
-    assert!(check_template("svitlo", "{mains=on?Є}", &NoTemplates).is_ok());
+    assert!(check_template("svitlo", "{mains1=on?Є}", &NoTemplates).is_ok());
 }
 
 #[test]
 fn check_template_bad_name() {
     assert_eq!(
-        check_template("Svitlo", "{mains}", &NoTemplates),
+        check_template("Svitlo", "{mains1}", &NoTemplates),
         Err(TextsError::BadTemplateName("Svitlo".to_string()))
     );
     assert_eq!(
-        check_template("", "{mains}", &NoTemplates),
+        check_template("", "{mains1}", &NoTemplates),
         Err(TextsError::BadTemplateName("".to_string()))
     );
     assert_eq!(
-        check_template("way_too_long_template_name", "{mains}", &NoTemplates),
+        check_template("way_too_long_template_name", "{mains1}", &NoTemplates),
         Err(TextsError::BadTemplateName("way_too_long_template_name".to_string()))
     );
 }
@@ -45,7 +45,7 @@ fn automation_form_round_trip() {
             sensor: "bms_soc".to_string(),
             step: 10.0,
         },
-        conditions: vec!["mains=off".to_string(), "bms_soc<50".to_string()],
+        conditions: vec!["mains1=off".to_string(), "bms_soc<50".to_string()],
         action: Action::Send,
         text: "{device}: заряд {bms_soc}%".to_string(),
     };
@@ -89,12 +89,12 @@ fn automation_from_form_rejects_bad_input() {
 fn status_config_form_round_trip() {
     let config = StatusConfig {
         every_ms: 120_000,
-        important: vec!["mains".to_string(), "bms_soc".to_string()],
+        important: vec!["mains1".to_string(), "bms_soc".to_string()],
         keep_at_bottom: true,
     };
 
     let encoded = status_config_to_form(&config);
-    assert_eq!(encoded, "every=120&important=mains%2Cbms_soc&bottom=1");
+    assert_eq!(encoded, "every=120&important=mains1%2Cbms_soc&bottom=1");
     let decoded = status_config_from_form(&encoded).unwrap();
     assert_eq!(decoded, config);
 }
@@ -102,11 +102,11 @@ fn status_config_form_round_trip() {
 #[test]
 fn status_config_from_form_rejects_out_of_range_every() {
     assert_eq!(
-        status_config_from_form("every=5&important=mains&bottom=1"),
+        status_config_from_form("every=5&important=mains1&bottom=1"),
         Err(TextsError::StatusEvery)
     );
     assert_eq!(
-        status_config_from_form("every=90000&important=mains&bottom=1"),
+        status_config_from_form("every=90000&important=mains1&bottom=1"),
         Err(TextsError::StatusEvery)
     );
 }

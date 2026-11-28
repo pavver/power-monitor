@@ -31,6 +31,19 @@ fn main() {
     stamp_version();
     check_built_in_divider();
     mock_mains();
+    built_in_mains2();
+}
+
+/// `MAINS2=1`: the board has input 2 wired, and it is watched. Unset or
+/// "0" leaves it out: an unwired pin would read as "no voltage".
+fn built_in_mains2() {
+    println!("cargo::rustc-check-cfg=cfg(mains2)");
+    println!("cargo:rerun-if-env-changed=MAINS2");
+    match env::var("MAINS2").as_deref() {
+        Ok("1") => println!("cargo::rustc-cfg=mains2"),
+        Ok("0") | Err(_) => {}
+        Ok(other) => panic!("MAINS2 is 1 (input 2 wired) or 0, not {other:?}"),
+    }
 }
 
 /// `MOCK_MAINS=1`: a bare board with no optocoupler; the page sets the
