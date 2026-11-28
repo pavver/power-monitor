@@ -1,0 +1,124 @@
+//! What one device's firmware is built with: the environment variables
+//! `flash.sh` passes to the build. The support server keeps them per device
+//! and hands them out; the firmware's build script checks them.
+
+use crate::remote::{Identity, Server};
+use crate::settings::Divider;
+
+/// One device's build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build {
+    /// The support server the device calls.
+    pub server: Server,
+    /// Who the device is to that server; built in, so a wipe keeps it.
+    pub identity: Identity,
+    /// `None`: the one on sheet 1.
+    pub divider: Option<Divider>,
+    /// Input 2 is wired.
+    pub mains2: bool,
+}
+
+/// The variables a build may be given, so a script can refuse any other.
+pub const VARIABLES: [&str; 6] = ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET", "DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2"];
+
+impl Build {
+    /// Each variable with its value, in `VARIABLES` order; the ones left
+    /// at their default are left out.
+    pub fn env(&self) -> Vec<(&'static str, String)> {
+        let mut env = vec![
+            ("REMOTE_SERVER", self.server.as_str().to_string()),
+            ("DEVICE_ID", self.identity.id.clone()),
+            ("DEVICE_SECRET", self.identity.secret.clone()),
+        ];
+        if let Some(divider) = self.divider {
+            env.push(("DIVIDER_TOP_OHM", divider.top_ohm().to_string()));
+            env.push(("DIVIDER_BOTTOM_OHM", divider.bottom_ohm().to_string()));
+        }
+        if self.mains2 {
+            env.push(("MAINS2", "1".to_string()));
+        }
+        env
+    }
+
+    /// The line that builds this device's OTA image, ready to paste.
+    pub fn command(&self) -> String {
+        let vars: Vec<String> = self.env().into_iter().map(|(name, value)| format!("{name}={}", shell_word(&value))).collect();
+        format!("{} ./flash.sh --image", vars.join(" "))
+    }
+}
+
+/// The identity a build brings, from `DEVICE_ID` and `DEVICE_SECRET`: both,
+/// or neither for a board that makes its own.
+pub fn built_in_identity(id: Option<&str>, secret: Option<&str>) -> Result<Option<Identity>, &'static str> {
+    match (id, secret) {
+        (None, None) => Ok(None),
+        (Some(id), Some(secret)) => Identity::from_form(&crate::form::encode(&[("id", id), ("secret", secret)]))
+            .map(Some)
+            .ok_or("DEVICE_ID — 16 шістнадцяткових символів, DEVICE_SECRET — 32"),
+        _ => Err("задайте обидва: DEVICE_ID і DEVICE_SECRET"),
+    }
+}
+
+/// `value` as one shell word: bare when it is plainly safe, else quoted.
+fn shell_word(value: &str) -> String {
+    let plain = !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b));
+    if plain {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', r"'\''"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build(divider: Option<Divider>, mains2: bool) -> Build {
+        Build {
+            server: Server::parse("https://iot.example.com").unwrap(),
+            identity: Identity { id: "0123456789abcdef".into(), secret: "f".repeat(32) },
+            divider,
+            mains2,
+        }
+    }
+
+    #[test]
+    fn the_least_a_build_carries_is_the_server_and_the_identity() {
+        let names: Vec<_> = build(None, false).env().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET"]);
+    }
+
+    #[test]
+    fn a_divider_and_input_2_come_along_when_set() {
+        let divider = Divider::built_in(Some("268600"), Some("10000")).unwrap();
+        let env = build(Some(divider), true).env();
+        assert_eq!(env[3..], [("DIVIDER_TOP_OHM", "268600".to_string()), ("DIVIDER_BOTTOM_OHM", "10000".to_string()), ("MAINS2", "1".to_string())]);
+        assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
+    }
+
+    #[test]
+    fn the_command_builds_the_image_with_every_variable() {
+        assert_eq!(
+            build(None, true).command(),
+            format!("REMOTE_SERVER=https://iot.example.com DEVICE_ID=0123456789abcdef DEVICE_SECRET={} MAINS2=1 ./flash.sh --image", "f".repeat(32))
+        );
+    }
+
+    #[test]
+    fn a_value_the_shell_would_split_is_quoted() {
+        assert_eq!(shell_word("https://a.example.com/x"), "https://a.example.com/x");
+        assert_eq!(shell_word("a b"), "'a b'");
+        assert_eq!(shell_word("it's"), r"'it'\''s'");
+        assert_eq!(shell_word("$HOME"), "'$HOME'");
+    }
+
+    #[test]
+    fn a_built_in_identity_needs_both_halves_in_shape() {
+        assert_eq!(built_in_identity(None, None), Ok(None));
+        let secret = "a".repeat(32);
+        assert_eq!(built_in_identity(Some("0123456789abcdef"), Some(&secret)).unwrap().unwrap().id, "0123456789abcdef");
+        assert!(built_in_identity(Some("0123456789abcdef"), None).is_err());
+        assert!(built_in_identity(Some("xyz"), Some(&secret)).is_err());
+        assert!(built_in_identity(Some("0123456789abcdef"), Some("short")).is_err());
+    }
+}

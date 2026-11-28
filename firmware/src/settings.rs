@@ -45,6 +45,14 @@ const BUILT_IN_SERVER: Option<&str> = option_env!("REMOTE_SERVER");
 /// `DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=… cargo build` gives new devices
 /// that divider instead of the one on sheet 1; build.rs has checked the values.
 const BUILT_IN_DIVIDER: [Option<&str>; 2] = [option_env!("DIVIDER_TOP_OHM"), option_env!("DIVIDER_BOTTOM_OHM")];
+/// `DEVICE_ID=… DEVICE_SECRET=… cargo build`: the identity the support
+/// server gave this device; build.rs has checked the values.
+const BUILT_IN_IDENTITY: [Option<&str>; 2] = [option_env!("DEVICE_ID"), option_env!("DEVICE_SECRET")];
+
+fn built_in_identity() -> Option<Identity> {
+    let [id, secret] = BUILT_IN_IDENTITY;
+    power_core::build::built_in_identity(id, secret).ok().flatten()
+}
 
 pub struct Settings {
     pub(super) nvs: Mutex<EspNvs<NvsDefault>>,
@@ -213,9 +221,13 @@ impl Settings {
         self.keep(REMOTE, Some(remote.to_form()), &self.remote, remote)
     }
 
-    /// Who this device is to the remote server: the id comes from the
-    /// board's MAC, the secret is made once and kept (see `Identity::bound`).
+    /// Who this device is to the remote server: the one built in for it
+    /// (see `power_core::build`), else an id from the board's MAC with a
+    /// secret made once and kept (see `Identity::bound`).
     pub fn identity(&self) -> anyhow::Result<Identity> {
+        if let Some(identity) = built_in_identity() {
+            return Ok(identity);
+        }
         let stored = read(&self.nvs.lock().unwrap(), IDENTITY, |s| Identity::from_form(s).ok_or(()));
         let (identity, changed) = Identity::bound(crate::mac(), stored, &crate::random());
         if changed {

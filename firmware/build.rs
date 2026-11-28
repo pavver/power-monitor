@@ -32,6 +32,18 @@ fn main() {
     check_built_in_divider();
     mock_mains();
     built_in_mains2();
+    check_built_in_identity();
+}
+
+/// A wrong built-in identity stops the build, not the device's support.
+fn check_built_in_identity() {
+    let [id, secret] = ["DEVICE_ID", "DEVICE_SECRET"].map(|name| {
+        println!("cargo:rerun-if-env-changed={name}");
+        env::var(name).ok()
+    });
+    if let Err(error) = power_core::build::built_in_identity(id.as_deref(), secret.as_deref()) {
+        panic!("{error}");
+    }
 }
 
 /// `MAINS2=1`: the board has input 2 wired, and it is watched. Unset or

@@ -68,7 +68,7 @@ impl Remote {
             Phase::Session { .. } => ("session", None),
         };
         json!({
-            "id": Identity::hardware_id(crate::mac()),
+            "id": self.settings.identity().map(|identity| identity.id).unwrap_or_else(|_| Identity::hardware_id(crate::mac())),
             "enabled": settings.enabled,
             "server": settings.server.as_ref().map(Server::as_str),
             "phase": phase,

@@ -143,6 +143,14 @@ pub struct Divider {
 
 impl Divider {
     const MAX_OHM: u32 = 100_000_000;
+
+    pub fn top_ohm(&self) -> u32 {
+        self.top_ohm
+    }
+
+    pub fn bottom_ohm(&self) -> u32 {
+        self.bottom_ohm
+    }
     /// R1 330k and R2 10k from sheet 1 of the schematic: up to 80 V.
     pub const SHEET_1: Self = Self { top_ohm: 330_000, bottom_ohm: 10_000 };
 
