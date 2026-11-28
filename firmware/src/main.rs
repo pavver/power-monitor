@@ -28,7 +28,7 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::hal::reset::ResetReason;
-use power_core::power::Line;
+use power_core::power::{Kept, Line};
 use power_core::reset::{self, BootAction, Start, QUICK_BOOT_MS};
 
 use crate::settings::Settings;
@@ -84,10 +84,12 @@ fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
 
 /// The power states a planned restart kept. Only a software restart counts:
 /// a crash in the moment between keeping them and restarting is announced.
-fn kept_power(settings: &Settings) -> anyhow::Result<sensor::Kept> {
+/// A second input switched off since then has no state.
+fn kept_power(settings: &Settings) -> anyhow::Result<Kept> {
     let planned = ResetReason::get() == ResetReason::Software;
     let take = |line| Ok::<_, anyhow::Error>(settings.take_kept_power(line)?.filter(|_| planned));
-    Ok(sensor::Kept { mains: take(Line::Mains)?, mains2: take(Line::Mains2)? })
+    let mains2 = take(Line::Mains2)?.filter(|_| settings.mains2_enabled());
+    Ok(Kept { mains: take(Line::Mains)?, mains2 })
 }
 
 /// Hardware random bytes; true random once the radio is running.

@@ -13,13 +13,12 @@ use autotext::template::render_with;
 use power_core::api::Link;
 use power_core::message::Notice;
 use power_core::outbox::Outbox;
-use power_core::power::{Line, PowerState};
+use power_core::power::{Kept, Line, PowerState};
 use power_core::settings::Bot;
 use power_core::telegram::Outcome;
 use power_core::texts::{self, Mains2Reading, Values};
 
 use crate::bms::Bms;
-use crate::sensor::Kept;
 use crate::settings::Settings;
 use crate::status::{now_ms, Status};
 use crate::telegram;
