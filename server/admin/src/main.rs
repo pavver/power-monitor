@@ -4,8 +4,10 @@
 //! relayed through the server.
 
 mod actions;
+mod add;
 mod api;
 mod devices;
+mod label;
 mod login;
 mod model;
 mod panel;

@@ -56,6 +56,13 @@ pub struct Admin {
     pub devices: RwSignal<Vec<DeviceItem>>,
     pub device_messages: RwSignal<HashMap<String, (Tone, String)>>,
 
+    /// What build scripts show the server (`flash.sh --device`), once fetched.
+    pub build_token: RwSignal<Option<String>>,
+    /// The device whose label is being edited, and the draft: kept here
+    /// because the cards are rebuilt at each refresh.
+    pub labelling: RwSignal<Option<String>>,
+    pub label_draft: RwSignal<String>,
+    pub note_draft: RwSignal<String>,
     pub forget_open: RwSignal<bool>,
     pub forget_target: RwSignal<Option<DeviceItem>>,
     pub accept_open: RwSignal<bool>,
@@ -85,6 +92,10 @@ impl Admin {
             login_error: RwSignal::new(None),
             devices: RwSignal::new(Vec::new()),
             device_messages: RwSignal::new(HashMap::new()),
+            build_token: RwSignal::new(None),
+            labelling: RwSignal::new(None),
+            label_draft: RwSignal::new(String::new()),
+            note_draft: RwSignal::new(String::new()),
             forget_open: RwSignal::new(false),
             forget_target: RwSignal::new(None),
             accept_open: RwSignal::new(false),

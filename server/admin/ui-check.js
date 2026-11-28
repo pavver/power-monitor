@@ -192,6 +192,41 @@ async function setupRoutes(page, state) {
       return json(200, {});
     }
 
+    if (pathname === "/admin/api/build-token" && method === "GET") {
+      return state.isLoggedIn ? json(200, { token: "b".repeat(48) }) : json(401, { login: true });
+    }
+
+    const labelling = pathname.match(/^\/admin\/devices\/([0-9a-f]+)\/label$/);
+    if (labelling && method === "POST") {
+      const device = state.devices.find(d => d.id === labelling[1]);
+      if (!device) return json(404, { error: "Немає такого пристрою" });
+      const form = new URLSearchParams(route.request().postData() || "");
+      device.label = form.get("label") || "";
+      device.note = form.get("note") || "";
+      return json(200, { ok: true });
+    }
+
+    if (pathname === "/admin/devices" && method === "POST") {
+      if (!state.isLoggedIn) {
+        return json(401, { login: true });
+      }
+      const form = new URLSearchParams(route.request().postData() || "");
+      const [top, bottom] = [form.get("divider_top_ohm") || "", form.get("divider_bottom_ohm") || ""];
+      if ((top === "") !== (bottom === "")) {
+        return json(400, { error: "задайте обидва: DIVIDER_TOP_OHM і DIVIDER_BOTTOM_OHM" });
+      }
+      const id = "a1b2c3d4e5f60718";
+      const env = [["REMOTE_SERVER", "https://iot.example.com"], ["DEVICE_ID", id], ["DEVICE_SECRET", "0f".repeat(16)]];
+      if (top) env.push(["DIVIDER_TOP_OHM", top], ["DIVIDER_BOTTOM_OHM", bottom]);
+      if (form.get("mains2") === "1") env.push(["MAINS2", "1"]);
+      state.devices.push({
+        id, name: "", label: form.get("label") || "", note: form.get("note") || "", version: "", seen: 0, online: false, requested: false,
+        waiting: true, status: "offline", view: null, pending_key: false, pending_since: 0,
+        build: { env, command: env.map(([k, v]) => `${k}=${v}`).join(" ") + " ./flash.sh --image" },
+      });
+      return json(200, { id });
+    }
+
     if (pathname === "/admin/api/devices" && method === "GET") {
       if (!state.isLoggedIn) {
         return json(401, { login: true });
@@ -533,6 +568,41 @@ async function run() {
   // Wait for dialog to close and list to have 3 devices
   await page.waitForFunction(() => document.querySelectorAll(".admin-dev-card").length === 3, null, { timeout: 5000 });
   await page.screenshot({ path: path.join(OUT, "14-three-devices-left.png") });
+
+  console.log("15b. Adding a device by hand...");
+  await (await page.waitForSelector("button:has-text('Додати пристрій')")).click();
+  await page.waitForSelector(".admin-add .op-field-input");
+  const fields = await page.$$(".admin-add input.op-field-input");
+  await fields[0].fill("Дача");
+  await fields[1].fill("Щиток у гаражі");
+  await fields[2].fill("268600");
+  await (await page.waitForSelector(".admin-add button:has-text('Додати')")).click();
+  await page.waitForSelector(".admin-add .op-banner");
+  await page.screenshot({ path: path.join(OUT, "15b-add-half-divider.png") });
+  await fields[3].fill("10000");
+  await page.click(".admin-add [role=switch]");
+  await (await page.waitForSelector(".admin-add button:has-text('Додати')")).click();
+  await page.waitForSelector(".admin-build .op-props", { timeout: 5000 });
+  const buildText = await page.$eval(".admin-build", el => el.textContent);
+  await page.waitForFunction(() => document.querySelector(".admin-build").textContent.includes("bbbbbbbb"), null, { timeout: 5000 });
+  for (const needle of ["DEVICE_SECRET", "DIVIDER_BOTTOM_OHM", "MAINS2=1 ./flash.sh --image", "Токен для flash.sh"]) {
+    if (!buildText.includes(needle)) throw new Error(`build lacks ${needle}: ${buildText}`);
+  }
+  await page.screenshot({ path: path.join(OUT, "15c-added-device-build.png") });
+  const added = page.locator(".admin-dev-card", { hasText: "Щиток у гаражі" });
+  if ((await added.count()) !== 1) throw new Error("the added device's note is not on its card");
+
+  console.log("15d. Labelling a device...");
+  const first = page.locator(".admin-dev-card").first();
+  await first.locator("button:has-text('Підписати')").click();
+  const labelFields = page.locator(".admin-label-form input.op-field-input");
+  await labelFields.nth(0).fill("Бабусина хата");
+  await labelFields.nth(1).fill("Вхід 2 — котельня");
+  await page.waitForTimeout(2500); // a refresh in between keeps what was typed
+  await page.locator(".admin-label-form button:has-text('Зберегти')").click();
+  await page.waitForSelector(".admin-devhead-title:has-text('Бабусина хата')", { timeout: 5000 });
+  await page.waitForSelector(".admin-note:has-text('Вхід 2 — котельня')", { timeout: 5000 });
+  await page.screenshot({ path: path.join(OUT, "15d-labelled.png") });
 
   console.log("16. Forgetting all remaining devices to show empty state...");
   while ((await page.$$(".admin-dev-card button:has-text('Забути')")).length > 0) {

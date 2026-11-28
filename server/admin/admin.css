@@ -230,3 +230,24 @@ html, body {
   background: transparent;
   box-shadow: none;
 }
+
+.admin-add {
+  margin: var(--op-dim-pad-tight);
+}
+
+.admin-build {
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-dim-pad-tight);
+  margin-top: var(--op-dim-pad-tight);
+}
+
+.admin-label-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-dim-pad-tight);
+}
+
+.admin-note {
+  white-space: pre-wrap;
+}

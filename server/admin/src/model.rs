@@ -6,7 +6,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceItem {
     pub id: String,
+    /// What the device calls itself.
     pub name: String,
+    /// The admin's name and note for it (server only).
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub note: String,
     pub version: String,
     pub seen: u64,
     pub online: bool,
@@ -20,16 +26,24 @@ pub struct DeviceItem {
     pub pending_key: bool,
     #[serde(default)]
     pub pending_since: u64,
+    /// Of a device the admin added; `None` for one that registered itself.
+    #[serde(default)]
+    pub build: Option<Build>,
+}
+
+/// What a device's firmware is built with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Build {
+    /// Each variable and its value.
+    pub env: Vec<(String, String)>,
+    /// The line that builds its image.
+    pub command: String,
 }
 
 impl DeviceItem {
+    /// The admin's label, else the device's own name.
     pub fn display_name(&self) -> &str {
-        let trimmed = self.name.trim();
-        if trimmed.is_empty() {
-            "без назви"
-        } else {
-            trimmed
-        }
+        [self.label.trim(), self.name.trim()].into_iter().find(|name| !name.is_empty()).unwrap_or("без назви")
     }
 
     pub fn display_meta(&self) -> String {
@@ -110,6 +124,8 @@ mod tests {
         DeviceItem {
             id: id.into(),
             name: String::new(),
+            label: String::new(),
+            note: String::new(),
             version: String::new(),
             seen: 0,
             online: false,
@@ -119,6 +135,7 @@ mod tests {
             view: None,
             pending_key: false,
             pending_since: 0,
+            build: None,
         }
     }
 
@@ -189,5 +206,15 @@ mod tests {
         assert_eq!(opened_device("?open="), None);
         assert_eq!(opened_device("?opened=abc"), None);
         assert_eq!(opened_device(""), None);
+    }
+
+    #[test]
+    fn the_admin_label_wins_over_the_device_name() {
+        let mut item = device("0123456789abcdef", "alive");
+        assert_eq!(item.display_name(), "без назви");
+        item.name = "Дім".into();
+        assert_eq!(item.display_name(), "Дім");
+        item.label = " Дача ".into();
+        assert_eq!(item.display_name(), "Дача");
     }
 }

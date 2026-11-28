@@ -4,6 +4,8 @@ use leptos::prelude::*;
 use operator_ui::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::add::{AddDevice, BuildInfo};
+use crate::label::{LabelButton, LabelForm, Note};
 use crate::model::DeviceItem;
 use crate::panel;
 use crate::state::Admin;
@@ -13,6 +15,8 @@ pub fn DevicesScreen(admin: Admin) -> impl IntoView {
     view! {
         <div class="admin-workspace" data-narrow=move || admin.is_narrow.get().then_some("")>
             <SidePanel title=Signal::stored("Пристрої".to_string()) collapsed=admin.side_collapsed width=85.0>
+                <AddDevice admin/>
+                <LabelForm admin/>
                 {move || {
                     let list = admin.devices.get();
                     let messages = admin.device_messages.get();
@@ -21,7 +25,7 @@ pub fn DevicesScreen(admin: Admin) -> impl IntoView {
                             <div class="admin-devices-empty">
                                 <EmptyState
                                     title="Пристроїв ще немає".to_string()
-                                    description="Кожен з'явиться тут після першої перевірки сервера.".to_string()
+                                    description="Додайте пристрій, зберіть для нього прошивку, і він з'явиться тут на першій перевірці.".to_string()
                                     compact=true
                                 />
                             </div>
@@ -86,6 +90,7 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
                 </div>
                 <span class="admin-devhead-meta">{device.display_meta()}</span>
             </div>
+            <Note note=device.note.clone()/>
 
             <ListItem
                 title=Signal::stored("Чекаю пристрій".to_string())
@@ -109,6 +114,7 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
                         on_click=AsyncAction::new(move |()| admin.end_session(end_id.clone()))
                     />
                 })}
+                <LabelButton admin device=device.clone()/>
                 <ActionButton
                     text=Signal::stored("Забути".to_string())
                     dangerous=true
@@ -162,16 +168,21 @@ fn PanelArea(admin: Admin) -> impl IntoView {
             </div>
         }
             .into_any(),
-        (Some(_), false) => view! {
-            <div class="admin-waiting-area">
-                <EmptyState
-                    title="Сесію запитано".to_string()
-                    description="Пристрій відкриє її на найближчій перевірці: за кілька хвилин, якщо ввімкнено «Чекаю пристрій», інакше до години.".to_string()
-                    compact=false
-                />
-            </div>
+        (Some(id), false) => {
+            let build = admin.devices.get().into_iter().find(|d| d.id == id).and_then(|d| d.build);
+            let has_build = build.is_some();
+            view! {
+                <div class="admin-waiting-area" class:admin-key-area=has_build>
+                    <EmptyState
+                        title="Сесію запитано".to_string()
+                        description="Пристрій відкриє її на найближчій перевірці: за кілька хвилин, якщо ввімкнено «Чекаю пристрій», інакше до години.".to_string()
+                        compact=has_build
+                    />
+                    {build.map(|build| view! { <BuildInfo admin of=build/> })}
+                </div>
+            }
+            .into_any()
         }
-            .into_any(),
         (Some(_), true) => view! {
             <iframe
                 node_ref=admin.iframe_ref
