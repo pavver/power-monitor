@@ -11,7 +11,7 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     ),
     (
         "battery_icon",
-        "{!bms_soc?❔}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}",
+        "{!bms_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}",
     ),
     (
         "battery",
@@ -189,7 +189,7 @@ mod tests {
 
         let rendered = render_status(&snap);
         let expected = "Дім: Мережа увімкнена ✅\n\
-                        ❔ 12.45 В\n\n\
+                        🔋 12.45 В\n\n\
                         🕒 Оновлено о 10:15";
         assert_eq!(rendered, expected);
     }
@@ -231,20 +231,20 @@ mod tests {
     #[test]
     fn status_tells_the_second_input_tripped_while_mains_is_on() {
         let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Absent)));
-        assert_eq!(rendered, "Дім: УЗО вибило ❗\n❔ 12.45 В");
+        assert_eq!(rendered, "Дім: УЗО вибило ❗\n🔋 12.45 В");
     }
 
     #[test]
     fn mains_is_on_only_with_the_second_input_on_too() {
         let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Present)));
-        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n❔ 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
     }
 
     #[test]
     fn an_outage_is_an_outage_whatever_the_second_input_says() {
         // Without mains the second input has no voltage either: that is the outage itself.
         let rendered = render_status(&divider_snapshot(PowerState::Absent, uzo(PowerState::Absent)));
-        assert_eq!(rendered, "Дім: Мережа вимкнена ❌\n❔ 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа вимкнена ❌\n🔋 12.45 В");
     }
 
     #[test]
@@ -252,7 +252,7 @@ mod tests {
         let unknown = Some(values::Mains2Reading { name: "УЗО", state: None });
         for mains2 in [None, unknown] {
             let rendered = render_status(&divider_snapshot(PowerState::Present, mains2));
-            assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n❔ 12.45 В");
+            assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
         }
     }
 
