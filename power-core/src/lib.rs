@@ -21,5 +21,6 @@ pub mod remote;
 pub mod clock;
 pub mod cpu;
 pub mod texts;
+pub mod ha;
 #[cfg(test)]
 mod jk_frames;

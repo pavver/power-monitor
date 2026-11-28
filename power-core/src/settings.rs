@@ -8,7 +8,9 @@ use serde::Serialize;
 use crate::form;
 
 mod messages;
+mod mqtt;
 pub use messages::Messages;
+pub use mqtt::Mqtt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsError {
@@ -21,6 +23,9 @@ pub enum SettingsError {
     BmsAddress,
     Divider,
     Mains2Name,
+    MqttHost,
+    MqttPort,
+    MqttLogin,
     UnknownField,
 }
 
@@ -42,6 +47,9 @@ impl fmt::Display for SettingsError {
                 f.write_str("Опір резисторів — ціле число ом від 1 до 100 000 000, наприклад 330000 і 10000.")
             }
             SettingsError::Mains2Name => f.write_str("Назва другого входу має бути від 1 до 32 символів."),
+            SettingsError::MqttHost => f.write_str("Адреса брокера MQTT — до 64 символів без пробілів."),
+            SettingsError::MqttPort => f.write_str("Порт брокера MQTT — число від 1 до 65535."),
+            SettingsError::MqttLogin => f.write_str("Логін і пароль MQTT — до 64 символів."),
             SettingsError::UnknownField => f.write_str("Невідоме поле."),
         }
     }
