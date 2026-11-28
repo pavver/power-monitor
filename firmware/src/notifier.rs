@@ -19,6 +19,7 @@ use power_core::telegram::Outcome;
 use power_core::texts::{self, Mains2Reading, Values};
 
 use crate::bms::Bms;
+use crate::mqtt::Ha;
 use crate::settings::Settings;
 use crate::status::{now_ms, Status};
 use crate::telegram;
@@ -72,6 +73,7 @@ struct Notifier {
     retry_at_ms: u64,
     /// The panel says "waiting for Wi-Fi".
     waiting: bool,
+    ha: Ha,
 }
 
 impl Notifier {
@@ -91,13 +93,14 @@ impl Notifier {
             seen_sent: telegram::sent_count(),
             retry_at_ms: 0,
             waiting: false,
+            ha: Ha::default(),
         }
     }
 
     fn tick(&mut self, notices: &Receiver<Notice>) {
         notices.try_iter().for_each(|notice| self.take(notice));
         // Taken once: the two passes of a streamed request render the same text.
-        let values = self.values();
+        let values = self.measure();
         let values = values.as_slice();
         self.run_automations(&values);
         if telegram::sent_count() != self.seen_sent {
@@ -134,19 +137,25 @@ impl Notifier {
         }
     }
 
-    fn values(&self) -> Values {
+    /// Everything measured now: sent to Home Assistant (first: a Telegram
+    /// request later in the tick may take seconds) and turned into the
+    /// templates' values.
+    fn measure(&mut self) -> Values {
         let device = self.settings.with_messages(|messages| messages.device_name().to_string());
         let mains2 = self.settings.mains2();
         let reading = self.settings.battery().and_then(|_| self.bms.recent_reading(BMS_MAX_AGE));
-        texts::values(&texts::Snapshot {
+        let ip = self.ip.clone();
+        let snap = texts::Snapshot {
             device: &device,
             mains: self.mains,
             mains2: mains2.as_ref().map(|m| Mains2Reading { name: m.name(), state: self.mains2 }),
-            ip: self.ip.as_deref(),
+            ip: ip.as_deref(),
             voltage_mv: self.voltmeter.battery_mv(),
             bms: reading.as_ref(),
             local: crate::clock::local(),
-        })
+        };
+        self.ha.tick(&self.settings, &self.status, &snap, now_ms());
+        texts::values(&snap)
     }
 
     fn run_automations(&mut self, values: &[(&str, Option<&str>)]) {

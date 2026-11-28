@@ -6,6 +6,7 @@
 
 mod bms;
 mod clock;
+mod mqtt;
 mod network;
 mod notifier;
 mod ota;

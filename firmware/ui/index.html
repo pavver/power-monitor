@@ -360,6 +360,7 @@ darkScheme.addEventListener("change", followScheme);
     <div class="item"><span class="k">Чат</span><span class="v" id="d-chat"></span></div>
     <div class="item"><span class="k">У черзі</span><span class="v" id="d-pending"></span></div>
     <div class="item"><span class="k">Віддалений доступ</span><span class="v" id="d-remote"></span></div>
+    <div class="item"><span class="k">Home Assistant</span><span class="v" id="d-mqtt"></span></div>
   </div>
   <div class="actions grid" style="margin:0 0 calc(var(--du)*4)">
     <button class="btn" type="button" id="test-btn">Тестове повідомлення</button>
@@ -427,6 +428,25 @@ darkScheme.addEventListener("change", followScheme);
     <div class="field" data-field><input id="mains2-name" maxlength="32" placeholder="ввідний автомат" autocomplete="off"></div>
     <div class="actions"><button class="btn hidden" type="button" id="mains2-save">Зберегти назву</button></div>
     <div class="msg" id="mains2-msg"></div>
+  </div>
+  <div class="card" id="mqtt-card">
+    <h2>Home Assistant (MQTT)</h2>
+    <p class="small muted">Пристрій надсилає стан мережі, другого входу й напругу акумулятора з дільника на
+      брокер MQTT, і Home Assistant сам додає їх як пристрій (MQTT Discovery). Брокер — доповнення Mosquitto
+      в Home Assistant; логін і пароль — користувача Home Assistant або заданого в Mosquitto.</p>
+    <p class="small muted" id="mqtt-state"></p>
+    <div class="switchrow"><span>Надсилати в Home Assistant</span>
+      <button type="button" role="switch" aria-checked="false" id="mqtt-switch" aria-label="Надсилати в Home Assistant"></button></div>
+    <label class="cap" for="mqtt-host">Адреса брокера</label>
+    <div class="field" data-field><input id="mqtt-host" autocomplete="off" spellcheck="false" placeholder="homeassistant.local"></div>
+    <label class="cap" for="mqtt-port">Порт</label>
+    <div class="field" data-field><input id="mqtt-port" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="1883"></div>
+    <label class="cap" for="mqtt-user">Логін</label>
+    <div class="field" data-field><input id="mqtt-user" autocomplete="off" spellcheck="false" placeholder="без логіна"></div>
+    <label class="cap" for="mqtt-password">Пароль</label>
+    <div class="field" data-field><input id="mqtt-password" type="password" autocomplete="new-password"></div>
+    <div class="actions"><button class="btn" type="button" id="mqtt-save">Зберегти</button></div>
+    <div class="msg" id="mqtt-msg"></div>
   </div>
   <div class="card" id="remote-card">
     <h2>Віддалена підтримка</h2>
@@ -1326,7 +1346,7 @@ function show(name) {
   if (name === "bot") refreshChats();
   if (name === "bms") refreshBms();
   if (name === "dashboard") refreshTexts();
-  if (name === "settings") refreshClock();
+  if (name === "settings") { refreshClock(); refreshMqtt(); }
   if (name === "system") refreshSystem();
 }
 
@@ -1420,6 +1440,8 @@ function renderDashboard() {
   $("access-actions").classList.toggle("hidden", !state.password_set);
   renderRemote(state.remote);
   renderMains2(state.mains2);
+  $("d-mqtt").textContent = state.mqtt;
+  $("mqtt-state").textContent = "Зараз: " + state.mqtt + ".";
 }
 
 /* ---------- Wi-Fi ---------- */
@@ -2231,6 +2253,45 @@ function renderRemote(r) {
   $("remote-end").classList.toggle("hidden", !session);
   $("d-remote").textContent = session ? "зараз підключено" : r.enabled ? "дозволено" : "вимкнено";
 }
+
+/* ---------- Home Assistant over MQTT ---------- */
+/* The device never sends the password back: it goes out only when typed. */
+let mqttPasswordTyped = false;
+$("mqtt-password").addEventListener("input", () => { mqttPasswordTyped = true; });
+
+async function refreshMqtt() {
+  try { renderMqtt(await api("/api/mqtt")); } catch (e) { say("mqtt-msg", e.message, "err"); }
+}
+
+function renderMqtt(m) {
+  mqttSwitch.checked = m.enabled;
+  $("mqtt-host").value = m.host;
+  $("mqtt-port").value = m.port;
+  $("mqtt-user").value = m.user;
+  $("mqtt-password").value = "";
+  $("mqtt-password").placeholder = m.password_set ? "збережено, не змінюється" : "без пароля";
+  mqttPasswordTyped = false;
+}
+
+async function saveMqtt(enabled) {
+  const fields = {enabled: enabled ? "1" : "", host: $("mqtt-host").value.trim(), port: $("mqtt-port").value.trim(), user: $("mqtt-user").value.trim()};
+  if (mqttPasswordTyped) fields.password = $("mqtt-password").value;
+  await api("/api/mqtt", fields);
+  await refreshMqtt();
+  await refreshState();
+}
+
+/* The switch moves only when the device took the new value. */
+const mqttSwitch = opToggle($("mqtt-switch"), async enabled => {
+  say("mqtt-msg", "");
+  try { await saveMqtt(enabled); } catch (e) { say("mqtt-msg", e.message, "err"); throw e; }
+});
+
+actionButton($("mqtt-save"), async () => {
+  say("mqtt-msg", "");
+  await saveMqtt(mqttSwitch.checked);
+  say("mqtt-msg", "Збережено.", "ok");
+}, {msg: "mqtt-msg"});
 
 /* ---------- second mains input ---------- */
 const MAINS2_DEFAULT = "ввідний автомат";

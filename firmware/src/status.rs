@@ -1,5 +1,5 @@
 //! Live values shown on the page. Each field has exactly one writer thread:
-//! power — sensor; link, setup_ap, networks — network; telegram, pending — notifier.
+//! power — sensor; link, setup_ap, networks — network; telegram, mqtt, pending — notifier.
 //! The firmware description is fixed at start-up.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -29,6 +29,7 @@ pub struct Status {
     setup_ap: Mutex<Option<SetupAp>>,
     networks: Mutex<Vec<Network>>,
     telegram: Mutex<String>,
+    mqtt: Mutex<String>,
     pending: AtomicUsize,
     firmware: Firmware,
 }
@@ -62,6 +63,11 @@ impl Status {
         *self.setup_ap.lock().unwrap() = setup_ap;
     }
 
+    /// Whether the setup access point is open.
+    pub fn setup_ap_open(&self) -> bool {
+        self.setup_ap.lock().unwrap().is_some()
+    }
+
     pub fn set_networks(&self, networks: Vec<Network>) {
         *self.networks.lock().unwrap() = networks;
     }
@@ -83,6 +89,18 @@ impl Status {
         *self.telegram.lock().unwrap() = text.into();
     }
 
+    pub fn set_mqtt(&self, text: impl Into<String>) {
+        *self.mqtt.lock().unwrap() = text.into();
+    }
+
+    pub fn mqtt(&self) -> String {
+        self.mqtt.lock().unwrap().clone()
+    }
+
+    pub fn firmware(&self) -> &Firmware {
+        &self.firmware
+    }
+
     pub fn set_pending(&self, count: usize) {
         self.pending.store(count, Ordering::Relaxed);
     }
@@ -92,6 +110,7 @@ impl Status {
         let bot = settings.bot();
         let link = self.link();
         let telegram = self.telegram.lock().unwrap().clone();
+        let mqtt = self.mqtt();
         let power = self.power_shown(Line::Mains);
         let mains2 = settings.mains2();
         let setup_ap = self.setup_ap.lock().unwrap().clone();
@@ -105,6 +124,7 @@ impl Status {
                 link: &link,
                 setup_ap: setup_ap.as_ref(),
                 telegram: &telegram,
+                mqtt: &mqtt,
                 pending: self.pending.load(Ordering::Relaxed),
                 chat_id: bot.as_ref().map(|b| b.destination().chat_id),
                 thread_id: bot.as_ref().and_then(|b| b.destination().thread_id),

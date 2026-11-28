@@ -28,7 +28,7 @@ use crate::status::Status;
 use crate::telegram;
 use crate::voltmeter::Voltmeter;
 
-type Server = EspHttpServer<'static>;
+pub(super) type Server = EspHttpServer<'static>;
 
 /// What the handlers work with.
 pub(super) struct Device {

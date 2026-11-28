@@ -2,6 +2,7 @@
 //! captive-portal checks land on the page. When a password is set, every API
 //! call except login needs an open session.
 
+mod mqtt;
 mod routes;
 
 use std::sync::mpsc::Sender;
@@ -106,6 +107,7 @@ pub fn start(
     routes::texts(&mut server, &auth, &device)?;
     routes::battery(&mut server, &auth, &device)?;
     routes::mains2(&mut server, &auth, &device)?;
+    mqtt::routes(&mut server, &auth, &device)?;
     routes::remote(&mut server, &auth, &device)?;
     routes::clock(&mut server, &auth, &device)?;
     routes::access(&mut server, &auth, &device)?;

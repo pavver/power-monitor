@@ -47,3 +47,8 @@ CONFIG_NEWLIB_NANO_FORMAT=y
 # The resource monitor (/api/system): every task's state and processor time.
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+
+# MQTT for Home Assistant: plain TCP (and TLS, which costs little next to
+# the Telegram client's); WebSocket transports are never used.
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
+CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=n

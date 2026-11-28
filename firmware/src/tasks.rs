@@ -73,6 +73,7 @@ pub fn describe(task: TaskHandle_t, freertos_name: &str) -> (String, Option<usiz
         "main" => Some(sys::CONFIG_ESP_MAIN_TASK_STACK_SIZE),
         "nimble_host" => Some(sys::CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE),
         "httpd" => Some(crate::web::STACK as u32),
+        "mqtt_task" => Some(crate::mqtt::STACK as u32),
         _ => None,
     };
     (freertos_name.to_string(), size.map(|s| s as usize))

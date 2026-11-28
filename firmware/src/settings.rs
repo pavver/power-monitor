@@ -1,6 +1,6 @@
 //! Saved settings: NVS plus an in-memory copy. Each part has one writer —
 //! Wi-Fi and last address: the network thread; bot, messages and the page
-//! password, BMS, divider, second mains input, remote support: the web server; the remote
+//! password, BMS, divider, second mains input, MQTT, remote support: the web server; the remote
 //! identity: the remote thread, once.
 
 mod texts;
@@ -16,7 +16,7 @@ use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
 use power_core::power::{Line, PowerState};
 use power_core::remote::{Identity, RemoteSettings};
-use power_core::settings::{Battery, Bot, Divider, Mains2, Messages, SettingsError, WifiCredentials};
+use power_core::settings::{Battery, Bot, Divider, Mains2, Messages, Mqtt, SettingsError, WifiCredentials};
 use power_core::texts::Templates;
 
 const NAMESPACE: &str = "monitor";
@@ -32,6 +32,7 @@ const BLUETOOTH_ONCE: &str = "bt_once";
 const RESUME_POWER: &str = "resume_power";
 const RESUME_POWER2: &str = "resume_power2";
 const MAINS2: &str = "mains2";
+const MQTT: &str = "mqtt";
 const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
 const TZ: &str = "tz";
@@ -57,6 +58,7 @@ pub struct Settings {
     battery: RwLock<Option<Battery>>,
     divider: RwLock<Option<Divider>>,
     mains2: RwLock<Option<Mains2>>,
+    mqtt: RwLock<Mqtt>,
     time_zone: RwLock<TimeZone>,
     remote: RwLock<RemoteSettings>,
     pub(super) templates: RwLock<Templates>,
@@ -82,6 +84,7 @@ impl Settings {
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
         let mains2 = read(&nvs, MAINS2, Mains2::from_form);
+        let mqtt = read(&nvs, MQTT, Mqtt::from_form).unwrap_or_default();
         let time_zone = read(&nvs, TZ, TimeZone::parse).unwrap_or_default();
         let remote = read(&nvs, REMOTE, RemoteSettings::from_form).unwrap_or_else(built_in_remote);
         Ok(Self {
@@ -97,6 +100,7 @@ impl Settings {
             battery: RwLock::new(battery),
             divider: RwLock::new(divider),
             mains2: RwLock::new(mains2),
+            mqtt: RwLock::new(mqtt),
             time_zone: RwLock::new(time_zone),
             remote: RwLock::new(remote),
             templates: RwLock::new(templates),
@@ -194,6 +198,15 @@ impl Settings {
     /// `None` switches the second input off.
     pub fn save_mains2(&self, mains2: Option<Mains2>) -> anyhow::Result<()> {
         self.keep(MAINS2, mains2.as_ref().map(Mains2::to_form), &self.mains2, mains2)
+    }
+
+    /// The MQTT broker for Home Assistant, switched off until saved.
+    pub fn mqtt(&self) -> Mqtt {
+        self.mqtt.read().unwrap().clone()
+    }
+
+    pub fn save_mqtt(&self, mqtt: Mqtt) -> anyhow::Result<()> {
+        self.keep(MQTT, Some(mqtt.to_form()), &self.mqtt, mqtt)
     }
 
     pub fn remote(&self) -> RemoteSettings {

@@ -112,6 +112,8 @@ pub struct State<'a> {
     /// The setup access point while it is up.
     pub setup_ap: Option<&'a SetupAp>,
     pub telegram: &'a str,
+    /// Home Assistant over MQTT, in words.
+    pub mqtt: &'a str,
     pub pending: usize,
     pub chat_id: Option<i64>,
     /// The forum topic reports go to, if any.
@@ -171,6 +173,7 @@ mod tests {
             link: &link,
             setup_ap: None,
             telegram: "ok",
+            mqtt: "вимкнено",
             pending: 0,
             chat_id: Some(42),
             thread_id: Some(7),
@@ -184,6 +187,7 @@ mod tests {
         assert_eq!(value["stage"], json!("dashboard"));
         assert_eq!(value["power"], json!({"present": true, "lasted": "2 год 1 хв"}));
         assert_eq!(value["mains2"], json!({"name": "УЗО", "power": {"present": false, "lasted": "🤷‍♂️"}}));
+        assert_eq!(value["mqtt"], json!("вимкнено"));
         assert_eq!(value["link"], json!({"state": "connected", "ssid": "Home", "ip": "192.168.1.5"}));
         assert_eq!(value["setup_ap"], json!(null));
         assert_eq!(value["messages"]["device_name"], json!("Дім"));

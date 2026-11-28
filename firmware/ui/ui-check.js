@@ -41,6 +41,8 @@ function device() {
     remote: { id: "0123456789abcdef", enabled: false, server: null, phase: "off", next_in_s: null, last_contact_s: null, error: null },
     messagesSaved: [],
     mains2: null,
+    mqtt: { enabled: false, host: "homeassistant.local", port: 1883, user: "mqttuser", password_set: true },
+    mqttSaved: [],
     texts: {
       values: [
         "device", "mains", "mains2", "mains2_name", "ip", "battery_voltage",
@@ -66,6 +68,7 @@ function device() {
         firmware: { version: "0.1.0", built: "", slot: "ota_0" },
         remote: this.remote,
         mains2: this.mains2,
+        mqtt: this.mqtt.enabled ? "підключено до " + this.mqtt.host : "вимкнено",
       };
     },
   };
@@ -125,6 +128,16 @@ function route(page, dev) {
       dev.mains2Saved = Object.fromEntries(new URLSearchParams(route.request().postData()));
       dev.mains2 = { name: dev.mains2Saved.name, power: { present: false, lasted: "2 хв" } };
       return json("saved");
+    }
+    if (url.pathname === "/api/mqtt") {
+      if (route.request().method() === "POST") {
+        const form = Object.fromEntries(new URLSearchParams(route.request().postData()));
+        dev.mqttSaved.push(form);
+        dev.mqtt = { enabled: form.enabled === "1", host: form.host || "homeassistant.local", port: Number(form.port || 1883), user: form.user,
+          password_set: "password" in form ? form.password !== "" : dev.mqtt.password_set };
+        return json("saved");
+      }
+      return json(dev.mqtt);
     }
     if (url.pathname === "/api/mains2/off") { dev.mains2 = null; return json("off"); }
     if (url.pathname === "/api/remote") {
@@ -599,6 +612,43 @@ async function runMains2() {
   console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ hiddenWhileOff, defaultName, row, badge, hiddenAgain, errors }));
 }
 
+/* Home Assistant: defaults shown, the switch saves, the password goes out only when typed. */
+async function runMqtt() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  const shownOff = await page.$eval("#d-mqtt", n => n.textContent);
+  await page.click('[data-go="settings"]');
+  await page.waitForSelector("#s-settings.on");
+  await page.waitForFunction(() => document.getElementById("mqtt-host").value === "homeassistant.local", null, { timeout: 6000 });
+  const port = await page.$eval("#mqtt-port", n => n.value);
+  const defaults = await page.$eval("#mqtt-user", n => n.value) + "/" + await page.$eval("#mqtt-password", n => n.placeholder);
+  await page.fill("#mqtt-user", "monitor");
+  await page.fill("#mqtt-password", "secret");
+  await page.click("#mqtt-switch");
+  await page.waitForFunction(() => document.getElementById("mqtt-switch").getAttribute("aria-checked") === "true", null, { timeout: 6000 });
+  const placeholder = await page.$eval("#mqtt-password", n => n.placeholder);
+  await page.$eval("#mqtt-card", n => n.scrollIntoView());
+  await page.screenshot({ path: OUT + "/mqtt-0-settings.png" });
+  await page.click("#mqtt-save");
+  await page.waitForFunction(() => document.getElementById("mqtt-msg").textContent.includes("Збережено"), null, { timeout: 6000 });
+  const state = await page.$eval("#mqtt-state", n => n.textContent);
+  await browser.close();
+  const [first, second] = dev.mqttSaved;
+  const ok = errors.length === 0 && shownOff === "вимкнено" && port === "1883" && defaults === "mqttuser/збережено, не змінюється"
+    && first && first.enabled === "1" && first.user === "monitor" && first.password === "secret"
+    && second && !("password" in second) && second.enabled === "1"
+    && placeholder === "збережено, не змінюється" && state === "Зараз: підключено до homeassistant.local.";
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "mqtt", JSON.stringify({ shownOff, port, defaults, saved: dev.mqttSaved, placeholder, state, errors }));
+}
+
 /* Resources: polled only while open; the fullest stack first. */
 async function runSystem() {
   const browser = await chromium.launch({ executablePath: exe });
@@ -720,5 +770,6 @@ if (require.main === module) (async () => {
   await runMessages();
   await runRemote();
   await runMains2();
+  await runMqtt();
   await runSystem();
 })().catch(e => { console.error(e); process.exit(1); });
