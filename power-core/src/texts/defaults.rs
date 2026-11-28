@@ -23,7 +23,7 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     ),
     (
         "load",
-        "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{mains=off?{@runtime}}{mains=on?{mains2=off?{@runtime}}}",
+        "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}",
     ),
     (
         "update_time",
@@ -143,7 +143,7 @@ mod tests {
         let rendered = render_status(&snap);
         let expected = "Дім: Мережа увімкнена ✅\n\
                         🔋 92% (6.38 кВт·год)\n\
-                        ⚡ Заряджається: 12.5 А (665 Вт)\n\n\
+                        ⚡ Заряджається: 12.5 А (665 Вт) ⏳ до повного ~6 год 24 хв\n\n\
                         🕒 Оновлено о 14:30";
         assert_eq!(rendered, expected);
     }
@@ -279,12 +279,19 @@ mod tests {
     }
 
     #[test]
-    fn runtime_is_not_shown_while_everything_is_on() {
-        // Drawing from the battery with mains on is the inverter's choice, not a forecast to watch.
+    fn runtime_follows_the_current_not_the_mains() {
+        // An inverter may draw from the battery with mains on: the forecast still matters.
         for mains2 in [None, uzo(PowerState::Present)] {
             let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, mains2));
-            assert!(rendered.ends_with("🔻 Розряджається: -6.0 А (-305 Вт)"), "{rendered}");
+            assert!(rendered.ends_with("🔻 Розряджається: -6.0 А (-305 Вт) ⏳ ~10 год"), "{rendered}");
         }
+    }
+
+    #[test]
+    fn no_forecast_for_a_current_too_small_to_tell_from_noise() {
+        let idle = jk::Reading { current_ma: -50, power_mw: -2_500, ..DISCHARGING };
+        let rendered = render_status(&discharging_snapshot(&idle, PowerState::Absent, None));
+        assert!(!rendered.contains('⏳'), "{rendered}");
     }
 
     #[test]
