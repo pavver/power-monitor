@@ -7,7 +7,7 @@ use autotext::status::StatusConfig;
 pub const DEFAULT_TEMPLATES: [(&str, &str); 6] = [
     (
         "svitlo",
-        "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа є, але вимкнено: {mains2_name} ⚠️}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
+        "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
     ),
     (
         "battery_icon",
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn status_tells_the_second_input_tripped_while_mains_is_on() {
         let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Absent)));
-        assert_eq!(rendered, "Дім: Мережа є, але вимкнено: УЗО ⚠️\n❔ 12.45 В");
+        assert_eq!(rendered, "Дім: УЗО вибило ❗\n❔ 12.45 В");
     }
 
     #[test]

@@ -10,7 +10,7 @@ const exe = fs.readdirSync(process.env.HOME + "/.cache/ms-playwright/chromium_he
   .filter(d => d.startsWith("chrome")).map(d => path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228", d, "chrome-headless-shell"))[0];
 
 const DEFAULT_TEMPLATES = [
-  { name: "svitlo", text: "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа є, але вимкнено: {mains2_name} ⚠️}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}" },
+  { name: "svitlo", text: "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}" },
   { name: "battery_icon", text: "{!bms_soc?❔}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}" },
   { name: "battery", text: "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
   { name: "load", text: "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}" },
@@ -592,7 +592,7 @@ async function runMains2() {
   await page.waitForFunction(() => document.getElementById("mains2-switch").getAttribute("aria-checked") === "false", null, { timeout: 6000 });
   const hiddenAgain = await page.$eval("#mains2-row", n => n.classList.contains("hidden"));
   await browser.close();
-  const ok = errors.length === 0 && hiddenWhileOff && defaultName === "Ввідний автомат"
+  const ok = errors.length === 0 && hiddenWhileOff && defaultName === "ввідний автомат"
     && dev.mains2 === null && row === "УЗО КУХНІ: НАПРУГИ НЕМАЄ" && badge.includes("alarm") && hiddenAgain;
   if (!ok) process.exitCode = 1;
   console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ hiddenWhileOff, defaultName, row, badge, hiddenAgain, errors }));

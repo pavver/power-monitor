@@ -424,7 +424,7 @@ darkScheme.addEventListener("change", followScheme);
     <div class="switchrow"><span>Стежити за другим входом</span>
       <button type="button" role="switch" aria-checked="false" id="mains2-switch" aria-label="Стежити за другим входом"></button></div>
     <label class="cap" for="mains2-name">Назва в повідомленнях</label>
-    <div class="field" data-field><input id="mains2-name" maxlength="32" placeholder="Ввідний автомат" autocomplete="off"></div>
+    <div class="field" data-field><input id="mains2-name" maxlength="32" placeholder="ввідний автомат" autocomplete="off"></div>
     <div class="actions"><button class="btn hidden" type="button" id="mains2-save">Зберегти назву</button></div>
     <div class="msg" id="mains2-msg"></div>
   </div>
@@ -2231,7 +2231,7 @@ function renderRemote(r) {
 }
 
 /* ---------- second mains input ---------- */
-const MAINS2_DEFAULT = "Ввідний автомат";
+const MAINS2_DEFAULT = "ввідний автомат";
 let mains2Dirty = false;
 $("mains2-name").addEventListener("input", () => { mains2Dirty = true; });
 
