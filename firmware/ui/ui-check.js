@@ -10,7 +10,7 @@ const exe = fs.readdirSync(process.env.HOME + "/.cache/ms-playwright/chromium_he
   .filter(d => d.startsWith("chrome")).map(d => path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228", d, "chrome-headless-shell"))[0];
 
 const DEFAULT_TEMPLATES = [
-  { name: "svitlo", text: "{mains=on?Мережа увімкнена ✅{mains2=off?\n⚠️ {mains2_name}: напруги немає}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}" },
+  { name: "svitlo", text: "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа є, але вимкнено: {mains2_name} ⚠️}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}" },
   { name: "battery_icon", text: "{!bms_soc?❔}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}" },
   { name: "battery", text: "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
   { name: "load", text: "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}" },
