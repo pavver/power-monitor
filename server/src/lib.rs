@@ -3,13 +3,18 @@
 //! device's panel through this relay. Meant to run behind Cloudflare Tunnel,
 //! which provides HTTPS; nothing here listens on a public port by itself.
 //!
-//! Device calls (`/device/…`) carry `x-device-id` and `x-device-secret`; the
-//! secret is remembered (hashed) on first contact. Everything else needs the
-//! admin cookie. Any path outside `/admin` and `/device` goes to the device
-//! picked with "Відкрити панель".
+//! Device calls (`/device/…`) carry `x-device-id` and `x-device-secret`. A
+//! device is added by the admin, who gets its build (`build`): the server
+//! makes its id and secret, and the firmware is built with them. Devices
+//! from before that registered themselves; they keep working, known by a
+//! hash of their secret. Unknown devices are refused. Everything else needs
+//! the admin cookie (or, for `/build/…`, the build token). Any other path
+//! goes to the device picked with "Відкрити панель".
 
 mod admin;
 mod assets;
+mod build;
+mod label;
 pub mod captcha;
 mod device;
 pub mod relay;
@@ -43,16 +48,31 @@ pub const DEVICE_COOKIE: &str = "svitlo_device";
 
 pub struct Config {
     pub admin_password: String,
-    /// Where devices.json lives; `None` keeps everything in memory (tests).
+    /// Where devices.json (and the build token) live; `None` keeps
+    /// everything in memory (tests).
     pub data: Option<PathBuf>,
 }
 
 /// What is remembered about a device.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Device {
+    /// What the device calls itself (its own settings); it says so at each check-in.
     name: String,
+    /// What the admin calls it; only here, never sent to the device.
+    #[serde(default)]
+    label: String,
+    /// The admin's note on it; only here too.
+    #[serde(default)]
+    note: String,
     version: String,
+    /// Of a self-registered device (the old way); empty for one added by the admin.
     secret_hash: String,
+    /// Of a device added by the admin: built into its firmware, kept so the
+    /// next build carries it too.
+    #[serde(default)]
+    secret: Option<String>,
+    #[serde(default)]
+    build: Option<build::Parts>,
     /// Unix seconds of the last call.
     last_seen: u64,
     /// The owner waits for it: it should check in often.
@@ -71,6 +91,8 @@ struct Inner {
     links: Mutex<HashMap<String, Arc<Link>>>,
     admins: Mutex<HashSet<String>>,
     captchas: Mutex<captcha::Challenges>,
+    /// Lets a build script fetch a device's build (`/build/{id}`).
+    build_token: String,
 }
 
 #[derive(Clone)]
@@ -84,7 +106,9 @@ impl App {
             .and_then(|dir| std::fs::read(dir.join("devices.json")).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        let build_token = build::token(config.data.as_deref());
         Self(Arc::new(Inner {
+            build_token,
             config,
             devices: Mutex::new(devices),
             links: Mutex::default(),
@@ -94,7 +118,7 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        admin::routes(device::routes(assets::routes(Router::new())))
+        label::routes(build::routes(admin::routes(device::routes(assets::routes(Router::new())))))
             .fallback(relay)
             .with_state(self)
     }
@@ -122,48 +146,29 @@ impl App {
         }
     }
 
-    /// The device making this call, registering it on first contact.
+    /// The device making this call; only a known one.
     fn device(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
-        let field = |name: &str| {
-            headers
-                .get(name)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-        };
-        let identity = format!(
-            "id={}&secret={}",
-            field("x-device-id"),
-            field("x-device-secret")
-        );
+        let field = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let identity = format!("id={}&secret={}", field("x-device-id"), field("x-device-secret"));
         let identity = remote::Identity::from_form(&identity).ok_or(StatusCode::FORBIDDEN)?;
-        let hash = sha256(&identity.secret);
         let mut devices = self.0.devices.lock().unwrap();
-        if let Some(device) = devices.get_mut(&identity.id) {
-            if !same(&device.secret_hash, &hash) {
-                // Reflashed, wiped, or someone else: the admin decides. The
-                // board keeps retrying, so only a new key is written.
-                if device.pending_secret_hash.as_deref() != Some(hash.as_str()) {
-                    device.pending_secret_hash = Some(hash);
-                    device.pending_since = unix_now();
-                    drop(devices);
-                    self.save();
-                }
-                return Err(StatusCode::FORBIDDEN);
+        let device = devices.get_mut(&identity.id).ok_or(StatusCode::FORBIDDEN)?;
+        let check = match &device.secret {
+            Some(secret) if same(secret, &identity.secret) => Check::Known,
+            Some(_) => Check::Refused,
+            None => self_registered(device, &identity.secret),
+        };
+        match check {
+            Check::Known => {
+                device.last_seen = unix_now();
+                Ok(identity.id)
             }
-            device.last_seen = unix_now();
-            Ok(identity.id)
-        } else {
-            devices.insert(
-                identity.id.clone(),
-                Device {
-                    secret_hash: hash,
-                    last_seen: unix_now(),
-                    ..Device::default()
-                },
-            );
-            drop(devices);
-            self.save();
-            Ok(identity.id)
+            Check::Refused => Err(StatusCode::FORBIDDEN),
+            Check::NewKey => {
+                drop(devices);
+                self.save();
+                Err(StatusCode::FORBIDDEN)
+            }
         }
     }
 
@@ -176,6 +181,29 @@ impl App {
         cookie(headers, ADMIN_COOKIE)
             .is_some_and(|token| self.0.admins.lock().unwrap().contains(token))
     }
+}
+
+enum Check {
+    Known,
+    Refused,
+    /// Refused, and a new secret is kept for the admin: worth saving.
+    NewKey,
+}
+
+/// A device from before the admin added devices, known by the hash of the
+/// secret it made itself. Reflashed, wiped, or someone else: a new secret is
+/// kept for the admin to decide on (the board keeps retrying).
+fn self_registered(device: &mut Device, secret: &str) -> Check {
+    let hash = sha256(secret);
+    if same(&device.secret_hash, &hash) {
+        return Check::Known;
+    }
+    if device.pending_secret_hash.as_deref() == Some(hash.as_str()) {
+        return Check::Refused;
+    }
+    device.pending_secret_hash = Some(hash);
+    device.pending_since = unix_now();
+    Check::NewKey
 }
 
 pub(crate) fn sha256(text: &str) -> String {

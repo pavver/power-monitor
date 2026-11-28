@@ -1,0 +1,179 @@
+//! Devices the admin adds, and their builds. The server makes the id and
+//! the secret; the admin gives what the board has (divider, input 2). The
+//! build's variables are then on the admin page and, for a build script,
+//! at `/build/{id}` with the build token the server made for itself.
+
+use axum::extract::{Form, Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use power_core::build::Build;
+use power_core::remote::{Identity, Server};
+use power_core::settings::Divider;
+use serde::{Deserialize, Serialize};
+
+use crate::{random_hex, same, App, Device};
+
+pub(crate) fn routes(router: Router<App>) -> Router<App> {
+    router
+        .route("/admin/devices", post(add))
+        .route("/admin/api/build-token", get(show_token))
+        .route("/build/{id}", get(env_file))
+}
+
+/// What the admin said the board has; with the server and the device's
+/// identity it makes the build.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Parts {
+    /// `None`: the divider on sheet 1.
+    #[serde(default)]
+    divider: Option<(u32, u32)>,
+    #[serde(default)]
+    mains2: bool,
+}
+
+#[derive(Deserialize)]
+struct AddForm {
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    note: String,
+    #[serde(default)]
+    divider_top_ohm: String,
+    #[serde(default)]
+    divider_bottom_ohm: String,
+    #[serde(default)]
+    mains2: String,
+}
+
+impl Parts {
+    /// Both divider fields or neither; checked as the firmware's build does.
+    fn from_form(form: &AddForm) -> Result<Self, &'static str> {
+        let field = |value: &str| Some(value.trim()).filter(|value| !value.is_empty()).map(str::to_string);
+        let (top, bottom) = (field(&form.divider_top_ohm), field(&form.divider_bottom_ohm));
+        let divider = match (&top, &bottom) {
+            (None, None) => None,
+            _ => {
+                let divider = Divider::built_in(top.as_deref(), bottom.as_deref())?;
+                Some((divider.top_ohm(), divider.bottom_ohm()))
+            }
+        };
+        Ok(Self { divider, mains2: form.mains2 == "1" })
+    }
+}
+
+/// The build of a device the admin added; `None` for one that registered itself.
+pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Build> {
+    let (secret, parts) = (device.secret.as_ref()?, device.build.clone().unwrap_or_default());
+    let divider = parts
+        .divider
+        .and_then(|(top, bottom)| Divider::built_in(Some(&top.to_string()), Some(&bottom.to_string())).ok());
+    Some(Build {
+        server: server.clone(),
+        identity: Identity { id: id.to_string(), secret: secret.clone() },
+        divider,
+        mains2: parts.mains2,
+    })
+}
+
+/// The address devices call: the one this request came to (behind
+/// Cloudflare, always https).
+pub(crate) fn public_server(headers: &HeaderMap) -> Option<Server> {
+    let host = headers.get("x-forwarded-host").or_else(|| headers.get(header::HOST))?.to_str().ok()?;
+    Server::parse(&format!("https://{host}")).ok()
+}
+
+/// The build token kept in `data` (made there the first time); a fresh one
+/// for a server that keeps nothing.
+pub(crate) fn token(data: Option<&std::path::Path>) -> String {
+    let Some(dir) = data else {
+        return random_hex(24);
+    };
+    let path = dir.join("build-token");
+    if let Some(token) = std::fs::read_to_string(&path).ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 32) {
+        return token;
+    }
+    let token = random_hex(24);
+    if let Err(error) = std::fs::write(&path, &token) {
+        eprintln!("saving the build token: {error}");
+    }
+    token
+}
+
+/// The build token, for the admin to give a build script.
+async fn show_token(State(app): State<App>, headers: HeaderMap) -> Response {
+    if !app.is_admin(&headers) {
+        return crate::admin::login_first();
+    }
+    Json(serde_json::json!({ "token": app.0.build_token })).into_response()
+}
+
+/// The admin adds a device: it gets a new id and secret, and is waited for.
+async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddForm>) -> Response {
+    if !app.is_admin(&headers) {
+        return crate::admin::login_first();
+    }
+    let parts = match Parts::from_form(&form) {
+        Ok(parts) => parts,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": error }))).into_response(),
+    };
+    let id = random_hex(8);
+    let device = Device {
+        label: crate::label::clean(&form.label, crate::label::LABEL_MAX),
+        note: crate::label::clean(&form.note, crate::label::NOTE_MAX),
+        secret: Some(random_hex(16)),
+        build: Some(parts),
+        // Its owner is about to switch it on.
+        waiting: true,
+        ..Device::default()
+    };
+    app.0.devices.lock().unwrap().insert(id.clone(), device);
+    app.save();
+    Json(serde_json::json!({ "id": id })).into_response()
+}
+
+/// A device's build as `NAME=value` lines, for `flash.sh --device`.
+async fn env_file(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    if !token.is_some_and(|token| same(&app.0.build_token, token)) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(server) = public_server(&headers) else {
+        return (StatusCode::BAD_REQUEST, "no Host to build the server address from\n").into_response();
+    };
+    let build = app.0.devices.lock().unwrap().get(&id).and_then(|device| build_of(&id, device, &server));
+    match build {
+        Some(build) => {
+            let lines: String = build.env().into_iter().map(|(name, value)| format!("{name}={value}\n")).collect();
+            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], lines).into_response()
+        }
+        None => (StatusCode::NOT_FOUND, "no such device, or it registered itself (no build)\n").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form(top: &str, bottom: &str, mains2: &str) -> AddForm {
+        AddForm { label: String::new(), note: String::new(), divider_top_ohm: top.into(), divider_bottom_ohm: bottom.into(), mains2: mains2.into() }
+    }
+
+    #[test]
+    fn parts_take_both_divider_fields_or_neither() {
+        assert_eq!(Parts::from_form(&form("", "", "")), Ok(Parts { divider: None, mains2: false }));
+        assert_eq!(Parts::from_form(&form(" 268600 ", "10000", "1")), Ok(Parts { divider: Some((268_600, 10_000)), mains2: true }));
+        assert!(Parts::from_form(&form("268600", "", "")).is_err());
+        assert!(Parts::from_form(&form("0", "10000", "")).is_err());
+    }
+
+    #[test]
+    fn a_self_registered_device_has_no_build() {
+        let server = Server::parse("https://iot.example.com").unwrap();
+        assert_eq!(build_of("0123456789abcdef", &Device::default(), &server), None);
+        let added = Device { secret: Some("a".repeat(32)), build: Some(Parts { divider: Some((268_600, 10_000)), mains2: true }), ..Device::default() };
+        let build = build_of("0123456789abcdef", &added, &server).unwrap();
+        assert_eq!((build.identity.secret.len(), build.mains2, build.divider.map(|d| d.top_ohm())), (32, true, Some(268_600)));
+    }
+}

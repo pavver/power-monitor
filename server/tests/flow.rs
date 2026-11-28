@@ -1,22 +1,56 @@
 //! The server driven through its router: a fake device on one side, the
 //! owner's browser on the other.
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
 use axum::http::{header, HeaderMap, Request, StatusCode};
 use remote_server::{App, Config};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 const ID: &str = "0123456789abcdef";
 const SECRET: &str = "00112233445566778899aabbccddeeff";
 
-fn app() -> App {
-    App::new(Config {
+fn config(data: PathBuf) -> Config {
+    Config {
         admin_password: "correct horse battery".into(),
-        data: None,
-    })
+        data: Some(data),
+    }
+}
+
+/// The token build scripts use, as the admin page shows it.
+async fn build_token(app: &App, cookies: &str) -> String {
+    let (status, _, body) = call(app, browser("GET", "/admin/api/build-token", cookies, "")).await;
+    assert_eq!(status, StatusCode::OK);
+    json(&body)["token"].as_str().unwrap().to_string()
+}
+
+/// A request as it reaches the server through the tunnel.
+fn from_outside(request: Request<Body>) -> Request<Body> {
+    let (mut parts, body) = request.into_parts();
+    parts.headers.insert(header::HOST, "iot.example.com".parse().unwrap());
+    Request::from_parts(parts, body)
+}
+
+/// A data folder of its own, where the server already knows the test
+/// device the old way: it registered itself, so only its secret's hash is
+/// kept. Devices from before the admin added them still work like this.
+fn data_dir() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("flow-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hash: String = Sha256::digest(SECRET.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let devices = serde_json::json!({ ID: { "name": "", "version": "", "secret_hash": hash, "last_seen": 0, "waiting": false, "want_session": false } });
+    std::fs::write(dir.join("devices.json"), devices.to_string()).unwrap();
+    dir
+}
+
+fn app() -> App {
+    App::new(config(data_dir()))
 }
 
 async fn call(app: &App, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
@@ -106,7 +140,7 @@ fn browser(method: &str, uri: &str, cookies: &str, body: impl Into<Body>) -> Req
 }
 
 #[tokio::test]
-async fn first_contact_registers_and_the_secret_must_match_after() {
+async fn a_known_device_checks_in_and_its_secret_must_match() {
     let app = app();
     assert_eq!(
         checkin(&app).await,
@@ -1206,13 +1240,8 @@ async fn forgetting_a_device_in_a_session_ends_it() {
 
 #[tokio::test(start_paused = true)]
 async fn a_started_session_is_no_longer_asked_for_after_a_restart() {
-    let dir = std::env::temp_dir().join(format!("svitlo-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let config = || Config {
-        admin_password: "correct horse battery".into(),
-        data: Some(dir.clone()),
-    };
-    let app = App::new(config());
+    let dir = data_dir();
+    let app = App::new(config(dir.clone()));
     checkin(&app).await;
     let cookies = admin(&app).await;
     call(
@@ -1222,9 +1251,8 @@ async fn a_started_session_is_no_longer_asked_for_after_a_restart() {
     .await;
     assert_eq!(checkin(&app).await["session"], true);
     poll(&app).await;
-    let restarted = App::new(config());
+    let restarted = App::new(config(dir));
     let session = checkin(&restarted).await["session"].clone();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(session, false);
 }
 
@@ -1373,7 +1401,7 @@ async fn hardware_bound_id_with_pending_key_lifecycle() {
     let (status, _, _) = call(&app, device("POST", "/device/checkin", SECRET, "")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    // 5. An unknown id still registers as before
+    // 5. An unknown id is refused: the admin adds devices now
     let other_id = "aabbccddeeff0011";
     let other_secret = "11223344556677889900aabbccddeeff";
     let req = Request::builder()
@@ -1385,7 +1413,147 @@ async fn hardware_bound_id_with_pending_key_lifecycle() {
         .body(Body::from("name=Other&version=1.0.0"))
         .unwrap();
     let (status, _, _) = call(&app, req).await;
-    assert_eq!(status, StatusCode::OK);
+    // Devices no longer register themselves: the admin adds them.
+    assert_eq!(status, StatusCode::FORBIDDEN);
     let devices = list_devices(app.clone(), cookies.clone()).await;
-    assert_eq!(devices.as_array().unwrap().len(), 2);
+    assert_eq!(devices.as_array().unwrap().len(), 1);
+}
+
+fn device_as(method: &str, uri: &str, id: &str, secret: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-device-id", id)
+        .header("x-device-secret", secret)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("name=x&version=1"))
+        .unwrap()
+}
+
+/// Adds a device as the admin; its id.
+async fn add_device(app: &App, cookies: &str, form: &str) -> String {
+    let (status, _, body) = call(app, browser("POST", "/admin/devices", cookies, form.to_string())).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    json(&body)["id"].as_str().unwrap().to_string()
+}
+
+async fn listed(app: &App, cookies: &str, id: &str) -> Value {
+    let (_, _, body) = call(app, from_outside(browser("GET", "/admin/api/devices", cookies, ""))).await;
+    json(&body).as_array().unwrap().iter().find(|d| d["id"] == id).cloned().unwrap()
+}
+
+#[tokio::test]
+async fn an_unknown_device_is_refused_and_not_listed() {
+    let app = app();
+    let (status, _, _) = call(&app, device_as("POST", "/device/checkin", "fedcba9876543210", SECRET)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let cookies = admin(&app).await;
+    let (_, _, body) = call(&app, browser("GET", "/admin/api/devices", &cookies, "")).await;
+    let ids: Vec<Value> = json(&body).as_array().unwrap().iter().map(|d| d["id"].clone()).collect();
+    assert_eq!(ids, vec![Value::from(ID)]);
+}
+
+#[tokio::test]
+async fn only_the_admin_adds_a_device() {
+    let app = app();
+    let (status, _, _) = call(&app, browser("POST", "/admin/devices", "", "name=x")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_added_device_is_waited_for_and_its_build_carries_what_the_admin_gave() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "label=Дача&divider_top_ohm=268600&divider_bottom_ohm=10000&mains2=1").await;
+    let device = listed(&app, &cookies, &id).await;
+    assert_eq!((device["label"].as_str(), device["waiting"].as_bool()), (Some("Дача"), Some(true)));
+    let env: Vec<(String, String)> = serde_json::from_value(device["build"]["env"].clone()).unwrap();
+    let names: Vec<&str> = env.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET", "DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2"]);
+    assert_eq!((env[0].1.as_str(), env[1].1.as_str(), env[3].1.as_str()), ("https://iot.example.com", id.as_str(), "268600"));
+    let command = device["build"]["command"].as_str().unwrap();
+    assert!(command.starts_with("REMOTE_SERVER=https://iot.example.com DEVICE_ID=") && command.ends_with("MAINS2=1 ./flash.sh --image"), "{command}");
+    // The device self-registered the old way has no build.
+    assert_eq!(listed(&app, &cookies, ID).await["build"], Value::Null);
+}
+
+#[tokio::test]
+async fn an_added_device_checks_in_with_its_built_in_secret_and_no_other() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "label=Дача").await;
+    let env: Vec<(String, String)> = serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    let secret = env.iter().find(|(name, _)| name == "DEVICE_SECRET").unwrap().1.clone();
+    let (status, _, _) = call(&app, device_as("POST", "/device/checkin", &id, &secret)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(&app, device_as("POST", "/device/checkin", &id, &"0".repeat(32))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A wrong secret is just refused: there is no new key to accept.
+    assert_eq!(listed(&app, &cookies, &id).await["pending_key"], false);
+}
+
+#[tokio::test]
+async fn a_bad_divider_is_refused_when_the_device_is_added() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let (status, _, body) = call(&app, browser("POST", "/admin/devices", &cookies, "divider_top_ohm=268600")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(json(&body)["error"].as_str().unwrap().contains("DIVIDER_BOTTOM_OHM"));
+}
+
+#[tokio::test]
+async fn a_build_script_gets_the_build_with_the_token_the_server_made() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "mains2=1").await;
+    let token = build_token(&app, &cookies).await;
+    assert!(token.len() >= 32, "{token}");
+    let fetch = |id: &str, token: &str| {
+        from_outside(Request::builder().uri(format!("/build/{id}")).header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap())
+    };
+    assert_eq!(call(&app, fetch(&id, "wrong")).await.0, StatusCode::UNAUTHORIZED);
+    let (status, _, body) = call(&app, fetch(&id, &token)).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.starts_with("REMOTE_SERVER=https://iot.example.com\nDEVICE_ID="), "{text}");
+    assert!(text.ends_with("MAINS2=1\n"), "{text}");
+    assert_eq!(call(&app, fetch(ID, &token)).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
+    let dir = data_dir();
+    let app = App::new(config(dir.clone()));
+    let cookies = admin(&app).await;
+    let token = build_token(&app, &cookies).await;
+    assert_eq!(call(&app, browser("GET", "/admin/api/build-token", "", "")).await.0, StatusCode::UNAUTHORIZED);
+    let restarted = App::new(config(dir));
+    let cookies = admin(&restarted).await;
+    assert_eq!(build_token(&restarted, &cookies).await, token);
+}
+
+#[tokio::test]
+async fn the_admin_labels_a_device_and_the_device_cannot_change_it() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let form = "label=%D0%94%D0%B0%D1%87%D0%B0&note=%D0%A9%D0%B8%D1%82%D0%BE%D0%BA%20%D1%83%20%D0%B3%D0%B0%D1%80%D0%B0%D0%B6%D1%96";
+    let (status, _, _) = call(&app, browser("POST", &format!("/admin/devices/{ID}/label"), &cookies, form.to_string())).await;
+    assert_eq!(status, StatusCode::OK);
+    // The device's own check-in carries its own name; the label stays.
+    checkin(&app).await;
+    let device = listed(&app, &cookies, ID).await;
+    assert_eq!((device["label"].as_str(), device["note"].as_str()), (Some("Дача"), Some("Щиток у гаражі")));
+    let (status, _, _) = call(&app, browser("POST", &format!("/admin/devices/{ID}/label"), "", form.to_string())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(&app, browser("POST", "/admin/devices/fedcba9876543210/label", &cookies, form.to_string())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_device_added_with_a_name_and_a_note_is_labelled_with_them() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "label=%D0%94%D0%B0%D1%87%D0%B0&note=x").await;
+    let device = listed(&app, &cookies, &id).await;
+    assert_eq!((device["label"].as_str(), device["note"].as_str(), device["name"].as_str()), (Some("Дача"), Some("x"), Some("")));
 }

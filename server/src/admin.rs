@@ -32,19 +32,19 @@ fn json_reply(status: StatusCode, body: serde_json::Value) -> Response {
     (status, Json(body)).into_response()
 }
 
-fn ok() -> Response {
+pub(crate) fn ok() -> Response {
     json_reply(StatusCode::OK, serde_json::json!({}))
 }
 
 /// The answer to a call that needs the admin; the page shows the login then.
-fn login_first() -> Response {
+pub(crate) fn login_first() -> Response {
     json_reply(
         StatusCode::UNAUTHORIZED,
         serde_json::json!({ "login": true }),
     )
 }
 
-fn unknown_device() -> Response {
+pub(crate) fn unknown_device() -> Response {
     json_reply(
         StatusCode::NOT_FOUND,
         serde_json::json!({ "error": "Такого пристрою вже немає." }),
@@ -123,6 +123,9 @@ async fn login(State(app): State<App>, Form(form): Form<LoginForm>) -> Response 
 struct DeviceView {
     id: String,
     name: String,
+    /// The admin's own name and note for it.
+    label: String,
+    note: String,
     version: String,
     /// Seconds since its last call.
     seen: u64,
@@ -135,6 +138,16 @@ struct DeviceView {
     view: Option<String>,
     pending_key: bool,
     pending_since: u64,
+    /// Of a device the admin added: what its firmware is built with.
+    build: Option<BuildView>,
+}
+
+#[derive(Serialize)]
+struct BuildView {
+    /// Each variable and its value.
+    env: Vec<(&'static str, String)>,
+    /// The line that builds its image.
+    command: String,
 }
 
 async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
@@ -142,6 +155,7 @@ async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
         return login_first();
     }
     let now = unix_now();
+    let server = crate::build::public_server(&headers);
     let mut devices: Vec<DeviceView> = app
         .0
         .devices
@@ -155,6 +169,8 @@ async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
             DeviceView {
                 id: id.clone(),
                 name: d.name.clone(),
+                label: d.label.clone(),
+                note: d.note.clone(),
                 version: d.version.clone(),
                 seen: seen_secs,
                 online,
@@ -164,6 +180,10 @@ async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
                 view: link.get_view(),
                 pending_key: d.pending_secret_hash.is_some(),
                 pending_since: d.pending_since,
+                build: server
+                    .as_ref()
+                    .and_then(|server| crate::build::build_of(id, d, server))
+                    .map(|build| BuildView { env: build.env(), command: build.command() }),
             }
         })
         .collect();
