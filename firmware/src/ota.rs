@@ -3,23 +3,26 @@
 
 use embedded_svc::io::Read;
 use esp_idf_svc::ota::EspOta;
-use esp_idf_svc::sys::esp_ota_get_next_update_partition;
+use core::ffi::CStr;
+
+use esp_idf_svc::sys::{esp_app_get_description, esp_ota_get_next_update_partition, esp_ota_get_running_partition};
 use power_core::api::Firmware;
 use power_core::ota::{check_image, ImageInfo, HEADER_LEN};
 
+/// The running image, read from its own description: the OTA slot API
+/// keeps the version in 24 bytes and fails on a longer one (a "-dirty"
+/// build), leaving the device unable to say what it runs.
 pub fn running() -> Firmware {
-    let slot = EspOta::new().and_then(|ota| ota.get_running_slot());
-    match slot {
-        Ok(slot) => {
-            let (version, built) = slot
-                .firmware
-                .map_or_else(Default::default, |f| (f.version.to_string(), f.released.to_string()));
-            Firmware { version, built, slot: slot.label.to_string() }
-        }
-        Err(error) => {
-            log::warn!("ota slot: {error}");
-            Firmware::default()
-        }
+    // SAFETY: both return pointers to data that lives as long as the image.
+    let (desc, partition) = unsafe { (&*esp_app_get_description(), esp_ota_get_running_partition().as_ref()) };
+    let text = |chars: &[core::ffi::c_char]| {
+        // SAFETY: the fields are NUL-terminated C strings within their arrays.
+        unsafe { CStr::from_ptr(chars.as_ptr()) }.to_string_lossy().into_owned()
+    };
+    Firmware {
+        version: text(&desc.version),
+        built: format!("{} {}", text(&desc.date), text(&desc.time)),
+        slot: partition.map(|p| text(&p.label)).unwrap_or_default(),
     }
 }
 
