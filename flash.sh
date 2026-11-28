@@ -9,6 +9,9 @@
 #                              OTA update, power-monitor-full.bin for a first flash at 0x0
 #   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…, MAINS2=1 (input 2 wired)
 #                              defaults built in for new devices (see README)
+#   ./flash.sh --device ID     build with that device's values from the support server
+#                              (POWER_MONITOR_SERVER, default https://iot.pavver.net; token in
+#                              POWER_MONITOR_BUILD_TOKEN or ~/.config/power-monitor/build-token)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -16,6 +19,7 @@ PORT_ARGS=()
 ERASE="otadata" # boot the freshly flashed ota_0 even after an OTA update
 MONITOR=(--monitor)
 IMAGE_ONLY=0
+DEVICE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -23,10 +27,30 @@ while [[ $# -gt 0 ]]; do
     --reset) ERASE="otadata,nvs"; shift ;;
     --no-monitor) MONITOR=(); shift ;;
     --image) IMAGE_ONLY=1; shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --device) DEVICE="$2"; shift 2 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "Невідомий параметр: $1 (див. --help)" >&2; exit 1 ;;
   esac
 done
+
+# The device's build from the support server: only the known variables,
+# exported for the firmware's build script, which checks their values.
+if [[ -n $DEVICE ]]; then
+  SERVER="${POWER_MONITOR_SERVER:-https://iot.pavver.net}"
+  TOKEN="${POWER_MONITOR_BUILD_TOKEN:-$(cat "$HOME/.config/power-monitor/build-token" 2>/dev/null || true)}"
+  [[ -n $TOKEN ]] || { echo "Немає токена збірки: POWER_MONITOR_BUILD_TOKEN або ~/.config/power-monitor/build-token" >&2; exit 1; }
+  BUILD="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$SERVER/build/$DEVICE")" \
+    || { echo "Сервер не дав збірку пристрою $DEVICE" >&2; exit 1; }
+  unset REMOTE_SERVER DEVICE_ID DEVICE_SECRET DIVIDER_TOP_OHM DIVIDER_BOTTOM_OHM MAINS2
+  while IFS='=' read -r name value; do
+    case "$name" in
+      REMOTE_SERVER|DEVICE_ID|DEVICE_SECRET|DIVIDER_TOP_OHM|DIVIDER_BOTTOM_OHM|MAINS2) export "$name=$value" ;;
+      "") ;;
+      *) echo "Невідома змінна збірки: $name" >&2; exit 1 ;;
+    esac
+  done <<< "$BUILD"
+  echo "==> Збірка пристрою $DEVICE: $(cut -d= -f1 <<< "$BUILD" | grep -v '^DEVICE_SECRET$' | tr '\n' ' ')"
+fi
 
 export PATH="$HOME/.cargo/bin:$PATH"
 if [[ ! -f "$HOME/export-esp.sh" ]]; then
