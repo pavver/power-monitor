@@ -1,5 +1,5 @@
 # Монітор світла для Home Assistant: Wemos D1 mini (ESP8266), схема в hardware/README.md, варіант В.
-# Передає в Home Assistant «світло є/немає» і напругу акумулятора.
+# Передає в Home Assistant «світло є/немає», напругу на другому вході (опційно) і напругу акумулятора.
 
 substitutions:
   name: power-monitor
@@ -7,6 +7,8 @@ substitutions:
   # Дільник з аркуша 1, в омах. Найточніше — вписати виміряні мультиметром значення.
   r1: "330000"
   r2: "10000"
+  # Назва другого входу 220 В (аркуш 3, вхід 2): там, де він під'єднаний.
+  mains2_name: Ввідний автомат
 
 esphome:
   name: ${name}
@@ -41,6 +43,20 @@ binary_sensor:
     pin:
       number: D5
       # Поки є 220 В, оптопара тримає вхід у «0».
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - delayed_on_off: 1s
+
+  # Вхід 2, опційний: напруга після автомата, УЗО чи іншого вимикача.
+  # Якщо другу оптопару не під'єднано, видаліть цей блок: інакше вхід завжди показуватиме «немає».
+  - platform: gpio
+    name: ${mains2_name}
+    device_class: power
+    pin:
+      number: D6
       inverted: true
       mode:
         input: true

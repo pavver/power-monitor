@@ -193,7 +193,7 @@ BOTTOM = ["GND", "IO13", "SD2", "SD3", "CMD", "CLK", "SD0", "SD1", "IO15", "IO2"
 
 
 def sheet_wroom():
-    s = Sheet(1160, 620, "Аркуш 2а: модуль ESP32-WROOM-32 знизу, як на фото. AMS1117 робить 3.3 вольта з 5 вольт. Пад 2 3V3 з конденсаторами C2 і C3, пад 3 EN з підтяжкою R3, конденсатором C4 і кнопкою SW1. Пад 6 IO34 від дільника, пад 26 IO4 від оптопари. Земля на падах 1, 15 і 38.")
+    s = Sheet(1160, 620, "Аркуш 2а: модуль ESP32-WROOM-32 знизу, як на фото. AMS1117 робить 3.3 вольта з 5 вольт. Пад 2 3V3 з конденсаторами C2 і C3, пад 3 EN з підтяжкою R3, конденсатором C4 і кнопкою SW1. Пад 6 IO34 від дільника, пад 26 IO4 від оптопари входу 1, пад 12 IO27 від оптопари входу 2. Земля на падах 1, 15 і 38.")
     x0, x1, y0, y1 = 300, 540, 40, 560
     pad_y = lambda i: 150 + i * 26
     s.add(f'<rect class="b" x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="4"/>')
@@ -241,7 +241,10 @@ def sheet_wroom():
     s.add(wire((1020, 84), (1020, 104), (1050, 104)), arrow_in(1050, 104, "+5 В", "з аркуша 1"))
     # IO4 from the optocoupler
     y4 = pad_y(LEFT.index("IO4"))
-    s.add(wire((x0, y4), (200, y4)), arrow_in(200, y4, "GPIO4", "з аркуша 3", "left"))
+    s.add(wire((x0, y4), (200, y4)), arrow_in(200, y4, "GPIO4", "з аркуша 3, вхід 1", "left"))
+    # IO27 from the second, optional optocoupler
+    y27 = pad_y(RIGHT.index("IO27"))
+    s.add(wire((x1, y27), (600, y27)), arrow_in(600, y27, "GPIO27", "з аркуша 3, вхід 2"))
     return s
 
 
@@ -266,13 +269,14 @@ def board_sheet(label, name, sub, pins, extra=lambda s: None, width=900, height=
 
 def sheet_devkit():
     return board_sheet(
-        "Аркуш 2б: плата ESP32 DevKit. 5 вольт з аркуша 1 на пін VIN, земля на GND, вихід дільника на GPIO34, вихід оптопари на GPIO4.",
+        "Аркуш 2б: плата ESP32 DevKit. 5 вольт з аркуша 1 на пін VIN, земля на GND, вихід дільника на GPIO34, вихід оптопари входу 1 на GPIO4, входу 2 на GPIO27.",
         "U3 ESP32 DevKit", "30 або 38 пінів, будь-яка",
         [
             ("right", 140, "VIN / 5V", "+5 В", "з аркуша 1", ""),
             ("right", 220, "GND", "GND", "", "gnd"),
             ("left", 140, "GPIO34 (D34)", "ADC", "з аркуша 1 (R1/R2)", ""),
-            ("left", 220, "GPIO4 (D4)", "GPIO4", "з аркуша 3", ""),
+            ("left", 220, "GPIO4 (D4)", "GPIO4", "з аркуша 3, вхід 1", ""),
+            ("left", 300, "GPIO27 (D27)", "GPIO27", "з аркуша 3, вхід 2", ""),
         ],
     )
 
@@ -280,19 +284,20 @@ def sheet_devkit():
 def sheet_d1_mini():
     def inside(s):
         # The board's own divider on A0, already soldered on the D1 mini
-        s.add('<rect x="345" y="250" width="210" height="96" class="dash"/>')
-        s.add(text(450, 266, "на платі вже є:", "pin", "middle"))
-        s.add(text(450, 284, "A0 → 220k → ADC → 100k → GND", "pin", "middle"))
-        s.add(text(450, 302, "чип міряє 0…1 В,", "pin", "middle"))
-        s.add(text(450, 318, "пін A0 — 0…3.2 В", "pin", "middle"))
+        s.add('<rect x="345" y="280" width="210" height="76" class="dash"/>')
+        s.add(text(450, 296, "на платі вже є:", "pin", "middle"))
+        s.add(text(450, 312, "A0 → 220k → ADC → 100k → GND", "pin", "middle"))
+        s.add(text(450, 328, "чип міряє 0…1 В,", "pin", "middle"))
+        s.add(text(450, 344, "пін A0 — 0…3.2 В", "pin", "middle"))
     return board_sheet(
-        "Аркуш 2в: плата Wemos D1 mini з ESPHome. 5 вольт з аркуша 1 на пін 5V, земля на G, вихід дільника на A0, вихід оптопари на D5.",
+        "Аркуш 2в: плата Wemos D1 mini з ESPHome. 5 вольт з аркуша 1 на пін 5V, земля на G, вихід дільника на A0, вихід оптопари входу 1 на D5, входу 2 на D6.",
         "U3 Wemos D1 mini", "ESP8266, прошивка ESPHome",
         [
             ("right", 140, "5V", "+5 В", "з аркуша 1", ""),
             ("right", 220, "G", "GND", "", "gnd"),
             ("left", 140, "A0", "ADC", "з аркуша 1 (R1/R2)", ""),
-            ("left", 220, "D5 (GPIO14)", "D5", "з аркуша 3", ""),
+            ("left", 200, "D5 (GPIO14)", "D5", "з аркуша 3, вхід 1", ""),
+            ("left", 260, "D6 (GPIO12)", "D6", "з аркуша 3, вхід 2", ""),
         ],
         inside,
     )
@@ -300,39 +305,61 @@ def sheet_d1_mini():
 
 # Sheet 3: the 220 V sensor, the same for every board.
 
+def mains_channel(s, dy, r, out):
+    """One optocoupler channel; `r` names its parts, `out` is where it goes."""
+    t = lambda x, y, *a: text(x, y + dy, *a)
+    w = lambda *points: wire(*((x, y + dy) for x, y in points))
+    path = lambda d: d.format(**{f"y{y}": y + dy for y in (96, 104, 112, 120, 146, 150, 154, 160, 162, 166, 172, 178, 180, 184, 190, 191, 194, 220, 242, 244)})
+    s.add(f'<rect class="zone" x="8" y="{48 + dy}" width="497" height="226"/>', t(18, 68, "220 В — небезпечно для життя", "warn"))
+    s.add(terminal(40, 120 + dy), terminal(40, 220 + dy), t(18, 124, "L", "ref"), t(16, 224, "N", "ref"), t(40, 174, r["J"], "ref", "middle"))
+    s.add(w((45, 220), (430, 220)))
+    s.add(resistor_h(45, 135, 120 + dy), resistor_h(135, 205, 120 + dy), resistor_h(205, 275, 120 + dy), resistor_h(275, 345, 120 + dy))
+    s.add(w((345, 120), (430, 120)))
+    for ref, x in zip(r["R"], (90, 170, 240, 310)):
+        s.add(t(x, 104, ref, "ref", "middle"), t(x, 146, "82k", None, "middle"))
+    s.add(t(205, 166, "усі 0.25 Вт, разом 270–390 кОм", "pin", "middle"))
+    # The diode antiparallel across the LED, cathode up
+    s.add(path('<polygon class="solid" points="370,{y180} 390,{y180} 380,{y162}"/><path class="w" d="M370 {y162} H390" style="stroke-width:2.2"/>'))
+    s.add(w((380, 120), (380, 162)), w((380, 180), (380, 220)), dot(380, 120 + dy), dot(380, 220 + dy))
+    s.add(t(364, 196, r["D"], "ref", "end"), t(364, 212, "1N4148", None, "end"))
+    # PC817
+    s.add(f'<rect class="b" x="430" y="{90 + dy}" width="150" height="160" rx="3"/>', t(505, 84, r["U"] + " PC817", "ref", "middle"))
+    s.add(t(437, 112, "1", "pin"), t(437, 242, "2", "pin"), t(573, 112, "4", "pin", "end"), t(573, 242, "3", "pin", "end"))
+    s.add(path('<path class="w" d="M430 {y120} H465 V{y160} M465 {y178} V{y220} H430"/>'))
+    s.add(path('<polygon class="solid" points="455,{y160} 475,{y160} 465,{y178}"/><path class="w" d="M455 {y178} H475" style="stroke-width:2"/>'))
+    s.add(path('<path class="w" d="M480 {y160} L498 {y154}" marker-end="url(#arr)"/><path class="w" d="M480 {y172} L498 {y166}" marker-end="url(#arr)"/>'))
+    s.add(path('<path class="iso" d="M505 {y96} V{y244}"/>'))
+    s.add(path('<path class="w" d="M528 {y150} V{y190}" style="stroke-width:2.6"/>'))
+    s.add(path('<path class="w" d="M528 {y162} L548 {y146} V{y120} H580 M528 {y178} L548 {y194} V{y220} H580"/>'))
+    s.add(path('<polygon class="solid" points="548,{y194} 537,{y191} 542,{y184}"/>'))
+    # Output: pull-up and the 50 Hz filter
+    s.add(w((580, 120), (840, 120)), w((580, 220), (730, 220)))
+    s.add(resistor_v(650, 40 + dy, 120 + dy), t(650, 32, "3V3", "ref", "middle"), labels(662, 74 + dy, r["Rpull"], "100k"), dot(650, 120 + dy))
+    s.add(electrolytic_v(730, 120 + dy, 220 + dy), dot(730, 120 + dy), labels(752, 160 + dy, r["C"], "3.3µF", "електроліт ≥ 6.3 В"))
+    s.add(dot(650, 220 + dy), gnd(650, 220 + dy))
+    s.add(arrow_out(840, 120 + dy, *out))
+    s.add(t(505, 266, "ізоляція: ≥ 6 мм між сторонами", "pin", "middle"))
+
+
+CHANNELS = [
+    (dict(J="J2", R=("R4", "R5", "R6", "R7"), D="D2", U="U4", Rpull="R8", C="C5"),
+     "Вхід 1: одразу після лічильника", ("GPIO4 / D5", "до аркуша 2")),
+    (dict(J="J3", R=("R9", "R10", "R11", "R12"), D="D3", U="U5", Rpull="R13", C="C6"),
+     "Вхід 2, опційно: де обере користувач (після автомата, УЗО…)", ("GPIO27 / D6", "до аркуша 2")),
+]
+
+
 def sheet_mains():
-    s = Sheet(1000, 300, "Аркуш 3: 220 вольт через чотири резистори R4–R7 по 82 кілоом на світлодіод оптопари U4 PC817, діод D2 1N4148 зустрічно паралельно. Вихід оптопари з підтяжкою R8 100 кілоом до 3V3 і конденсатором C5 3.3 мікрофаради на землю, далі на GPIO4 або D5.")
+    s = Sheet(1000, 620, "Аркуш 3: два однакові датчики 220 вольт. Кожен: 220 вольт через чотири резистори по 82 кілоом "
+              "на світлодіод оптопари PC817, діод 1N4148 зустрічно паралельно; вихід оптопари з підтяжкою 100 кілоом до 3V3 "
+              "і конденсатором 3.3 мікрофаради на землю. Вхід 1 (J2, R4–R7, D2, U4, R8, C5) одразу після лічильника, на GPIO4 або D5. "
+              "Вхід 2, опційний (J3, R9–R12, D3, U5, R13, C6), там, де обере користувач, на GPIO27 або D6.")
     s.add('<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
           '<path class="solid" d="M0 0 L8 4 L0 8 Z"/></marker></defs>')
-    s.add('<rect class="zone" x="8" y="48" width="497" height="226"/>', text(18, 68, "220 В — небезпечно для життя", "warn"))
-    s.add(terminal(40, 120), terminal(40, 220), text(18, 124, "L", "ref"), text(16, 224, "N", "ref"), text(40, 174, "J2", "ref", "middle"))
-    s.add(wire((45, 220), (430, 220)))
-    s.add(resistor_h(45, 135, 120), resistor_h(135, 205, 120), resistor_h(205, 275, 120), resistor_h(275, 345, 120))
-    s.add(wire((345, 120), (430, 120)))
-    for ref, x in (("R4", 90), ("R5", 170), ("R6", 240), ("R7", 310)):
-        s.add(text(x, 104, ref, "ref", "middle"), text(x, 146, "82k", anchor="middle"))
-    s.add(text(205, 166, "усі 0.25 Вт, разом 270–390 кОм", "pin", "middle"))
-    # D2 antiparallel across the LED, cathode up
-    s.add('<polygon class="solid" points="370,180 390,180 380,162"/><path class="w" d="M370 162 H390" style="stroke-width:2.2"/>')
-    s.add(wire((380, 120), (380, 162)), wire((380, 180), (380, 220)), dot(380, 120), dot(380, 220))
-    s.add(text(364, 196, "D2", "ref", "end"), text(364, 212, "1N4148", anchor="end"))
-    # U4 PC817
-    s.add('<rect class="b" x="430" y="90" width="150" height="160" rx="3"/>', text(505, 84, "U4 PC817", "ref", "middle"))
-    s.add(text(437, 112, "1", "pin"), text(437, 242, "2", "pin"), text(573, 112, "4", "pin", "end"), text(573, 242, "3", "pin", "end"))
-    s.add('<path class="w" d="M430 120 H465 V160 M465 178 V220 H430"/>')
-    s.add('<polygon class="solid" points="455,160 475,160 465,178"/><path class="w" d="M455 178 H475" style="stroke-width:2"/>')
-    s.add('<path class="w" d="M480 160 L498 154" marker-end="url(#arr)"/><path class="w" d="M480 172 L498 166" marker-end="url(#arr)"/>')
-    s.add('<path class="iso" d="M505 96 V244"/>')
-    s.add('<path class="w" d="M528 150 V190" style="stroke-width:2.6"/>')
-    s.add('<path class="w" d="M528 162 L548 146 V120 H580 M528 178 L548 194 V220 H580"/>')
-    s.add('<polygon class="solid" points="548,194 537,191 542,184"/>')
-    # Output: pull-up and the 50 Hz filter
-    s.add(wire((580, 120), (840, 120)), wire((580, 220), (730, 220)))
-    s.add(resistor_v(650, 40, 120), text(650, 32, "3V3", "ref", "middle"), labels(662, 74, "R8", "100k"), dot(650, 120))
-    s.add(electrolytic_v(730, 120, 220), dot(730, 120), labels(752, 160, "C5", "3.3µF", "електроліт ≥ 6.3 В"))
-    s.add(dot(650, 220), gnd(650, 220))
-    s.add(arrow_out(840, 120, "GPIO4 / D5", "до аркуша 2"))
-    s.add(text(505, 266, "ізоляція: ≥ 6 мм між сторонами", "pin", "middle"))
+    for i, (refs, title, out) in enumerate(CHANNELS):
+        dy = i * 310
+        s.add(text(10, 34 + dy, title, "ref"))
+        mains_channel(s, dy, refs, out)
     return s
 
 
