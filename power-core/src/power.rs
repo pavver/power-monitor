@@ -29,6 +29,24 @@ impl PowerState {
     }
 }
 
+/// A mains input: right after the meter, or the second one, wired where the
+/// user wants to know of voltage (past the main breaker, an RCD, …).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    Mains,
+    Mains2,
+}
+
+impl Line {
+    /// Its template variable.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Mains => "mains",
+            Self::Mains2 => "mains2",
+        }
+    }
+}
+
 /// Low samples a window needs to count as "pulses seen". A 100 ms window at
 /// 50 Hz holds at least five pulses of several ms each, so 3 rejects single
 /// spikes of noise while keeping a wide margin.
@@ -126,6 +144,47 @@ impl Detector {
             .filter(|s| s.state == window)
             .unwrap_or(Streak { state: window, started_ms: now_ms, windows: 0 });
         *self.streak.insert(Streak { windows: streak.windows + 1, ..streak })
+    }
+}
+
+/// A watched input the user can switch off: an unwired pin reads as "no
+/// voltage", so a switched-off input is not watched at all.
+pub struct Switchable {
+    confirm_windows: u32,
+    detector: Option<Detector>,
+}
+
+/// What a switchable input has to tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Confirmed(PowerEvent),
+    /// Switched off: its state is no longer known.
+    Off,
+}
+
+impl Switchable {
+    /// `kept`: the state seen before a planned restart, if any.
+    pub fn new(confirm_windows: u32, kept: Option<PowerState>, enabled: bool) -> Self {
+        let detector = enabled.then(|| match kept {
+            Some(state) => Detector::resume(confirm_windows, state),
+            None => Detector::new(confirm_windows),
+        });
+        Self { confirm_windows, detector }
+    }
+
+    pub fn observe(&mut self, enabled: bool, window: PowerState, now_ms: u64) -> Option<Change> {
+        match (&mut self.detector, enabled) {
+            (Some(detector), true) => detector.observe(window, now_ms).map(Change::Confirmed),
+            (Some(_), false) => {
+                self.detector = None;
+                Some(Change::Off)
+            }
+            (None, true) => {
+                let detector = self.detector.insert(Detector::new(self.confirm_windows));
+                detector.observe(window, now_ms).map(Change::Confirmed)
+            }
+            (None, false) => None,
+        }
     }
 }
 
@@ -229,5 +288,65 @@ mod tests {
             d.observe(Absent, 1_000),
             Some(PowerEvent { state: Absent, at_ms: 800, before: Before::Unmeasured })
         );
+    }
+
+    #[test]
+    fn each_line_is_named_as_its_template_variable() {
+        for line in [Line::Mains, Line::Mains2] {
+            assert!(crate::texts::known(line.name()), "{}", line.name());
+        }
+        assert_ne!(Line::Mains.name(), Line::Mains2.name());
+    }
+
+    mod switchable {
+        use super::*;
+
+        #[test]
+        fn an_input_switched_on_reports_its_state_found() {
+            let mut w = Switchable::new(3, None, true);
+            let changes: Vec<_> = (0..3).filter_map(|i| w.observe(true, Absent, i * 100)).collect();
+            assert_eq!(changes, vec![Change::Confirmed(PowerEvent { state: Absent, at_ms: 0, before: Before::StartUp })]);
+        }
+
+        #[test]
+        fn an_input_switched_off_is_not_watched() {
+            let mut w = Switchable::new(3, None, false);
+            assert_eq!((0..50).filter_map(|i| w.observe(false, Absent, i * 100)).count(), 0);
+        }
+
+        #[test]
+        fn switching_off_is_reported_once() {
+            let mut w = Switchable::new(3, None, true);
+            (0..5).for_each(|i| {
+                w.observe(true, Present, i * 100);
+            });
+            assert_eq!(w.observe(false, Present, 500), Some(Change::Off));
+            assert_eq!(w.observe(false, Present, 600), None);
+        }
+
+        #[test]
+        fn switched_on_again_it_starts_afresh() {
+            // What it saw before being switched off says nothing of how long the state lasted.
+            let mut w = Switchable::new(3, None, true);
+            (0..5).for_each(|i| {
+                w.observe(true, Present, i * 100);
+            });
+            w.observe(false, Present, 500);
+            let changes: Vec<_> = (6..9).filter_map(|i| w.observe(true, Present, i * 100)).collect();
+            assert_eq!(changes, vec![Change::Confirmed(PowerEvent { state: Present, at_ms: 600, before: Before::StartUp })]);
+        }
+
+        #[test]
+        fn after_a_planned_restart_only_a_change_is_reported() {
+            let mut w = Switchable::new(3, Some(Present), true);
+            assert_eq!((0..50).filter_map(|i| w.observe(true, Present, i * 100)).count(), 0);
+        }
+
+        #[test]
+        fn a_state_kept_for_an_input_now_off_is_dropped() {
+            let mut w = Switchable::new(3, Some(Present), false);
+            let changes: Vec<_> = (0..3).filter_map(|i| w.observe(true, Present, i * 100)).collect();
+            assert_eq!(changes, vec![Change::Confirmed(PowerEvent { state: Present, at_ms: 0, before: Before::StartUp })]);
+        }
     }
 }

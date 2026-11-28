@@ -29,7 +29,7 @@ impl Messages {
         let fields = form::parse(query);
         let field = form::field(&fields, "field");
         if field == "device_name" {
-            let name = device_name(value).ok_or(SettingsError::DeviceName)?;
+            let name = short_name(value).ok_or(SettingsError::DeviceName)?;
             self.device_name = name.clone();
             return Ok(("device_name", name));
         }
@@ -39,14 +39,14 @@ impl Messages {
     /// Reads `device_name`, as the page sends it.
     pub fn from_form(body: &str) -> Result<Self, SettingsError> {
         let fields = form::parse(body);
-        let device_name = device_name(form::field(&fields, "device_name")).ok_or(SettingsError::DeviceName)?;
+        let device_name = short_name(form::field(&fields, "device_name")).ok_or(SettingsError::DeviceName)?;
         Ok(Self { device_name })
     }
 
     /// What `fields` stored, `get` giving each by its key; a missing or
     /// broken one is the default.
     pub fn from_stored(get: impl Fn(&str) -> Option<String>) -> Self {
-        let device_name = get("device_name").as_deref().and_then(device_name).unwrap_or_else(|| DEFAULT_DEVICE_NAME.to_string());
+        let device_name = get("device_name").as_deref().and_then(short_name).unwrap_or_else(|| DEFAULT_DEVICE_NAME.to_string());
         Self { device_name }
     }
 
@@ -60,8 +60,8 @@ impl Messages {
     }
 }
 
-/// A device name of 1 to 32 characters, trimmed.
-fn device_name(value: &str) -> Option<String> {
+/// A name of 1 to 32 characters, trimmed.
+pub(super) fn short_name(value: &str) -> Option<String> {
     let name = value.trim();
     (1..=32).contains(&name.chars().count()).then(|| name.to_string())
 }

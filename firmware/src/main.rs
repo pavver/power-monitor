@@ -1,5 +1,5 @@
-//! Mains power monitor: watches 220 V through an optocoupler on GPIO4 and
-//! reports every change to Telegram. Without saved Wi-Fi (or when the saved
+//! Mains power monitor: watches 220 V through an optocoupler on GPIO4 (and,
+//! when switched on, a second one on GPIO27) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
 //! network is unreachable at start-up) the device opens a setup access point
 //! with a captive portal that walks through Wi-Fi and bot setup; afterwards
 //! the same page is a dashboard.
@@ -28,7 +28,7 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::hal::reset::ResetReason;
-use power_core::power::PowerState;
+use power_core::power::Line;
 use power_core::reset::{self, BootAction, Start, QUICK_BOOT_MS};
 
 use crate::settings::Settings;
@@ -57,7 +57,8 @@ fn main() -> anyhow::Result<()> {
     let voltmeter = voltmeter::Voltmeter::new(peripherals.adc1, peripherals.pins.gpio34, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(&settings)?;
-    sensor::spawn(peripherals.pins.gpio4, notices.clone(), status.clone(), kept)?;
+    let pins = (peripherals.pins.gpio4, peripherals.pins.gpio27);
+    sensor::spawn(pins, notices.clone(), status.clone(), settings.clone(), kept)?;
     notifier::spawn(inbox, settings.clone(), status.clone(), bms.clone(), voltmeter.clone(), kept)?;
     let network = network::start(peripherals.modem, sys_loop, nvs, settings.clone(), status.clone(), notices)?;
     let remote = remote::Remote::start(settings.clone(), status.clone())?;
@@ -81,11 +82,12 @@ fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
     Ok(settings.battery().is_some() || settings.take_bluetooth_once()?)
 }
 
-/// The power state a planned restart kept. Only a software restart counts:
-/// a crash in the moment between keeping it and restarting is announced.
-fn kept_power(settings: &Settings) -> anyhow::Result<Option<PowerState>> {
-    let kept = settings.take_kept_power()?;
-    Ok(kept.filter(|_| ResetReason::get() == ResetReason::Software))
+/// The power states a planned restart kept. Only a software restart counts:
+/// a crash in the moment between keeping them and restarting is announced.
+fn kept_power(settings: &Settings) -> anyhow::Result<sensor::Kept> {
+    let planned = ResetReason::get() == ResetReason::Software;
+    let take = |line| Ok::<_, anyhow::Error>(settings.take_kept_power(line)?.filter(|_| planned));
+    Ok(sensor::Kept { mains: take(Line::Mains)?, mains2: take(Line::Mains2)? })
 }
 
 /// Hardware random bytes; true random once the radio is running.

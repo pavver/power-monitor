@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use power_core::api::{self, Firmware, Link, Network, Power, SetupAp};
-use power_core::power::PowerState;
+use power_core::api::{self, Firmware, Link, Mains2, Network, Power, SetupAp};
+use power_core::power::{Line, PowerState};
 
 use crate::settings::Settings;
 
@@ -17,10 +17,14 @@ pub fn now_ms() -> u64 {
     micros as u64 / 1_000
 }
 
+/// A confirmed state and when it began, if that was seen.
+type Seen = (PowerState, Option<u64>);
+
 #[derive(Default)]
 pub struct Status {
-    /// The state and when it began, if that was seen.
-    power: Mutex<Option<(PowerState, Option<u64>)>>,
+    /// Each line's state and when it began, if that was seen.
+    power: Mutex<Option<Seen>>,
+    power2: Mutex<Option<Seen>>,
     link: Mutex<Link>,
     setup_ap: Mutex<Option<SetupAp>>,
     networks: Mutex<Vec<Network>>,
@@ -34,8 +38,16 @@ impl Status {
         Self { firmware, ..Default::default() }
     }
 
-    pub fn set_power(&self, state: PowerState, since_ms: Option<u64>) {
-        *self.power.lock().unwrap() = Some((state, since_ms));
+    /// `None`: not known, as for the second input switched off.
+    pub fn set_power(&self, line: Line, seen: Option<Seen>) {
+        *self.slot(line).lock().unwrap() = seen;
+    }
+
+    fn slot(&self, line: Line) -> &Mutex<Option<Seen>> {
+        match line {
+            Line::Mains => &self.power,
+            Line::Mains2 => &self.power2,
+        }
     }
 
     pub fn set_link(&self, link: Link) {
@@ -58,8 +70,13 @@ impl Status {
         self.networks.lock().unwrap().clone()
     }
 
-    pub fn power(&self) -> Option<PowerState> {
-        self.power.lock().unwrap().map(|(state, _)| state)
+    pub fn power(&self, line: Line) -> Option<PowerState> {
+        self.slot(line).lock().unwrap().map(|(state, _)| state)
+    }
+
+    fn power_shown(&self, line: Line) -> Option<Power> {
+        let seen = *self.slot(line).lock().unwrap();
+        seen.map(|(state, since)| Power::new(state, since.map(|since| now_ms().saturating_sub(since))))
     }
 
     pub fn set_telegram(&self, text: impl Into<String>) {
@@ -75,11 +92,8 @@ impl Status {
         let bot = settings.bot();
         let link = self.link();
         let telegram = self.telegram.lock().unwrap().clone();
-        let power = self
-            .power
-            .lock()
-            .unwrap()
-            .map(|(state, since)| Power::new(state, since.map(|since| now_ms().saturating_sub(since))));
+        let power = self.power_shown(Line::Mains);
+        let mains2 = settings.mains2();
         let setup_ap = self.setup_ap.lock().unwrap().clone();
         // Asked before the texts are locked: no other lock is taken under it.
         let (stage, password_set) = (settings.stage(), settings.password().is_some());
@@ -87,6 +101,7 @@ impl Status {
             let state = api::State {
                 stage,
                 power,
+                mains2: mains2.as_ref().map(|m| Mains2 { name: m.name(), power: self.power_shown(Line::Mains2) }),
                 link: &link,
                 setup_ap: setup_ap.as_ref(),
                 telegram: &telegram,

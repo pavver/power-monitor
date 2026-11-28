@@ -18,4 +18,4 @@ pub use stored::{
     automation_from_form, automation_to_form, check_template, live_from_form, live_to_form,
     status_config_from_form, status_config_to_form,
 };
-pub use values::{known, values, Snapshot, Values, NAMES};
+pub use values::{known, values, Mains2Reading, Snapshot, Values, NAMES};

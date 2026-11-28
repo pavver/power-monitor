@@ -2,7 +2,7 @@
 
 pub use autotext::template::UNKNOWN;
 
-use crate::power::PowerEvent;
+use crate::power::{Line, PowerState};
 
 /// Human-readable duration in Ukrainian, at most two units: "2 год 15 хв".
 pub fn format_duration(ms: u64) -> String {
@@ -23,7 +23,8 @@ pub fn format_duration(ms: u64) -> String {
 /// Something to tell the chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
-    Power(PowerEvent),
+    /// A line's confirmed state; `None` once the second input is switched off.
+    Power { line: Line, state: Option<PowerState> },
     /// The device got a new address on the home network.
     Address(String),
 }

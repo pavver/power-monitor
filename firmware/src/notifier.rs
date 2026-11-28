@@ -13,12 +13,13 @@ use autotext::template::render_with;
 use power_core::api::Link;
 use power_core::message::Notice;
 use power_core::outbox::Outbox;
-use power_core::power::PowerState;
+use power_core::power::{Line, PowerState};
 use power_core::settings::Bot;
 use power_core::telegram::Outcome;
-use power_core::texts::{self, Values};
+use power_core::texts::{self, Mains2Reading, Values};
 
 use crate::bms::Bms;
+use crate::sensor::Kept;
 use crate::settings::Settings;
 use crate::status::{now_ms, Status};
 use crate::telegram;
@@ -37,7 +38,7 @@ pub fn spawn(
     status: Arc<Status>,
     bms: Bms,
     voltmeter: Voltmeter,
-    kept: Option<PowerState>,
+    kept: Kept,
 ) -> anyhow::Result<()> {
     // TLS handshakes need a large stack.
     crate::tasks::spawn("notifier", 7 * 1024, move || {
@@ -57,6 +58,8 @@ struct Notifier {
     voltmeter: Voltmeter,
     /// What the sensor said last; `None` until its first confirmed state.
     mains: Option<PowerState>,
+    /// The same for the second input; `None` too while it is switched off.
+    mains2: Option<PowerState>,
     /// Starts as the address last announced, so only a new one is a change.
     ip: Option<String>,
     engine: Engine,
@@ -73,7 +76,7 @@ struct Notifier {
 }
 
 impl Notifier {
-    fn new(settings: Arc<Settings>, status: Arc<Status>, bms: Bms, voltmeter: Voltmeter, kept: Option<PowerState>) -> Self {
+    fn new(settings: Arc<Settings>, status: Arc<Status>, bms: Bms, voltmeter: Voltmeter, kept: Kept) -> Self {
         Self {
             live: LiveStatus::new(settings.live()),
             ip: settings.last_ip(),
@@ -81,7 +84,8 @@ impl Notifier {
             status,
             bms,
             voltmeter,
-            mains: kept,
+            mains: kept.mains,
+            mains2: kept.mains2,
             engine: Engine::default(),
             generation: None,
             outbox: Outbox::new(OUTBOX_CAPACITY),
@@ -118,9 +122,12 @@ impl Notifier {
 
     fn take(&mut self, notice: Notice) {
         match notice {
-            Notice::Power(event) => {
-                self.mains = Some(event.state);
-                if self.settings.status_config().important.iter().any(|name| name == "mains") {
+            Notice::Power { line, state } => {
+                *match line {
+                    Line::Mains => &mut self.mains,
+                    Line::Mains2 => &mut self.mains2,
+                } = state;
+                if self.settings.status_config().important.iter().any(|name| name == line.name()) {
                     self.live.important_changed();
                 }
             }
@@ -130,10 +137,12 @@ impl Notifier {
 
     fn values(&self) -> Values {
         let device = self.settings.with_messages(|messages| messages.device_name().to_string());
+        let mains2 = self.settings.mains2();
         let reading = self.settings.battery().and_then(|_| self.bms.recent_reading(BMS_MAX_AGE));
         texts::values(&texts::Snapshot {
             device: &device,
             mains: self.mains,
+            mains2: mains2.as_ref().map(|m| Mains2Reading { name: m.name(), state: self.mains2 }),
             ip: self.ip.as_deref(),
             voltage_mv: self.voltmeter.battery_mv(),
             bms: reading.as_ref(),

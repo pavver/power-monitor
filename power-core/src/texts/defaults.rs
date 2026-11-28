@@ -7,7 +7,7 @@ use autotext::status::StatusConfig;
 pub const DEFAULT_TEMPLATES: [(&str, &str); 6] = [
     (
         "svitlo",
-        "{mains=on?Мережа увімкнена ✅}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
+        "{mains=on?Мережа увімкнена ✅{mains2=off?\n⚠️ {mains2_name}: напруги немає}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
     ),
     (
         "battery_icon",
@@ -52,7 +52,7 @@ pub fn default_automations() -> Vec<Automation> {
 pub fn default_status_config() -> StatusConfig {
     StatusConfig {
         every_ms: 300_000,
-        important: vec!["mains".to_string()],
+        important: vec!["mains".to_string(), "mains2".to_string()],
         keep_at_bottom: true,
     }
 }
@@ -129,6 +129,7 @@ mod tests {
         let snap = Snapshot {
             device: "Дім",
             mains: Some(PowerState::Present),
+            mains2: None,
             ip: Some("192.168.1.50"),
             voltage_mv: Some(53_200),
             bms: Some(&bms),
@@ -155,6 +156,7 @@ mod tests {
         let snap = Snapshot {
             device: "Дім",
             mains: Some(PowerState::Absent),
+            mains2: None,
             ip: Some("192.168.1.50"),
             voltage_mv: Some(50_800),
             bms: Some(&bms),
@@ -174,6 +176,7 @@ mod tests {
         let snap = Snapshot {
             device: "Дім",
             mains: Some(PowerState::Present),
+            mains2: None,
             ip: Some("192.168.1.50"),
             voltage_mv: Some(12_450),
             bms: None,
@@ -192,6 +195,7 @@ mod tests {
         let snap = Snapshot {
             device: "Дім",
             mains: None,
+            mains2: None,
             ip: None,
             voltage_mv: None,
             bms: None,
@@ -202,5 +206,45 @@ mod tests {
         let expected = "Дім: ⚠️ Датчик мережі недоступний\n\
                         ❔ ⚠️ Дані батареї недоступні";
         assert_eq!(rendered, expected);
+    }
+
+    fn divider_snapshot<'a>(mains: PowerState, mains2: Option<values::Mains2Reading<'a>>) -> Snapshot<'a> {
+        Snapshot {
+            device: "Дім",
+            mains: Some(mains),
+            mains2,
+            ip: None,
+            voltage_mv: Some(12_450),
+            bms: None,
+            local: None,
+        }
+    }
+
+    fn uzo(state: PowerState) -> Option<values::Mains2Reading<'static>> {
+        Some(values::Mains2Reading { name: "УЗО", state: Some(state) })
+    }
+
+    #[test]
+    fn status_tells_the_second_input_lost_voltage_while_mains_is_on() {
+        let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Absent)));
+        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n⚠️ УЗО: напруги немає\n❔ 12.45 В");
+    }
+
+    #[test]
+    fn status_says_nothing_of_the_second_input_while_it_has_voltage() {
+        let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Present)));
+        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n❔ 12.45 В");
+    }
+
+    #[test]
+    fn status_says_nothing_of_the_second_input_in_an_outage() {
+        // Without mains the second input has no voltage either: that is the outage itself.
+        let rendered = render_status(&divider_snapshot(PowerState::Absent, uzo(PowerState::Absent)));
+        assert_eq!(rendered, "Дім: Мережа вимкнена ❌\n❔ 12.45 В");
+    }
+
+    #[test]
+    fn a_change_of_either_input_is_important() {
+        assert_eq!(default_status_config().important, vec!["mains".to_string(), "mains2".to_string()]);
     }
 }

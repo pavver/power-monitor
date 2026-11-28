@@ -9,7 +9,8 @@ use power_core::api::Link;
 use power_core::auth::{expired_cookie, NewPassword, PasswordHash};
 use power_core::form;
 use power_core::remote::RemoteSettings;
-use power_core::settings::{Battery, Bot, Divider, WifiCredentials};
+use power_core::power::Line;
+use power_core::settings::{Battery, Bot, Divider, Mains2, WifiCredentials};
 
 use super::{
     accept, deny, get, json, json_text, login, planned_restart, post, post_text, read_body, respond, restart_soon,
@@ -43,22 +44,7 @@ impl Device {
     /// Sends the test message to `bot`, with the battery and status as it is now.
     fn send_test(&self, bot: &Bot) -> Result<(), String> {
         let status_tpl = self.settings.template(power_core::texts::STATUS_TEMPLATE).unwrap_or_default();
-        let device_name = self.settings.with_messages(|m| m.device_name().to_string());
-        let last_ip = self.settings.last_ip();
-        let bms_reading = if self.settings.battery().is_some() {
-            self.bms.recent_reading(BMS_MAX_AGE)
-        } else {
-            None
-        };
-        let snap = power_core::texts::Snapshot {
-            device: &device_name,
-            mains: self.status.power(),
-            ip: last_ip.as_deref(),
-            voltage_mv: self.voltmeter.battery_mv(),
-            bms: bms_reading.as_ref(),
-            local: crate::clock::local(),
-        };
-        let v = power_core::texts::values(&snap);
+        let v = current_values(self);
         let mut status_rendered = String::new();
         let _ = autotext::template::render_with(&status_tpl, &v.as_slice(), &*self.settings, &mut status_rendered);
         let text = format!("🔔 Тестове повідомлення\n\n{status_rendered}");
@@ -365,6 +351,22 @@ pub(super) fn battery(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) ->
     })
 }
 
+/// The second mains input: switched on with a name, or off.
+pub(super) fn mains2(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+    let dev = d.clone();
+    post(server, auth, "/api/mains2", move |body| {
+        let mains2 = Mains2::from_form(body).map_err(|e| e.to_string())?;
+        dev.settings.save_mains2(Some(mains2)).map_err(|e| e.to_string())?;
+        json(&"saved")
+    })?;
+
+    let dev = d.clone();
+    post(server, auth, "/api/mains2/off", move |_| {
+        dev.settings.save_mains2(None).map_err(|e| e.to_string())?;
+        json(&"off")
+    })
+}
+
 /// Remote support.
 pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
@@ -480,9 +482,11 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
     } else {
         None
     };
+    let mains2 = dev.settings.mains2();
     let snap = power_core::texts::Snapshot {
         device: &device_name,
-        mains: dev.status.power(),
+        mains: dev.status.power(Line::Mains),
+        mains2: mains2.as_ref().map(|m| power_core::texts::Mains2Reading { name: m.name(), state: dev.status.power(Line::Mains2) }),
         ip: last_ip.as_deref(),
         voltage_mv: dev.voltmeter.battery_mv(),
         bms: bms_reading.as_ref(),

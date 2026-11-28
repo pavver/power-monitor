@@ -15,6 +15,7 @@ use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer,
 use power_core::auth::Sessions;
 use power_core::form;
 use autotext::template;
+use power_core::power::Line;
 use power_core::portal::redirect_target;
 use power_core::settings::BotToken;
 use serde::Serialize;
@@ -104,17 +105,25 @@ pub fn start(
     routes::bot(&mut server, &auth, &device)?;
     routes::texts(&mut server, &auth, &device)?;
     routes::battery(&mut server, &auth, &device)?;
+    routes::mains2(&mut server, &auth, &device)?;
     routes::remote(&mut server, &auth, &device)?;
     routes::clock(&mut server, &auth, &device)?;
     routes::access(&mut server, &auth, &device)?;
     #[cfg(mock_mains)]
     post(&mut server, &auth, "/api/mock/mains", |body| {
-        let present = match body.trim() {
+        // "on", "off" for the mains; "mains2=on", "mains2=off" for the second input.
+        let (line, state) = body.trim().split_once('=').unwrap_or(("mains", body.trim()));
+        let present = match state {
             "on" => true,
             "off" => false,
             _ => return Err("on або off".into()),
         };
-        crate::sensor::mock::PRESENT.store(present, std::sync::atomic::Ordering::Relaxed);
+        let index = match line {
+            "mains" => 0,
+            "mains2" => 1,
+            _ => return Err("mains або mains2".into()),
+        };
+        crate::sensor::mock::PRESENT[index].store(present, std::sync::atomic::Ordering::Relaxed);
         json(&body.trim())
     })?;
 
@@ -239,11 +248,12 @@ fn read_body(req: &mut Req, limit: usize) -> Result<String, String> {
 }
 
 /// A restart the owner asked for: the next start goes on from the power
-/// state seen now instead of announcing itself in Telegram.
+/// states seen now instead of announcing itself in Telegram.
 fn planned_restart(settings: &Settings, status: &Status) {
-    if let Some(state) = status.power() {
-        if let Err(error) = settings.keep_power_for_restart(state) {
-            log::error!("keeping the power state for the restart: {error}");
+    for line in [Line::Mains, Line::Mains2] {
+        let Some(state) = status.power(line) else { continue };
+        if let Err(error) = settings.keep_power_for_restart(line, state) {
+            log::error!("keeping the {} state for the restart: {error}", line.name());
         }
     }
     restart_soon();

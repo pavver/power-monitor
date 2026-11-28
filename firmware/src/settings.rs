@@ -1,6 +1,6 @@
 //! Saved settings: NVS plus an in-memory copy. Each part has one writer —
 //! Wi-Fi and last address: the network thread; bot, messages and the page
-//! password, BMS, divider, remote support: the web server; the remote
+//! password, BMS, divider, second mains input, remote support: the web server; the remote
 //! identity: the remote thread, once.
 
 mod texts;
@@ -14,9 +14,9 @@ use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use power_core::api::{self, Stage};
 use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
-use power_core::power::PowerState;
+use power_core::power::{Line, PowerState};
 use power_core::remote::{Identity, RemoteSettings};
-use power_core::settings::{Battery, Bot, Divider, Messages, SettingsError, WifiCredentials};
+use power_core::settings::{Battery, Bot, Divider, Mains2, Messages, SettingsError, WifiCredentials};
 use power_core::texts::Templates;
 
 const NAMESPACE: &str = "monitor";
@@ -30,6 +30,8 @@ const LAST_IP: &str = "last_ip";
 const QUICK_BOOTS: &str = "quick_boots";
 const BLUETOOTH_ONCE: &str = "bt_once";
 const RESUME_POWER: &str = "resume_power";
+const RESUME_POWER2: &str = "resume_power2";
+const MAINS2: &str = "mains2";
 const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
 const TZ: &str = "tz";
@@ -54,6 +56,7 @@ pub struct Settings {
     last_ip: RwLock<Option<String>>,
     battery: RwLock<Option<Battery>>,
     divider: RwLock<Option<Divider>>,
+    mains2: RwLock<Option<Mains2>>,
     time_zone: RwLock<TimeZone>,
     remote: RwLock<RemoteSettings>,
     pub(super) templates: RwLock<Templates>,
@@ -78,6 +81,7 @@ impl Settings {
         let battery = read(&nvs, BATTERY, Battery::from_form);
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
+        let mains2 = read(&nvs, MAINS2, Mains2::from_form);
         let time_zone = read(&nvs, TZ, TimeZone::parse).unwrap_or_default();
         let remote = read(&nvs, REMOTE, RemoteSettings::from_form).unwrap_or_else(built_in_remote);
         Ok(Self {
@@ -92,6 +96,7 @@ impl Settings {
             last_ip: RwLock::new(last_ip),
             battery: RwLock::new(battery),
             divider: RwLock::new(divider),
+            mains2: RwLock::new(mains2),
             time_zone: RwLock::new(time_zone),
             remote: RwLock::new(remote),
             templates: RwLock::new(templates),
@@ -197,6 +202,27 @@ impl Settings {
         Ok(())
     }
 
+    /// The second mains input, `None` while it is switched off.
+    pub fn mains2(&self) -> Option<Mains2> {
+        self.mains2.read().unwrap().clone()
+    }
+
+    pub fn mains2_enabled(&self) -> bool {
+        self.mains2.read().unwrap().is_some()
+    }
+
+    /// `None` switches the second input off.
+    pub fn save_mains2(&self, mains2: Option<Mains2>) -> anyhow::Result<()> {
+        match &mains2 {
+            Some(mains2) => self.write(MAINS2, &mains2.to_form())?,
+            None => {
+                self.nvs.lock().unwrap().remove(MAINS2)?;
+            }
+        }
+        *self.mains2.write().unwrap() = mains2;
+        Ok(())
+    }
+
     pub fn remote(&self) -> RemoteSettings {
         self.remote.read().unwrap().clone()
     }
@@ -255,18 +281,18 @@ impl Settings {
         Ok(asked)
     }
 
-    /// The power state seen just before a planned restart, for the next start.
-    pub fn keep_power_for_restart(&self, state: PowerState) -> anyhow::Result<()> {
-        self.nvs.lock().unwrap().set_u8(RESUME_POWER, state.to_stored())?;
+    /// The state of `line` seen just before a planned restart, for the next start.
+    pub fn keep_power_for_restart(&self, line: Line, state: PowerState) -> anyhow::Result<()> {
+        self.nvs.lock().unwrap().set_u8(resume_key(line), state.to_stored())?;
         Ok(())
     }
 
-    /// The state kept by a planned restart, if any; it is used up.
-    pub fn take_kept_power(&self) -> anyhow::Result<Option<PowerState>> {
+    /// The state of `line` kept by a planned restart, if any; it is used up.
+    pub fn take_kept_power(&self, line: Line) -> anyhow::Result<Option<PowerState>> {
         let nvs = self.nvs.lock().unwrap();
-        let kept = nvs.get_u8(RESUME_POWER)?;
+        let kept = nvs.get_u8(resume_key(line))?;
         if kept.is_some() {
-            nvs.remove(RESUME_POWER)?;
+            nvs.remove(resume_key(line))?;
         }
         Ok(kept.and_then(PowerState::from_stored))
     }
@@ -293,6 +319,12 @@ pub(super) fn read<T, E>(nvs: &EspNvs<NvsDefault>, key: &str, parse: fn(&str) ->
     parse(stored).ok()
 }
 
+fn resume_key(line: Line) -> &'static str {
+    match line {
+        Line::Mains => RESUME_POWER,
+        Line::Mains2 => RESUME_POWER2,
+    }
+}
 
 fn built_in_remote() -> RemoteSettings {
     RemoteSettings::factory(BUILT_IN_SERVER)
