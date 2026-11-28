@@ -13,8 +13,8 @@ const DEFAULT_TEMPLATES = [
   { name: "svitlo", text: "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}" },
   { name: "battery_icon", text: "{!bms_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}" },
   { name: "battery", text: "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
-  { name: "runtime", text: "{bms_runtime? ⏳ ~{bms_runtime}}{bms_charge_time? ⏳ до повного ~{bms_charge_time}}" },
-  { name: "load", text: "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}" },
+  { name: "runtime", text: "{bms_runtime?\n⏳ Вистачить на ~{bms_runtime}}{bms_charge_time?\n⏳ До повного ~{bms_charge_time}}" },
+  { name: "load", text: "{bms_current>0?📈 Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?📉 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}" },
   { name: "update_time", text: "{time?🕒 Оновлено о {time}}" },
   { name: "status", text: "{device}: {@svitlo}\n{@battery}{bms_current?\n{@load}}{time?\n\n{@update_time}}" },
 ];

@@ -19,11 +19,11 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     ),
     (
         "runtime",
-        "{bms_runtime? ⏳ ~{bms_runtime}}{bms_charge_time? ⏳ до повного ~{bms_charge_time}}",
+        "{bms_runtime?\n⏳ Вистачить на ~{bms_runtime}}{bms_charge_time?\n⏳ До повного ~{bms_charge_time}}",
     ),
     (
         "load",
-        "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}",
+        "{bms_current>0?📈 Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?📉 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}",
     ),
     (
         "update_time",
@@ -143,7 +143,7 @@ mod tests {
         let rendered = render_status(&snap);
         let expected = "Дім: Мережа увімкнена ✅\n\
                         🔋 92% (6.38 кВт·год)\n\
-                        ⚡ Заряджається: 12.5 А (665 Вт) ⏳ до повного ~6 год 24 хв\n\n\
+                        📈 Заряджається: 12.5 А (665 Вт)\n⏳ До повного ~6 год 24 хв\n\n\
                         🕒 Оновлено о 14:30";
         assert_eq!(rendered, expected);
     }
@@ -170,7 +170,7 @@ mod tests {
         let rendered = render_status(&snap);
         let expected = "Дім: Мережа вимкнена ❌\n\
                         🪫 45% (3.05 кВт·год)\n\
-                        🔻 Розряджається: -6.2 А (-315 Вт) ⏳ ~9 год 40 хв\n\n\
+                        📉 Розряджається: -6.2 А (-315 Вт)\n⏳ Вистачить на ~9 год 40 хв\n\n\
                         🕒 Оновлено о 18:00";
         assert_eq!(rendered, expected);
     }
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn runtime_shows_while_the_breaker_is_tripped() {
         let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, uzo(PowerState::Absent)));
-        assert!(rendered.ends_with("🔻 Розряджається: -6.0 А (-305 Вт) ⏳ ~10 год"), "{rendered}");
+        assert!(rendered.ends_with("📉 Розряджається: -6.0 А (-305 Вт)\n⏳ Вистачить на ~10 год"), "{rendered}");
     }
 
     #[test]
@@ -283,7 +283,7 @@ mod tests {
         // An inverter may draw from the battery with mains on: the forecast still matters.
         for mains2 in [None, uzo(PowerState::Present)] {
             let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, mains2));
-            assert!(rendered.ends_with("🔻 Розряджається: -6.0 А (-305 Вт) ⏳ ~10 год"), "{rendered}");
+            assert!(rendered.ends_with("📉 Розряджається: -6.0 А (-305 Вт)\n⏳ Вистачить на ~10 год"), "{rendered}");
         }
     }
 
@@ -299,6 +299,6 @@ mod tests {
         // Solar panels charge the battery while the grid is down.
         let solar = jk::Reading { capacity_mah: 100_000, current_ma: 5_000, power_mw: 260_000, ..DISCHARGING };
         let rendered = render_status(&discharging_snapshot(&solar, PowerState::Absent, None));
-        assert!(rendered.ends_with("⚡ Заряджається: 5.0 А (260 Вт) ⏳ до повного ~8 год"), "{rendered}");
+        assert!(rendered.ends_with("📈 Заряджається: 5.0 А (260 Вт)\n⏳ До повного ~8 год"), "{rendered}");
     }
 }
