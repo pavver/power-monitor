@@ -31,8 +31,8 @@ text{font-family:'DejaVu Sans Mono',Consolas,Menlo,monospace;font-size:13px;fill
 <polygon class="solid" points="188,134 200,140 188,146"/><text x="182" y="144" class="ref" text-anchor="end">ADC</text><text x="182" y="160" class="pin" text-anchor="end">з аркуша 1 (R1/R2)</text>
 <path class="w" d="M330 220 L200 220"/>
 <text x="338" y="224" class="pin">GPIO4 (D4)</text>
-<polygon class="solid" points="188,214 200,220 188,226"/><text x="182" y="224" class="ref" text-anchor="end">GPIO4</text><text x="182" y="240" class="pin" text-anchor="end">з аркуша 3, вхід 1</text>
+<polygon class="solid" points="188,214 200,220 188,226"/><text x="182" y="224" class="ref" text-anchor="end">GPIO4</text><text x="182" y="240" class="pin" text-anchor="end">з аркуша 3, мережа 1</text>
 <path class="w" d="M330 300 L200 300"/>
 <text x="338" y="304" class="pin">GPIO27 (D27)</text>
-<polygon class="solid" points="188,294 200,300 188,306"/><text x="182" y="304" class="ref" text-anchor="end">GPIO27</text><text x="182" y="320" class="pin" text-anchor="end">з аркуша 3, вхід 2</text>
+<polygon class="solid" points="188,294 200,300 188,306"/><text x="182" y="304" class="ref" text-anchor="end">GPIO27</text><text x="182" y="320" class="pin" text-anchor="end">з аркуша 3, мережа 2</text>
 </svg>

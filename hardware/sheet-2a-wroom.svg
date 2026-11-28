@@ -145,7 +145,7 @@ text{font-family:'DejaVu Sans Mono',Consolas,Menlo,monospace;font-size:13px;fill
 <path class="w" d="M1020 84 L1020 104 L1050 104"/>
 <polygon class="solid" points="1062,98 1050,104 1062,110"/><text x="1068" y="108" class="ref">+5 В</text><text x="1068" y="124" class="pin">з аркуша 1</text>
 <path class="w" d="M300 462 L200 462"/>
-<polygon class="solid" points="188,456 200,462 188,468"/><text x="182" y="466" class="ref" text-anchor="end">GPIO4</text><text x="182" y="482" class="pin" text-anchor="end">з аркуша 3, вхід 1</text>
+<polygon class="solid" points="188,456 200,462 188,468"/><text x="182" y="466" class="ref" text-anchor="end">GPIO4</text><text x="182" y="482" class="pin" text-anchor="end">з аркуша 3, мережа 1</text>
 <path class="w" d="M540 436 L600 436"/>
-<polygon class="solid" points="612,430 600,436 612,442"/><text x="618" y="440" class="ref">GPIO27</text><text x="618" y="456" class="pin">з аркуша 3, вхід 2</text>
+<polygon class="solid" points="612,430 600,436 612,442"/><text x="618" y="440" class="ref">GPIO27</text><text x="618" y="456" class="pin">з аркуша 3, мережа 2</text>
 </svg>

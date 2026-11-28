@@ -3,8 +3,8 @@
 [`power-monitor.yaml`](power-monitor.yaml) — прошивка для Wemos D1 mini, зібраної за варіантом **В** зі
 [схеми](../hardware/README.md). У Home Assistant з'являться:
 
-- **Світло** — «увімкнено», поки є 220 В;
-- **Ввідний автомат** (назву задає `mains2_name`) — те саме для другого входу, якщо його зібрано;
+- **Мережа 1** — «увімкнено», поки після лічильника є 220 В;
+- **Мережа 2** — те саме для другого входу (після автомата, УЗО…), якщо його зібрано;
 - **Напруга акумулятора** — у вольтах, оновлюється раз на 30 с;
 - **Сигнал Wi-Fi**.
 
@@ -16,8 +16,7 @@
    `key:` з розділу `api: encryption:`, воно знадобиться на кроці 5. Потім замініть вміст файлу на
    [`power-monitor.yaml`](power-monitor.yaml).
 4. У файлі виправте `r1` і `r2` на номінали свого дільника (в омах). Найточніше — виміряти кожен резистор
-   мультиметром до пайки. Якщо другий вхід 220 В зібрано, впишіть у `mains2_name` його назву (наприклад,
-   `УЗО`). Якщо не зібрано, видаліть другий блок `platform: gpio` (той, що на `D6`): інакше він завжди
+   мультиметром до пайки. Якщо другий вхід 220 В не зібрано, видаліть другий блок `platform: gpio` (той, що на `D6`): інакше він завжди
    показуватиме «немає».
 5. Відкрийте **Secrets** (вгорі праворуч) і додайте:
 
@@ -44,7 +43,7 @@
 ## Сповіщення
 
 Пристрій лише передає дані, а повідомлення надсилає сам Home Assistant. Приклад автоматизації для
-мобільного застосунку Home Assistant (замініть `binary_sensor.power_monitor_svitlo`,
+мобільного застосунку Home Assistant (замініть `binary_sensor.power_monitor_merezha_1`,
 `sensor.power_monitor_napruga_akumuliatora` і `notify.mobile_app_...` на свої назви з Налаштування →
 Сутності):
 
@@ -52,7 +51,7 @@
 alias: Світло зникло або з'явилося
 triggers:
   - trigger: state
-    entity_id: binary_sensor.power_monitor_svitlo
+    entity_id: binary_sensor.power_monitor_merezha_1
     from: ["on", "off"]
     to: ["on", "off"]
 actions:
@@ -64,18 +63,18 @@ actions:
 ```
 
 Другий вхід дає ще одне сповіщення: світло є, а за автоматом напруги немає. Замініть
-`binary_sensor.power_monitor_vvidnii_avtomat` на назву своєї сутності:
+за потреби `binary_sensor.power_monitor_merezha_2` на назву своєї сутності:
 
 ```yaml
 alias: Вибило автомат
 triggers:
   - trigger: state
-    entity_id: binary_sensor.power_monitor_vvidnii_avtomat
+    entity_id: binary_sensor.power_monitor_merezha_2
     to: "off"
     for: "00:00:02"
 conditions:
   - condition: state
-    entity_id: binary_sensor.power_monitor_svitlo
+    entity_id: binary_sensor.power_monitor_merezha_1
     state: "on"
 actions:
   - action: notify.mobile_app_my_phone

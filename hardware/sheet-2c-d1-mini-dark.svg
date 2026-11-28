@@ -31,10 +31,10 @@ text{font-family:'DejaVu Sans Mono',Consolas,Menlo,monospace;font-size:13px;fill
 <polygon class="solid" points="188,134 200,140 188,146"/><text x="182" y="144" class="ref" text-anchor="end">ADC</text><text x="182" y="160" class="pin" text-anchor="end">з аркуша 1 (R1/R2)</text>
 <path class="w" d="M330 200 L200 200"/>
 <text x="338" y="204" class="pin">D5 (GPIO14)</text>
-<polygon class="solid" points="188,194 200,200 188,206"/><text x="182" y="204" class="ref" text-anchor="end">D5</text><text x="182" y="220" class="pin" text-anchor="end">з аркуша 3, вхід 1</text>
+<polygon class="solid" points="188,194 200,200 188,206"/><text x="182" y="204" class="ref" text-anchor="end">D5</text><text x="182" y="220" class="pin" text-anchor="end">з аркуша 3, мережа 1</text>
 <path class="w" d="M330 260 L200 260"/>
 <text x="338" y="264" class="pin">D6 (GPIO12)</text>
-<polygon class="solid" points="188,254 200,260 188,266"/><text x="182" y="264" class="ref" text-anchor="end">D6</text><text x="182" y="280" class="pin" text-anchor="end">з аркуша 3, вхід 2</text>
+<polygon class="solid" points="188,254 200,260 188,266"/><text x="182" y="264" class="ref" text-anchor="end">D6</text><text x="182" y="280" class="pin" text-anchor="end">з аркуша 3, мережа 2</text>
 <rect x="345" y="280" width="210" height="76" class="dash"/>
 <text x="450" y="296" class="pin" text-anchor="middle">на платі вже є:</text>
 <text x="450" y="312" class="pin" text-anchor="middle">A0 → 220k → ADC → 100k → GND</text>

@@ -16,7 +16,7 @@ text{font-family:'DejaVu Sans Mono',Consolas,Menlo,monospace;font-size:13px;fill
 </style>
 <rect class="bg" width="1000" height="620"/>
 <defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="solid" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
-<text x="10" y="34" class="ref">Вхід 1: одразу після лічильника</text>
+<text x="10" y="34" class="ref">Мережа 1: одразу після лічильника</text>
 <rect class="zone" x="8" y="48" width="497" height="226"/>
 <text x="18" y="68" class="warn">220 В — небезпечно для життя</text>
 <circle class="b" cx="40" cy="120" r="5"/>
@@ -72,7 +72,7 @@ text{font-family:'DejaVu Sans Mono',Consolas,Menlo,monospace;font-size:13px;fill
 <path class="w" d="M650 220 V230 M639 230 H661 M643 235 H657 M647 240 H653"/>
 <polygon class="solid" points="840,114 852,120 840,126"/><text x="858" y="124" class="ref">GPIO4 / D5</text><text x="858" y="140" class="pin">до аркуша 2</text>
 <text x="505" y="266" class="pin" text-anchor="middle">ізоляція: ≥ 6 мм між сторонами</text>
-<text x="10" y="344" class="ref">Вхід 2, опційно: де обере користувач (після автомата, УЗО…)</text>
+<text x="10" y="344" class="ref">Мережа 2, опційно (MAINS2=1): після автомата, УЗО…</text>
 <rect class="zone" x="8" y="358" width="497" height="226"/>
 <text x="18" y="378" class="warn">220 В — небезпечно для життя</text>
 <circle class="b" cx="40" cy="430" r="5"/>
