@@ -147,6 +147,8 @@ pub struct Reading {
     pub voltage_mv: u32,
     pub soc: u8,
     pub remaining_mah: u32,
+    /// What the battery holds when full.
+    pub capacity_mah: u32,
     pub current_ma: i32,
     pub power_mw: i32,
 }
@@ -154,7 +156,29 @@ pub struct Reading {
 /// Template variables for a reading, in the order the page lists them.
 pub const VARIABLES: [&str; 5] = ["bms_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power"];
 
+/// A current weaker than this is the sensor's noise, not a load or a
+/// charge: an idle battery would otherwise "last" for months.
+const MIN_CURRENT_MA: i32 = 100;
+
 impl Reading {
+    /// How long what is left lasts at the current draw; `None` unless the
+    /// battery is discharging.
+    pub fn runtime_ms(&self) -> Option<u64> {
+        (self.current_ma <= -MIN_CURRENT_MA).then(|| self.ms_at_current(self.remaining_mah))
+    }
+
+    /// How long until full at the current charge; `None` unless the battery
+    /// is charging and not full yet.
+    pub fn charge_time_ms(&self) -> Option<u64> {
+        let missing_mah = self.capacity_mah.saturating_sub(self.remaining_mah);
+        (self.current_ma >= MIN_CURRENT_MA && missing_mah > 0).then(|| self.ms_at_current(missing_mah))
+    }
+
+    /// Milliseconds `mah` takes at the present current, either way.
+    fn ms_at_current(&self, mah: u32) -> u64 {
+        u64::from(mah) * 3_600_000 / u64::from(self.current_ma.unsigned_abs())
+    }
+
     /// Each of `VARIABLES` with its value as people read it, without units:
     /// percent, volts, the energy left in kilowatt-hours, amperes, and watts.
     pub fn values(&self) -> [(&'static str, String); 5] {
@@ -194,6 +218,7 @@ pub fn reading(frame: &[u8], layout: Layout) -> Reading {
         voltage_mv: u32_at(at(118)),
         soc: frame[at(141)],
         remaining_mah: u32_at(at(142)),
+        capacity_mah: u32_at(at(146)),
         current_ma,
         power_mw,
     }
@@ -264,21 +289,21 @@ mod tests {
     #[test]
     fn reads_a_24_cell_unit() {
         let r = measured(&DEVICE_INFO_JK02_24S_V10, &CELL_INFO_JK02_24S_V10);
-        assert_eq!(r, Reading { voltage_mv: 78_735, soc: 85, remaining_mah: 42_804, current_ma: 0, power_mw: 0 });
+        assert_eq!(r, Reading { voltage_mv: 78_735, soc: 85, remaining_mah: 42_804, capacity_mah: 50_000, current_ma: 0, power_mw: 0 });
     }
 
     #[test]
     fn reads_a_32_cell_unit() {
         assert_eq!(
             measured(&DEVICE_INFO_JK02_32S_V11, &CELL_INFO_JK02_32S_V11),
-            Reading { voltage_mv: 51_689, soc: 52, remaining_mah: 1_043, current_ma: 0, power_mw: 0 }
+            Reading { voltage_mv: 51_689, soc: 52, remaining_mah: 1_043, capacity_mah: 2_000, current_ma: 0, power_mw: 0 }
         );
         assert_eq!(
             measured(&DEVICE_INFO_JK02_32S_V15, &CELL_INFO_JK02_32S_V15),
             Reading {
                 voltage_mv: 53_224,
                 soc: 25,
-                remaining_mah: 49_286,
+                remaining_mah: 49_286, capacity_mah: 200_000,
                 current_ma: 31_881,
                 power_mw: 1_696_842,
             }
@@ -306,7 +331,7 @@ mod tests {
         let r = Reading {
             voltage_mv: 50_000,
             soc: 50,
-            remaining_mah: 20_000,
+            remaining_mah: 20_000, capacity_mah: 200_000,
             current_ma: -12_300,
             power_mw: -615_000,
         };
@@ -316,7 +341,7 @@ mod tests {
         let r0 = Reading {
             voltage_mv: 50_000,
             soc: 50,
-            remaining_mah: 20_000,
+            remaining_mah: 20_000, capacity_mah: 200_000,
             current_ma: 0,
             power_mw: 0,
         };
@@ -374,5 +399,38 @@ mod tests {
             assert_eq!(assembler.push(&[0x11; 20]), None);
         }
         assert!(assembler.buffer.len() <= MAX_BUFFER);
+    }
+
+    fn discharging(remaining_mah: u32, current_ma: i32) -> Reading {
+        Reading { voltage_mv: 52_000, soc: 50, remaining_mah, capacity_mah: 200_000, current_ma, power_mw: current_ma * 52 }
+    }
+
+    #[test]
+    fn charge_time_is_what_is_missing_over_the_current_put_in() {
+        assert_eq!(discharging(100_000, 20_000).charge_time_ms(), Some(5 * 3_600_000));
+    }
+
+    #[test]
+    fn charge_time_is_unknown_unless_really_charging_a_battery_not_full() {
+        for current_ma in [-15_000, 0, 99] {
+            assert_eq!(discharging(100_000, current_ma).charge_time_ms(), None, "{current_ma}");
+        }
+        assert_eq!(discharging(200_000, 5_000).charge_time_ms(), None, "full");
+        assert!(discharging(100_000, 100).charge_time_ms().is_some());
+    }
+
+    #[test]
+    fn runtime_is_what_is_left_over_the_current_drawn() {
+        assert_eq!(discharging(100_000, -20_000).runtime_ms(), Some(5 * 3_600_000));
+        assert_eq!(discharging(60_000, -6_200).runtime_ms(), Some(60_000 * 3_600_000 / 6_200));
+    }
+
+    #[test]
+    fn runtime_is_unknown_unless_really_discharging() {
+        // Charging, idle, or a draw too small to tell from the sensor's noise.
+        for current_ma in [15_000, 0, -99] {
+            assert_eq!(discharging(100_000, current_ma).runtime_ms(), None, "{current_ma}");
+        }
+        assert!(discharging(100_000, -100).runtime_ms().is_some());
     }
 }

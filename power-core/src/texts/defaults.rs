@@ -4,7 +4,7 @@ use autotext::automation::{Action, Automation, Trigger};
 use autotext::status::StatusConfig;
 
 /// Default templates provided out of the box.
-pub const DEFAULT_TEMPLATES: [(&str, &str); 6] = [
+pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     (
         "svitlo",
         "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
@@ -18,8 +18,12 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 6] = [
         "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}",
     ),
     (
+        "runtime",
+        "{bms_runtime? ⏳ ~{bms_runtime}}{bms_charge_time? ⏳ до повного ~{bms_charge_time}}",
+    ),
+    (
         "load",
-        "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}",
+        "{bms_current>0?⚡ Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?🔻 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{mains=off?{@runtime}}{mains=on?{mains2=off?{@runtime}}}",
     ),
     (
         "update_time",
@@ -32,7 +36,7 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 6] = [
 ];
 
 /// Returns the standard default templates.
-pub fn default_templates() -> [(&'static str, &'static str); 6] {
+pub fn default_templates() -> [(&'static str, &'static str); 7] {
     DEFAULT_TEMPLATES
 }
 
@@ -122,7 +126,7 @@ mod tests {
         let bms = jk::Reading {
             voltage_mv: 53_200,
             soc: 92,
-            remaining_mah: 120_000,
+            remaining_mah: 120_000, capacity_mah: 200_000,
             current_ma: 12_500,
             power_mw: 665_000,
         };
@@ -149,7 +153,7 @@ mod tests {
         let bms = jk::Reading {
             voltage_mv: 50_800,
             soc: 45,
-            remaining_mah: 60_000,
+            remaining_mah: 60_000, capacity_mah: 200_000,
             current_ma: -6_200,
             power_mw: -315_000,
         };
@@ -166,7 +170,7 @@ mod tests {
         let rendered = render_status(&snap);
         let expected = "Дім: Мережа вимкнена ❌\n\
                         🪫 45% (3.05 кВт·год)\n\
-                        🔻 Розряджається: -6.2 А (-315 Вт)\n\n\
+                        🔻 Розряджається: -6.2 А (-315 Вт) ⏳ ~9 год 40 хв\n\n\
                         🕒 Оновлено о 18:00";
         assert_eq!(rendered, expected);
     }
@@ -255,5 +259,39 @@ mod tests {
     #[test]
     fn a_change_of_either_input_is_important() {
         assert_eq!(default_status_config().important, vec!["mains".to_string(), "mains2".to_string()]);
+    }
+
+    fn discharging_snapshot<'a>(
+        bms: &'a jk::Reading,
+        mains: PowerState,
+        mains2: Option<values::Mains2Reading<'a>>,
+    ) -> Snapshot<'a> {
+        Snapshot { device: "Дім", mains: Some(mains), mains2, ip: None, voltage_mv: None, bms: Some(bms), local: None }
+    }
+
+    const DISCHARGING: jk::Reading =
+        jk::Reading { voltage_mv: 50_800, soc: 45, remaining_mah: 60_000, capacity_mah: 200_000, current_ma: -6_000, power_mw: -305_000 };
+
+    #[test]
+    fn runtime_shows_while_the_breaker_is_tripped() {
+        let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, uzo(PowerState::Absent)));
+        assert!(rendered.ends_with("🔻 Розряджається: -6.0 А (-305 Вт) ⏳ ~10 год"), "{rendered}");
+    }
+
+    #[test]
+    fn runtime_is_not_shown_while_everything_is_on() {
+        // Drawing from the battery with mains on is the inverter's choice, not a forecast to watch.
+        for mains2 in [None, uzo(PowerState::Present)] {
+            let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, mains2));
+            assert!(rendered.ends_with("🔻 Розряджається: -6.0 А (-305 Вт)"), "{rendered}");
+        }
+    }
+
+    #[test]
+    fn charge_time_shows_in_an_outage() {
+        // Solar panels charge the battery while the grid is down.
+        let solar = jk::Reading { capacity_mah: 100_000, current_ma: 5_000, power_mw: 260_000, ..DISCHARGING };
+        let rendered = render_status(&discharging_snapshot(&solar, PowerState::Absent, None));
+        assert!(rendered.ends_with("⚡ Заряджається: 5.0 А (260 Вт) ⏳ до повного ~8 год"), "{rendered}");
     }
 }

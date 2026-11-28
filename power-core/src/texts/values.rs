@@ -2,6 +2,7 @@
 
 use crate::clock;
 use crate::jk;
+use crate::message::format_duration;
 use crate::power::PowerState;
 
 /// All measured and system values at a point in time.
@@ -25,7 +26,7 @@ pub struct Mains2Reading<'a> {
 }
 
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 15] = [
     "device",
     "mains",
     "mains2",
@@ -37,6 +38,8 @@ pub const NAMES: [&str; 13] = [
     "bms_energy",
     "bms_current",
     "bms_power",
+    "bms_runtime",
+    "bms_charge_time",
     "time",
     "date",
 ];
@@ -49,7 +52,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 13],
+    entries: [(&'static str, Option<String>); 15],
 }
 
 impl Values {
@@ -97,6 +100,8 @@ pub fn values(s: &Snapshot) -> Values {
             ("bms_energy", energy),
             ("bms_current", curr),
             ("bms_power", power),
+            ("bms_runtime", s.bms.and_then(jk::Reading::runtime_ms).map(format_duration)),
+            ("bms_charge_time", s.bms.and_then(jk::Reading::charge_time_ms).map(format_duration)),
             ("time", time_str),
             ("date", date_str),
         ],
@@ -129,7 +134,7 @@ mod tests {
         let reading = jk::Reading {
             voltage_mv: 52_400,
             soc: 85,
-            remaining_mah: 100_000,
+            remaining_mah: 100_000, capacity_mah: 200_000,
             current_ma: 15_000,
             power_mw: 786_000,
         };
@@ -156,6 +161,8 @@ mod tests {
         assert_eq!(v.get("bms_energy"), Some("5.24"));
         assert_eq!(v.get("bms_current"), Some("15.0"));
         assert_eq!(v.get("bms_power"), Some("786"));
+        assert_eq!(v.get("bms_runtime"), None, "charging: no runtime");
+        assert_eq!(v.get("bms_charge_time"), Some("6 год 40 хв"), "100 Ah missing at 15 A");
         assert_eq!(v.get("time"), Some("14:30"));
         assert_eq!(v.get("date"), Some("20.11.2026"));
 
@@ -235,5 +242,20 @@ mod tests {
         assert_eq!(v.get("mains2"), None);
         let snap = Snapshot { mains2: Some(Mains2Reading { name: "Автомат", state: Some(PowerState::Present) }), ..snap };
         assert_eq!(values(&snap).get("mains2"), Some("on"));
+    }
+
+    #[test]
+    fn runtime_while_the_bms_reports_a_discharge() {
+        let reading = jk::Reading { voltage_mv: 50_800, soc: 45, remaining_mah: 60_000, capacity_mah: 200_000, current_ma: -6_000, power_mw: -305_000 };
+        let snap = Snapshot {
+            device: "Д",
+            mains: Some(PowerState::Absent),
+            mains2: None,
+            ip: None,
+            voltage_mv: None,
+            bms: Some(&reading),
+            local: None,
+        };
+        assert_eq!(values(&snap).get("bms_runtime"), Some("10 год"));
     }
 }
