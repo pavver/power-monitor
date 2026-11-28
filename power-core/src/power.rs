@@ -213,9 +213,14 @@ impl Lines {
     pub fn observe(&mut self, mains2_enabled: bool, windows: [PowerState; 2], now_ms: u64) -> Vec<(Line, Change)> {
         let [mains_window, mains2_window] = windows;
         let mains = self.mains.observe(mains_window, now_ms);
-        let mains_on = self.mains.state() == Some(PowerState::Present) && mains_window == PowerState::Present;
+        let mains_now = match (self.mains.state(), mains_window) {
+            (Some(PowerState::Present), PowerState::Present) => Some(PowerState::Present),
+            (Some(PowerState::Absent), _) => Some(PowerState::Absent),
+            // Mains on but this window says otherwise: perhaps an outage beginning.
+            _ => None,
+        };
         let mains2 = match self.switch_mains2(mains2_enabled) {
-            Ok(Some(detector)) => step_mains2(detector, mains, mains_on, mains2_window, now_ms).map(Change::Confirmed),
+            Ok(Some(detector)) => step_mains2(detector, mains, mains_now, mains2_window, now_ms).map(Change::Confirmed),
             Ok(None) => None,
             Err(off) => Some(off),
         };
@@ -238,19 +243,21 @@ impl Lines {
 }
 
 /// The second input's window: settled by a mains change, watched on its
-/// own while the mains is on, held otherwise.
+/// own while the mains is on, without voltage while the mains is off (as
+/// when switched on in an outage), held while the mains is uncertain.
 fn step_mains2(
     detector: &mut Detector,
     mains: Option<PowerEvent>,
-    mains_on: bool,
+    mains_now: Option<PowerState>,
     window: PowerState,
     now_ms: u64,
 ) -> Option<PowerEvent> {
-    match mains {
-        Some(PowerEvent { state: PowerState::Present, at_ms, .. }) => detector.settle(window, at_ms),
-        Some(PowerEvent { state: PowerState::Absent, at_ms, .. }) => detector.settle(PowerState::Absent, at_ms),
-        None if mains_on => detector.observe(window, now_ms),
-        None => {
+    match (mains, mains_now) {
+        (Some(PowerEvent { state: PowerState::Present, at_ms, .. }), _) => detector.settle(window, at_ms),
+        (Some(PowerEvent { state: PowerState::Absent, at_ms, .. }), _) => detector.settle(PowerState::Absent, at_ms),
+        (None, Some(PowerState::Present)) => detector.observe(window, now_ms),
+        (None, Some(PowerState::Absent)) => detector.settle(PowerState::Absent, now_ms),
+        (None, None) => {
             detector.hold();
             None
         }
@@ -436,6 +443,14 @@ mod tests {
             let changes = feed(&mut l, true, [Present, Absent], 1_000, 3);
             assert_eq!(states(&changes), vec![(Line::Mains, Some(Present))]);
             assert_eq!(feed(&mut l, true, [Present, Absent], 1_300, 50), vec![]);
+        }
+
+        #[test]
+        fn switched_on_in_an_outage_the_second_input_has_no_voltage_either() {
+            let mut l = Lines::new(3, ON, false);
+            feed(&mut l, false, [Absent, Absent], 0, 5);
+            let changes = feed(&mut l, true, [Absent, Absent], 500, 1);
+            assert_eq!(changes, vec![(Line::Mains2, Change::Confirmed(PowerEvent { state: Absent, at_ms: 500, before: Before::StartUp }))]);
         }
 
         #[test]
