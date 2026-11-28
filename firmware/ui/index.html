@@ -350,6 +350,8 @@ darkScheme.addEventListener("change", followScheme);
   <div class="card">
     <div class="power"><span class="badge big pending" id="power-badge"></span>
       <div><b id="power-text">ВИЗНАЧАЄТЬСЯ…</b><span class="muted small" id="power-for"></span></div></div>
+    <div class="power hidden" id="mains2-row"><span class="badge big pending" id="mains2-badge"></span>
+      <div><b id="mains2-text"></b><span class="muted small" id="mains2-for"></span></div></div>
   </div>
   <div class="list" style="margin-bottom:calc(var(--du)*4)">
     <div class="item"><span class="k">Wi-Fi</span><span class="v" id="d-wifi"></span></div>
@@ -414,6 +416,18 @@ darkScheme.addEventListener("change", followScheme);
 </section>
 
 <section id="s-settings">
+  <div class="card" id="mains2-card">
+    <h2>Другий вхід 220 В</h2>
+    <p class="small muted">Друга оптопара на GPIO27 (схема, аркуш 3). Під'єднайте її туди, де треба знати про
+      напругу: після ввідного автомата, УЗО чи іншого вимикача. Коли мережа є, а на другому вході напруги немає,
+      про це скаже статус. Вмикайте лише з під'єднаною оптопарою: без неї вхід завжди показує «напруги немає».</p>
+    <div class="switchrow"><span>Стежити за другим входом</span>
+      <button type="button" role="switch" aria-checked="false" id="mains2-switch" aria-label="Стежити за другим входом"></button></div>
+    <label class="cap" for="mains2-name">Назва в повідомленнях</label>
+    <div class="field" data-field><input id="mains2-name" maxlength="32" placeholder="Ввідний автомат" autocomplete="off"></div>
+    <div class="actions"><button class="btn hidden" type="button" id="mains2-save">Зберегти назву</button></div>
+    <div class="msg" id="mains2-msg"></div>
+  </div>
   <div class="card" id="remote-card">
     <h2>Віддалена підтримка</h2>
     <div class="power"><span class="badge big" id="remote-badge"></span>
@@ -681,6 +695,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const VARS = {
   device: "назва пристрою",
   mains: "мережа 220 В (on / off)",
+  mains2: "другий вхід 220 В (on / off), якщо увімкнений",
+  mains2_name: "назва другого входу",
   ip: "IP-адреса панелі",
   battery_voltage: "напруга акумулятора через дільник, В",
   bms_soc: "заряд за BMS, %",
@@ -1401,6 +1417,7 @@ function renderDashboard() {
     : "Пароль вимкнено: панель відкрита всім у мережі. Задайте пароль, щоб захистити її.";
   $("access-actions").classList.toggle("hidden", !state.password_set);
   renderRemote(state.remote);
+  renderMains2(state.mains2);
 }
 
 /* ---------- Wi-Fi ---------- */
@@ -1719,7 +1736,7 @@ function renderTexts() {
 }
 
 function automationSummary(a) {
-  const SENSORS = { mains: "мережа", battery_voltage: "напруга батареї", bms_soc: "заряд BMS", time: "час" };
+  const SENSORS = { mains: "мережа", mains2: "другий вхід", battery_voltage: "напруга батареї", bms_soc: "заряд BMS", time: "час" };
   const sName = s => SENSORS[s] || s;
   let when = "Коли ";
   switch (a.on) {
@@ -1739,7 +1756,7 @@ function automationSummary(a) {
 }
 
 /* Important sensors: input chips for the chosen ones, a dropdown of the rest to add one. */
-const SENSOR_NAMES = {mains: "Мережа 220 В"};
+const SENSOR_NAMES = {mains: "Мережа 220 В", mains2: "Другий вхід 220 В"};
 let important = [];
 function sensorLabel(name) { return SENSOR_NAMES[name] ? `${SENSOR_NAMES[name]} (${name})` : name; }
 function renderImportant() {
@@ -1755,7 +1772,7 @@ function renderImportant() {
     return chip;
   }));
   // The clock and the name change on their own or never: not sensors.
-  const rest = (textsData?.values || []).filter(n => !important.includes(n) && !["device", "time", "date"].includes(n));
+  const rest = (textsData?.values || []).filter(n => !important.includes(n) && !["device", "mains2_name", "time", "date"].includes(n));
   $("imp-pick").replaceChildren(new Option("Додати датчик…", ""), ...rest.map(name => new Option(name, name)));
 }
 /* Pickers of values show what each value is now. */
@@ -2212,6 +2229,44 @@ function renderRemote(r) {
   $("remote-end").classList.toggle("hidden", !session);
   $("d-remote").textContent = session ? "зараз підключено" : r.enabled ? "дозволено" : "вимкнено";
 }
+
+/* ---------- second mains input ---------- */
+const MAINS2_DEFAULT = "Ввідний автомат";
+let mains2Dirty = false;
+$("mains2-name").addEventListener("input", () => { mains2Dirty = true; });
+
+function renderMains2(m) {
+  $("mains2-row").classList.toggle("hidden", !m);
+  if (m) {
+    const p = m.power;
+    $("mains2-badge").className = "badge big " + (p ? (p.present ? "online" : "alarm") : "pending");
+    $("mains2-text").textContent = m.name.toUpperCase() + ": " + (p ? (p.present ? "НАПРУГА Є" : "НАПРУГИ НЕМАЄ") : "ВИЗНАЧАЄТЬСЯ…");
+    $("mains2-for").textContent = p ? "вже " + p.lasted : "";
+  }
+  mains2Switch.checked = !!m;
+  $("mains2-save").classList.toggle("hidden", !m);
+  // The name stays as typed until it is saved.
+  if (document.activeElement !== $("mains2-name") && !mains2Dirty) $("mains2-name").value = m ? m.name : "";
+}
+
+async function saveMains2(enabled) {
+  if (enabled) await api("/api/mains2", {name: $("mains2-name").value.trim() || MAINS2_DEFAULT});
+  else await api("/api/mains2/off", {});
+  mains2Dirty = false;
+  await refreshState();
+}
+
+/* The switch moves only when the device took the new value. */
+const mains2Switch = opToggle($("mains2-switch"), async enabled => {
+  say("mains2-msg", "");
+  try { await saveMains2(enabled); } catch (e) { say("mains2-msg", e.message, "err"); throw e; }
+});
+
+actionButton($("mains2-save"), async () => {
+  say("mains2-msg", "");
+  await saveMains2(true);
+  say("mains2-msg", "Назву збережено.", "ok");
+}, {msg: "mains2-msg"});
 
 let remoteDirty = false;
 $("remote-server").addEventListener("input", () => { remoteDirty = true; });
