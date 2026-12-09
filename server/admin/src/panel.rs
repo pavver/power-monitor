@@ -78,8 +78,7 @@ pub fn loaded(admin: Admin) {
             spawn_local(async move {
                 let reply =
                     api::post(&format!("/admin/devices/{id}/view"), &[("view", &name)]).await;
-                // The server has it now: a list showing it is no news. A
-                // screen it does not share (an editor) is simply kept here.
+                // The server has it now: a list showing it is no news.
                 if matches!(reply, api::Reply::Ok(_)) {
                     admin.server_view.set_value(Some(name));
                 }

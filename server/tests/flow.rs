@@ -744,18 +744,20 @@ async fn device_view_endpoint_validation_and_reset() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Invalid view value
-    let (status, _, _) = call(
-        &app,
-        browser(
-            "POST",
-            &format!("/admin/devices/{ID}/view"),
-            &cookies,
-            "view=invalid",
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Not a screen name: empty, too long, or with characters a name has no use for
+    for v in ["", &"a".repeat(65), "a%20b", "a%3Cb"] {
+        let (status, _, _) = call(
+            &app,
+            browser(
+                "POST",
+                &format!("/admin/devices/{ID}/view"),
+                &cookies,
+                format!("view={v}"),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "view={v}");
+    }
 
     // Unknown device
     let (status, _, _) = call(
@@ -770,17 +772,8 @@ async fn device_view_endpoint_validation_and_reset() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // The shared screens, settings and resources among them
-    for v in [
-        "login",
-        "wifi",
-        "move",
-        "bot",
-        "dashboard",
-        "bms",
-        "settings",
-        "system",
-    ] {
+    // Any screen of any panel: the device's page names them, not the server
+    for v in ["login", "settings", "text", "automation", "screen-2_b"] {
         let (status, _, _) = call(
             &app,
             browser(

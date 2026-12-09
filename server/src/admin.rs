@@ -197,18 +197,12 @@ struct ViewForm {
     view: String,
 }
 
-/// The panel screens admins share. The editors (text, automation) are left
-/// out: following one needs what is being edited, not just the screen.
-const SHARED_VIEWS: [&str; 8] = [
-    "login",
-    "wifi",
-    "move",
-    "bot",
-    "dashboard",
-    "bms",
-    "settings",
-    "system",
-];
+/// A name the device's page could give a screen. Admins share whatever
+/// screen the page shows; the server knows no screens of its own.
+fn is_view(view: &str) -> bool {
+    (1..=64).contains(&view.len())
+        && view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
 
 async fn set_view(
     State(app): State<App>,
@@ -219,7 +213,7 @@ async fn set_view(
     if !app.is_admin(&headers) {
         return login_first();
     }
-    if !SHARED_VIEWS.contains(&form.view.as_str()) {
+    if !is_view(&form.view) {
         return StatusCode::BAD_REQUEST.into_response();
     }
     if !app.0.devices.lock().unwrap().contains_key(&id) {
