@@ -705,6 +705,24 @@ async fn no_longer_waiting_for_the_device_drops_the_session_request() {
     assert_eq!(checkin(&app).await["session"], false);
 }
 
+#[tokio::test]
+async fn ending_takes_back_a_session_asked_for_and_the_next_ask_still_works() {
+    let app = app();
+    checkin(&app).await;
+    let cookies = admin(&app).await;
+    let post = |path: &str| browser("POST", &format!("/admin/devices/{ID}/{path}"), &cookies, "");
+    call(&app, post("open")).await;
+    let (status, _, _) = call(&app, post("end")).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, _, body) = call(&app, browser("GET", "/admin/api/devices", &cookies, "")).await;
+    assert_eq!(json(&body)[0]["requested"], false);
+    assert_eq!(checkin(&app).await["session"], false);
+
+    call(&app, post("open")).await;
+    assert_eq!(checkin(&app).await["session"], true);
+}
+
 #[tokio::test(start_paused = true)]
 async fn device_status_and_view_in_device_list() {
     let app = app();

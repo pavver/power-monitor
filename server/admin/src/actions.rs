@@ -9,6 +9,8 @@ use crate::state::{Admin, Screen};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Closing {
     Session,
+    /// The session asked for and not yet open: the device is let go.
+    Request,
     Device,
 }
 
@@ -90,6 +92,11 @@ impl Admin {
         self.close(id, Closing::Session).await
     }
 
+    /// Takes back the session asked for (the server's `end` drops the request).
+    pub async fn cancel_request(self, id: String) -> ActionResult {
+        self.close(id, Closing::Request).await
+    }
+
     pub async fn forget(self, id: String) -> ActionResult {
         self.close(id, Closing::Device).await
     }
@@ -108,7 +115,7 @@ impl Admin {
     /// too, and the list is fetched again.
     async fn close(self, id: String, closing: Closing) -> ActionResult {
         let (action, on_card) = match closing {
-            Closing::Session => ("end", true),
+            Closing::Session | Closing::Request => ("end", true),
             // The card goes with the device.
             Closing::Device => ("forget", false),
         };
@@ -116,7 +123,7 @@ impl Admin {
             return ActionResult::Error(Some(error));
         }
         if self.selected_id.get_untracked() == Some(id) {
-            if closing == Closing::Device {
+            if closing != Closing::Session {
                 self.selected_id.set(None);
             }
             self.close_panel();

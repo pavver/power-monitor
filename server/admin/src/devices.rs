@@ -58,19 +58,22 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
         Signal::derive(move || admin.selected_id.get().as_deref() == Some(id.as_str()))
     };
     let (badge_status, badge_text) = device.badge();
-    let (card_id, head_id, wait_id, end_id) = (id.clone(), id.clone(), id.clone(), id);
+    let (card_id, head_id, wait_id, end_id, cancel_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id);
     let forget_target = device.clone();
     view! {
         <div
             class="admin-dev-card"
             data-selected=move || selected.get().then_some("")
             on:click=move |ev| {
-                // The card's own controls do their own thing.
-                let control = ev
-                    .target()
-                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                    .and_then(|t| t.closest("button, input, [role=switch], [role=button]").ok().flatten());
-                if control.is_none() {
+                // The card's own controls do their own thing. The path is the
+                // one taken by the click: a control that redraws itself on it
+                // (a button showing it is busy) has left the page by now.
+                let on_control = ev
+                    .composed_path()
+                    .iter()
+                    .filter_map(|node| node.dyn_into::<web_sys::Element>().ok())
+                    .any(|node| node.matches("button, input, [role=switch], [role=button]").unwrap_or(false));
+                if !on_control {
                     admin.select(card_id.clone());
                 }
             }
@@ -113,7 +116,12 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
                         text=Signal::stored("Завершити сесію".to_string())
                         on_click=AsyncAction::new(move |()| admin.end_session(end_id.clone()))
                     />
-                })}
+                }).or_else(|| device.requested.then(|| view! {
+                    <ActionButton
+                        text=Signal::stored("Скасувати запит".to_string())
+                        on_click=AsyncAction::new(move |()| admin.cancel_request(cancel_id.clone()))
+                    />
+                }))}
                 <LabelButton admin device=device.clone()/>
                 <ActionButton
                     text=Signal::stored("Забути".to_string())

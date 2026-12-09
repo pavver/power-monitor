@@ -5,8 +5,8 @@ const fs = require("fs");
 const path = require("path");
 
 const DIST = path.resolve(__dirname, "dist");
-// The screens the server shares between admins (server/src/admin.rs SHARED_VIEWS).
-const SHARED_VIEWS = ["login", "wifi", "move", "bot", "dashboard", "bms", "settings", "system"];
+// A screen name the server takes (server/src/admin.rs is_view): any screen of any panel.
+const IS_VIEW = /^[A-Za-z0-9_-]{1,64}$/;
 const OUT = process.argv[2] || "/tmp/admin-screenshots";
 
 const exe = fs.readdirSync(path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228"))
@@ -271,8 +271,7 @@ async function setupRoutes(page, state) {
       const view = params.get("view");
       state.lastPostedView = { devId, view };
       state.viewPostCount++;
-      // Like the server: editors are not shared (they need what is being edited).
-      if (!SHARED_VIEWS.includes(view)) return route.fulfill({ status: 400, body: "" });
+      if (!IS_VIEW.test(view)) return route.fulfill({ status: 400, body: "" });
       const dev = state.devices.find(d => d.id === devId);
       if (dev) dev.view = view;
       return json(200, {});
@@ -464,6 +463,20 @@ async function run() {
   });
   await page.screenshot({ path: path.join(OUT, "06-device-not-online-empty-state.png") });
 
+  console.log("6b. Cancelling the request...");
+  const cancel = await devCards[1].$("button:has-text('Скасувати запит')");
+  if (!cancel) throw new Error("No 'Скасувати запит' on a requested device");
+  await cancel.click();
+  await page.waitForFunction(() => {
+    const card = document.querySelectorAll(".admin-dev-card")[1];
+    return !card.textContent.includes("запитано") && !card.textContent.includes("Скасувати запит");
+  });
+  if (state.devices[1].requested) throw new Error("The server still has the request");
+  await page.waitForSelector(".admin-waiting-area .op-empty");
+  const afterCancel = await page.$eval(".admin-waiting-area .op-empty", el => el.textContent);
+  if (!afterCancel.includes("Оберіть пристрій")) throw new Error(`Expected the device let go, got: ${afterCancel}`);
+  await page.screenshot({ path: path.join(OUT, "06b-request-cancelled.png") });
+
   console.log("7. Selecting online device ('Дім', status: session)...");
   // devCards[0] is 'Дім'
   await devCards[0].click();
@@ -498,12 +511,12 @@ async function run() {
   }
   console.log("View posted to server successfully:", state.lastPostedView);
 
-  console.log("8b. A screen the server does not share stays open...");
+  console.log("8b. Any screen is shared, an editor too, and stays open...");
   await frame.click("#btn-text");
   await page.waitForTimeout(4500);
   const keptView = await frame.$eval("#current-view", el => el.textContent);
-  if (keptView !== "text") {
-    throw new Error(`The panel was sent from 'text' back to '${keptView}'`);
+  if (keptView !== "text" || state.devices[0].view !== "text") {
+    throw new Error(`Expected 'text' shared and open, got panel '${keptView}', server '${state.devices[0].view}'`);
   }
 
   console.log("9. Testing view sync: Server to Admin without echo (server switches to 'bms')...");
@@ -593,7 +606,9 @@ async function run() {
   if ((await added.count()) !== 1) throw new Error("the added device's note is not on its card");
 
   console.log("15d. Labelling a device...");
-  const first = page.locator(".admin-dev-card").first();
+  // A device out of a session: picking it would ask for one, and labelling must not.
+  const first = page.locator(".admin-dev-card").filter({ hasNotText: "з'єднано" }).first();
+  const requestedBefore = state.devices.filter(d => d.requested).length;
   await first.locator("button:has-text('Підписати')").click();
   const labelFields = page.locator(".admin-label-form input.op-field-input");
   await labelFields.nth(0).fill("Бабусина хата");
@@ -603,6 +618,9 @@ async function run() {
   await page.waitForSelector(".admin-devhead-title:has-text('Бабусина хата')", { timeout: 5000 });
   await page.waitForSelector(".admin-note:has-text('Вхід 2 — котельня')", { timeout: 5000 });
   await page.screenshot({ path: path.join(OUT, "15d-labelled.png") });
+  if (state.devices.filter(d => d.requested).length !== requestedBefore) {
+    throw new Error("Labelling a device asked for its session");
+  }
 
   console.log("16. Forgetting all remaining devices to show empty state...");
   while ((await page.$$(".admin-dev-card button:has-text('Забути')")).length > 0) {
