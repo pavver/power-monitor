@@ -1532,6 +1532,36 @@ async fn a_build_script_gets_the_build_with_the_token_the_server_made() {
 }
 
 #[tokio::test]
+async fn a_build_script_adds_a_device_with_the_build_token_and_gets_its_build() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let token = build_token(&app, &cookies).await;
+    let with = |method: &str, uri: String, token: &str, body: &'static str| {
+        from_outside(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+    };
+    let form = "label=b8%3Ad6&divider_top_ohm=302100&divider_bottom_ohm=10010";
+    assert_eq!(call(&app, with("POST", "/admin/devices".into(), "wrong", form)).await.0, StatusCode::UNAUTHORIZED);
+    let (status, _, body) = call(&app, with("POST", "/admin/devices".into(), &token, form)).await;
+    assert_eq!(status, StatusCode::OK);
+    let id = json(&body)["id"].as_str().unwrap().to_string();
+
+    let (status, _, body) = call(&app, with("GET", format!("/build/{id}"), &token, "")).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.ends_with("DIVIDER_TOP_OHM=302100\nDIVIDER_BOTTOM_OHM=10010\n"), "{text}");
+    let listed = listed(&app, &cookies, &id).await;
+    assert_eq!((listed["label"].as_str(), listed["waiting"].as_bool()), (Some("b8:d6"), Some(true)));
+}
+
+#[tokio::test]
 async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
     let dir = data_dir();
     let app = App::new(config(dir.clone()));

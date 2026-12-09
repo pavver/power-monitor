@@ -1,7 +1,8 @@
 //! Devices the admin adds, and their builds. The server makes the id and
 //! the secret; the admin gives what the board has (divider, input 2). The
 //! build's variables are then on the admin page and, for a build script,
-//! at `/build/{id}` with the build token the server made for itself.
+//! at `/build/{id}` with the build token the server made for itself. With
+//! that token a build script can add a device too.
 
 use axum::extract::{Form, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -109,9 +110,19 @@ async fn show_token(State(app): State<App>, headers: HeaderMap) -> Response {
     Json(serde_json::json!({ "token": app.0.build_token })).into_response()
 }
 
-/// The admin adds a device: it gets a new id and secret, and is waited for.
+/// The call carries the build token (`Authorization: Bearer …`): a build script.
+fn has_build_token(app: &App, headers: &HeaderMap) -> bool {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|token| same(&app.0.build_token, token))
+}
+
+/// The admin, or a build script with the build token, adds a device: it
+/// gets a new id and secret, and is waited for.
 async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddForm>) -> Response {
-    if !app.is_admin(&headers) {
+    if !app.is_admin(&headers) && !has_build_token(&app, &headers) {
         return crate::admin::login_first();
     }
     let parts = match Parts::from_form(&form) {
@@ -135,8 +146,7 @@ async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddFor
 
 /// A device's build as `NAME=value` lines, for `flash.sh --device`.
 async fn env_file(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
-    if !token.is_some_and(|token| same(&app.0.build_token, token)) {
+    if !has_build_token(&app, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Some(server) = public_server(&headers) else {
