@@ -201,6 +201,32 @@ impl Divider {
     }
 }
 
+/// Whether input 2 (the second 220 V optocoupler) is watched. An unwired
+/// pin reads as "no voltage", so it is watched only where it is wired: the
+/// build says so (`MAINS2=1`), and the owner can change it on the page,
+/// for an image nobody built for this board.
+pub mod mains2 {
+    use crate::form;
+
+    /// What the owner chose (kept as `to_stored` made it), else the build's.
+    pub fn from_stored(stored: Option<&str>, built_in: bool) -> bool {
+        match stored {
+            Some("1") => true,
+            Some("0") => false,
+            _ => built_in,
+        }
+    }
+
+    pub fn to_stored(on: bool) -> &'static str {
+        if on { "1" } else { "0" }
+    }
+
+    /// The page's switch: `on=1` watches it, anything else does not.
+    pub fn from_form(body: &str) -> bool {
+        form::field(&form::parse(body), "on") == "1"
+    }
+}
+
 /// A Telegram bot token, `123456789:AAH…`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotToken(String);
@@ -273,6 +299,26 @@ impl Bot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input2_is_what_the_build_says_until_the_owner_chooses() {
+        assert!(mains2::from_stored(None, true));
+        assert!(!mains2::from_stored(None, false));
+        for built_in in [false, true] {
+            assert!(mains2::from_stored(Some(mains2::to_stored(true)), built_in));
+            assert!(!mains2::from_stored(Some(mains2::to_stored(false)), built_in));
+            // Something else kept there (a wiped or older value) leaves the build's.
+            assert_eq!(mains2::from_stored(Some("name=УЗО"), built_in), built_in);
+        }
+    }
+
+    #[test]
+    fn input2_from_the_page_is_on_only_for_on_1() {
+        assert!(mains2::from_form("on=1"));
+        for body in ["on=", "on=0", "", "on=yes"] {
+            assert!(!mains2::from_form(body), "{body}");
+        }
+    }
 
     const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 

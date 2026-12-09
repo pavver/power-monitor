@@ -7,7 +7,7 @@
 #   ./flash.sh --no-monitor    do not open the monitor after flashing
 #   ./flash.sh --image         only build the images: power-monitor.bin for the web
 #                              OTA update, power-monitor-full.bin for a first flash at 0x0
-#   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…, MAINS2=1 (input 2 wired)
+#   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…, MAINS2=1 (input 2 watched by default)
 #                              defaults built in for new devices (see README)
 #   ./flash.sh --device ID     build with that device's values from the support server
 #                              (POWER_MONITOR_SERVER, default https://iot.pavver.net; token in

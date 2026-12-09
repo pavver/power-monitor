@@ -142,6 +142,12 @@ function route(page, dev) {
     }
     if (url.pathname === "/api/remote/connect") { dev.remote = { ...dev.remote, phase: "session", next_in_s: null, last_contact_s: 0 }; return json("connecting"); }
     if (url.pathname === "/api/remote/end") { dev.remote = { ...dev.remote, phase: "waiting", next_in_s: 3600 }; dev.remoteEnded = true; return json("ended"); }
+    if (url.pathname === "/api/mains2") {
+      // The restart is instant here: back at once with the new choice.
+      dev.mains2Posted = route.request().postData();
+      dev.mains2 = new URLSearchParams(dev.mains2Posted).get("on") === "1" ? { power: null } : null;
+      return json("restarting");
+    }
     if (url.pathname === "/api/divider") return json(dev.divider || { divider: null, voltage_mv: null, noisy: false, spread_mv: null });
     if (url.pathname === "/api/messages") {
       dev.messagesSaved.push({ field: url.searchParams.get("field"), value: route.request().postData() });
@@ -567,7 +573,8 @@ async function runRemote() {
 
 /* The second input: off and unseen by default; switched on it takes a
    name (the placeholder if none is typed) and shows on the dashboard. */
-/* Input 2 is a build option: one input says "light", two say which is which. */
+/* Input 2: one input says "light", two say which is which; the switch in
+   the settings follows it and turns it off through a restart. */
 async function runMains2() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -581,17 +588,26 @@ async function runMains2() {
   await page.waitForFunction(() => document.getElementById("power-text").textContent === "СВІТЛО Є", null, { timeout: 6000 });
   const one = await page.$eval("#power-text", n => n.textContent);
   const hiddenWithOne = await page.$eval("#mains2-row", n => n.classList.contains("hidden"));
-  const noCard = await page.$("#mains2-card") === null && await page.$("#mains2-switch") === null;
+  const offWithOne = await page.$eval("#mains2-switch", n => n.getAttribute("aria-checked")) === "false";
   dev.mains2 = { power: { present: false, lasted: "2 хв" } };
   await page.waitForFunction(() => document.getElementById("mains2-text").textContent.includes("МЕРЕЖА 2"), null, { timeout: 6000 });
   const rows = [await page.$eval("#power-text", n => n.textContent), await page.$eval("#mains2-text", n => n.textContent)];
   const badge = await page.$eval("#mains2-badge", n => n.className);
   await page.screenshot({ path: OUT + "/mains2-dashboard.png" });
+  const onWithTwo = await page.$eval("#mains2-switch", n => n.getAttribute("aria-checked")) === "true";
+  await page.evaluate(() => show("settings"));
+  await page.click("#mains2-switch");
+  await page.waitForFunction(() => document.getElementById("mains2-msg").textContent === "Мережу 2 вимкнено.", null, { timeout: 15000 });
+  await page.screenshot({ path: OUT + "/mains2-switch.png" });
+  const posted = dev.mains2Posted;
+  const offAfter = await page.$eval("#mains2-switch", n => n.getAttribute("aria-checked")) === "false";
+  const hiddenAfter = await page.$eval("#mains2-row", n => n.classList.contains("hidden"));
   await browser.close();
-  const ok = errors.length === 0 && one === "СВІТЛО Є" && hiddenWithOne && noCard
-    && rows[0] === "МЕРЕЖА 1: НАПРУГА Є" && rows[1] === "МЕРЕЖА 2: НАПРУГИ НЕМАЄ" && badge.includes("alarm");
+  const ok = errors.length === 0 && one === "СВІТЛО Є" && hiddenWithOne && offWithOne
+    && rows[0] === "МЕРЕЖА 1: НАПРУГА Є" && rows[1] === "МЕРЕЖА 2: НАПРУГИ НЕМАЄ" && badge.includes("alarm")
+    && onWithTwo && posted === "on=" && offAfter && hiddenAfter;
   if (!ok) process.exitCode = 1;
-  console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, noCard, rows, badge, errors }));
+  console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, offWithOne, rows, badge, onWithTwo, posted, offAfter, hiddenAfter, errors }));
 }
 
 /* Home Assistant: defaults shown, the switch saves, the password goes out only when typed. */

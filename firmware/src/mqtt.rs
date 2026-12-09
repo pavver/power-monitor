@@ -198,7 +198,7 @@ fn announced<'a>(settings: &Settings, status: &'a Status, snap: &Snapshot<'a>, i
         version: &status.firmware().version,
         url: settings.last_ip().map(|ip| format!("http://{ip}/")),
     };
-    let fitted = Fitted { mains2: crate::MAINS2, divider: settings.divider().is_some() };
+    let fitted = Fitted { mains2: settings.mains2(), divider: settings.divider().is_some() };
     (device, fitted)
 }
 

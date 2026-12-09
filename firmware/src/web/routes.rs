@@ -351,6 +351,17 @@ pub(super) fn battery(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) ->
     })
 }
 
+/// Input 2: watched or not. The sensor reads it at start, so the device
+/// restarts to take it, keeping the power states it sees now.
+pub(super) fn mains2(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+    let dev = d.clone();
+    post(server, auth, "/api/mains2", move |body| {
+        dev.settings.save_mains2(power_core::settings::mains2::from_form(body)).map_err(|e| e.to_string())?;
+        planned_restart(&dev.settings, &dev.status);
+        json(&"restarting")
+    })
+}
+
 /// Remote support.
 pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
@@ -469,7 +480,7 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
     let snap = power_core::texts::Snapshot {
         device: &device_name,
         mains: dev.status.power(Line::Mains),
-        mains2: dev.status.power(Line::Mains2).filter(|_| crate::MAINS2),
+        mains2: dev.status.power(Line::Mains2).filter(|_| dev.settings.mains2()),
         ip: last_ip.as_deref(),
         voltage_mv: dev.voltmeter.battery_mv(),
         bms: bms_reading.as_ref(),

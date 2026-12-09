@@ -106,6 +106,7 @@ pub fn start(
     routes::bot(&mut server, &auth, &device)?;
     routes::texts(&mut server, &auth, &device)?;
     routes::battery(&mut server, &auth, &device)?;
+    routes::mains2(&mut server, &auth, &device)?;
     mqtt::routes(&mut server, &auth, &device)?;
     routes::remote(&mut server, &auth, &device)?;
     routes::clock(&mut server, &auth, &device)?;

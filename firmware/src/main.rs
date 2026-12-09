@@ -1,5 +1,5 @@
 //! Mains power monitor: watches 220 V through an optocoupler on GPIO4 (and,
-//! when switched on, a second one on GPIO27) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
+//! when it is watched, a second one on GPIO27) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
 //! network is unreachable at start-up) the device opens a setup access point
 //! with a captive portal that walks through Wi-Fi and bot setup; afterwards
 //! the same page is a dashboard.
@@ -7,9 +7,6 @@
 mod bms;
 mod clock;
 mod mqtt;
-
-/// Input 2 is wired and watched: `MAINS2=1` at build time.
-pub const MAINS2: bool = cfg!(mains2);
 mod network;
 mod notifier;
 mod ota;
@@ -62,7 +59,7 @@ fn main() -> anyhow::Result<()> {
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(&settings)?;
     let pins = (peripherals.pins.gpio4, peripherals.pins.gpio27);
-    sensor::spawn(pins, notices.clone(), status.clone(), kept)?;
+    sensor::spawn(pins, notices.clone(), status.clone(), kept, settings.mains2())?;
     notifier::spawn(inbox, settings.clone(), status.clone(), bms.clone(), voltmeter.clone(), kept)?;
     let network = network::start(peripherals.modem, sys_loop, nvs, settings.clone(), status.clone(), notices)?;
     let remote = remote::Remote::start(settings.clone(), status.clone())?;
@@ -88,11 +85,11 @@ fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
 
 /// The power states a planned restart kept. Only a software restart counts:
 /// a crash in the moment between keeping them and restarting is announced.
-/// A second input switched off since then has no state.
+/// A second input no longer watched has no state.
 fn kept_power(settings: &Settings) -> anyhow::Result<Kept> {
     let planned = ResetReason::get() == ResetReason::Software;
     let take = |line| Ok::<_, anyhow::Error>(settings.take_kept_power(line)?.filter(|_| planned));
-    let mains2 = take(Line::Mains2)?.filter(|_| MAINS2);
+    let mains2 = take(Line::Mains2)?.filter(|_| settings.mains2());
     Ok(Kept { mains: take(Line::Mains)?, mains2 })
 }
 

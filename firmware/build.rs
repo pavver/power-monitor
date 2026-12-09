@@ -46,8 +46,9 @@ fn check_built_in_identity() {
     }
 }
 
-/// `MAINS2=1`: the board has input 2 wired, and it is watched. Unset or
-/// "0" leaves it out: an unwired pin would read as "no voltage".
+/// `MAINS2=1`: the board has input 2 wired, and it is watched until the
+/// owner switches it off on the page. Unset or "0": not watched until
+/// switched on (an unwired pin would read as "no voltage").
 fn built_in_mains2() {
     println!("cargo::rustc-check-cfg=cfg(mains2)");
     println!("cargo:rerun-if-env-changed=MAINS2");

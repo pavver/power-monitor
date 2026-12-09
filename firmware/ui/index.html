@@ -417,6 +417,15 @@ darkScheme.addEventListener("change", followScheme);
 </section>
 
 <section id="s-settings">
+  <div class="card" id="mains2-card">
+    <h2>Мережа 2</h2>
+    <p class="small muted">Другий вхід 220 В (GPIO27), якщо його під'єднано: після ввідного автомата, УЗО чи
+      іншого вимикача. Не під'єднаний вхід показував би «напруги немає», тому вмикайте, лише коли він є.
+      Після зміни пристрій перезапуститься.</p>
+    <div class="switchrow"><span>Стежити за мережею 2</span>
+      <button type="button" role="switch" aria-checked="false" id="mains2-switch" aria-label="Стежити за мережею 2"></button></div>
+    <div class="msg" id="mains2-msg"></div>
+  </div>
   <div class="card" id="mqtt-card">
     <h2>Home Assistant (MQTT)</h2>
     <p class="small muted">Пристрій надсилає стан мережі, другого входу й напругу акумулятора з дільника на
@@ -2282,14 +2291,33 @@ actionButton($("mqtt-save"), async () => {
   say("mqtt-msg", "Збережено.", "ok");
 }, {msg: "mqtt-msg"});
 
-/* ---------- input 2 (built in with MAINS2=1) ---------- */
+/* ---------- input 2: watched when wired (the build's MAINS2=1, or the switch) ---------- */
 function renderMains2(m) {
+  mains2Switch.checked = Boolean(m);
   $("mains2-row").classList.toggle("hidden", !m);
   if (!m) return;
   const p = m.power;
   $("mains2-badge").className = "badge big " + (p ? (p.present ? "online" : "alarm") : "pending");
   $("mains2-text").textContent = "МЕРЕЖА 2: " + (p ? (p.present ? "НАПРУГА Є" : "НАПРУГИ НЕМАЄ") : "ВИЗНАЧАЄТЬСЯ…");
   $("mains2-for").textContent = p ? "вже " + p.lasted : "";
+}
+
+/* The device restarts to take it: the switch moves once it is back with it. */
+const mains2Switch = opToggle($("mains2-switch"), async on => {
+  say("mains2-msg", "Пристрій перезапускається…", "wait");
+  try {
+    await api("/api/mains2", {on: on ? "1" : ""});
+    await mains2Back(on);
+    say("mains2-msg", on ? "Мережу 2 увімкнено." : "Мережу 2 вимкнено.", "ok");
+  } catch (e) { say("mains2-msg", e.message, "err"); throw e; }
+});
+
+async function mains2Back(on) {
+  for (let i = 0; i < 30; i++) {
+    await sleep(3000);
+    try { if (Boolean((await api("/api/state")).mains2) === on) { await refreshState(); return; } } catch (e) { /* still restarting */ }
+  }
+  throw new Error("Пристрій не повернувся після перезапуску. Оновіть сторінку.");
 }
 
 let remoteDirty = false;

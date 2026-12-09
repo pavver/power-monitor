@@ -119,7 +119,7 @@ impl Status {
             let state = api::State {
                 stage,
                 power,
-                mains2: crate::MAINS2.then(|| Mains2 { power: self.power_shown(Line::Mains2) }),
+                mains2: settings.mains2().then(|| Mains2 { power: self.power_shown(Line::Mains2) }),
                 link: &link,
                 setup_ap: setup_ap.as_ref(),
                 telegram: &telegram,

@@ -16,7 +16,7 @@ use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
 use power_core::power::{Line, PowerState};
 use power_core::remote::{Identity, RemoteSettings};
-use power_core::settings::{Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials};
+use power_core::settings::{mains2, Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials};
 use power_core::texts::Templates;
 
 const NAMESPACE: &str = "monitor";
@@ -33,6 +33,8 @@ const RESUME_POWER: &str = "resume_power";
 const RESUME_POWER2: &str = "resume_power2";
 /// Where firmware before `MAINS2=1` kept the second input switched on.
 const RETIRED_MAINS2: &str = "mains2";
+/// Whether input 2 is watched, when the owner chose it on the page.
+const INPUT2: &str = "input2";
 const MQTT: &str = "mqtt";
 const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
@@ -48,6 +50,9 @@ const BUILT_IN_DIVIDER: [Option<&str>; 2] = [option_env!("DIVIDER_TOP_OHM"), opt
 /// `DEVICE_ID=… DEVICE_SECRET=… cargo build`: the identity the support
 /// server gave this device; build.rs has checked the values.
 const BUILT_IN_IDENTITY: [Option<&str>; 2] = [option_env!("DEVICE_ID"), option_env!("DEVICE_SECRET")];
+/// `MAINS2=1 cargo build`: input 2 is wired on this board, watched until
+/// the owner says otherwise.
+const BUILT_IN_MAINS2: bool = cfg!(mains2);
 
 fn built_in_identity() -> Option<Identity> {
     let [id, secret] = BUILT_IN_IDENTITY;
@@ -66,6 +71,8 @@ pub struct Settings {
     last_ip: RwLock<Option<String>>,
     battery: RwLock<Option<Battery>>,
     divider: RwLock<Option<Divider>>,
+    /// Input 2 is watched in this run; a change on the page takes effect at the restart it brings.
+    mains2: bool,
     mqtt: RwLock<Mqtt>,
     time_zone: RwLock<TimeZone>,
     remote: RwLock<RemoteSettings>,
@@ -92,6 +99,8 @@ impl Settings {
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
         let _ = nvs.remove(RETIRED_MAINS2);
+        let stored = read(&nvs, INPUT2, |s| Ok::<_, ()>(s.to_string()));
+        let mains2 = mains2::from_stored(stored.as_deref(), BUILT_IN_MAINS2);
         let mqtt = read(&nvs, MQTT, Mqtt::from_form).unwrap_or_default();
         let time_zone = read(&nvs, TZ, TimeZone::parse).unwrap_or_default();
         let remote = read(&nvs, REMOTE, RemoteSettings::from_form).unwrap_or_else(built_in_remote);
@@ -107,6 +116,7 @@ impl Settings {
             last_ip: RwLock::new(last_ip),
             battery: RwLock::new(battery),
             divider: RwLock::new(divider),
+            mains2,
             mqtt: RwLock::new(mqtt),
             time_zone: RwLock::new(time_zone),
             remote: RwLock::new(remote),
@@ -191,6 +201,16 @@ impl Settings {
     /// `None`: no divider fitted, the battery voltage is not read.
     pub fn save_divider(&self, divider: Option<Divider>) -> anyhow::Result<()> {
         self.keep(DIVIDER, Some(Divider::to_stored(divider)), &self.divider, divider)
+    }
+
+    /// Whether input 2 is watched in this run.
+    pub fn mains2(&self) -> bool {
+        self.mains2
+    }
+
+    /// Keeps the owner's choice for input 2; it is watched (or not) from the next start.
+    pub fn save_mains2(&self, on: bool) -> anyhow::Result<()> {
+        self.write(INPUT2, mains2::to_stored(on))
     }
 
     /// The MQTT broker for Home Assistant, switched off until saved.

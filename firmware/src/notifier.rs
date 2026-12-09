@@ -147,7 +147,7 @@ impl Notifier {
         let snap = texts::Snapshot {
             device: &device,
             mains: self.mains,
-            mains2: self.mains2.filter(|_| crate::MAINS2),
+            mains2: self.mains2.filter(|_| self.settings.mains2()),
             ip: ip.as_deref(),
             voltage_mv: self.voltmeter.battery_mv(),
             bms: reading.as_ref(),

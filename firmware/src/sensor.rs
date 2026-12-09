@@ -1,6 +1,6 @@
 //! Samples both optocouplers once per millisecond and hands each window to
 //! `Lines`: the mains right after the meter, and the second input wherever
-//! the user wired it, watched only when built in (`MAINS2=1`).
+//! the user wired it, watched only where it is wired (`Settings::mains2`).
 
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -25,6 +25,7 @@ pub fn spawn(
     notices: Sender<Notice>,
     status: Arc<Status>,
     kept: Kept,
+    mains2: bool,
 ) -> anyhow::Result<()> {
     let inputs: Inputs = [PinDriver::input(pins.0, Pull::Up)?, PinDriver::input(pins.1, Pull::Up)?];
     // After a planned restart only a change is news; the start-up is not.
@@ -33,7 +34,7 @@ pub fn spawn(
             status.set_power(line, Some((state, None)));
         }
     }
-    let mut lines = Lines::new(CONFIRM_WINDOWS, kept, crate::MAINS2);
+    let mut lines = Lines::new(CONFIRM_WINDOWS, kept, mains2);
     crate::tasks::spawn("sensor", 3 * 1024, move || loop {
         let started_ms = now_ms();
         let windows = window(&inputs);
