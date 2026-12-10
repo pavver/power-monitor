@@ -12,10 +12,15 @@ const RENAMED: [(&str, &str); 1] = [("mains", "mains1")];
 /// Placeholders dropped since, with the text that stands in for them.
 const DROPPED: [(&str, &str); 1] = [("{mains2_name}", "Мережа 2")];
 /// Default templates since replaced: an untouched one becomes the new default.
-const RETIRED_DEFAULTS: [(&str, &str); 1] = [(
-    "svitlo",
-    "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
-)];
+const RETIRED_DEFAULTS: [(&str, &str); 3] = [
+    (
+        "svitlo",
+        "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
+    ),
+    // They read the charge only from a BMS.
+    ("battery_icon", "{!bms_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}"),
+    ("battery", "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}"),
+];
 
 /// The template `name` as it reads now; `None` when it needs no change.
 pub fn template(name: &str, text: &str) -> Option<String> {
@@ -129,6 +134,17 @@ mod tests {
         let (_, new) = crate::texts::DEFAULT_TEMPLATES[0];
         assert_eq!(template("svitlo", old).as_deref(), Some(new));
         assert_eq!(template("svitlo", "{mains=on?є}"), Some("{mains1=on?є}".into()));
+    }
+
+    #[test]
+    fn untouched_battery_defaults_read_the_charge_without_a_bms_too() {
+        for name in ["battery_icon", "battery"] {
+            let (_, old) = RETIRED_DEFAULTS.iter().find(|(n, _)| *n == name).unwrap();
+            let new = template(name, old).unwrap();
+            assert!(new.contains("battery_soc") && !new.contains("bms_soc"), "{new}");
+            assert_eq!(template(name, &new), None);
+        }
+        assert_eq!(template("battery", "{bms_soc}%"), None, "an edited one is the owner's");
     }
 
     #[test]

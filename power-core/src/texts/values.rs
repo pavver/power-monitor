@@ -3,6 +3,7 @@
 use crate::clock;
 use crate::jk;
 use crate::message::format_duration;
+use crate::pack::Pack;
 use crate::power::PowerState;
 
 /// All measured and system values at a point in time.
@@ -16,16 +17,19 @@ pub struct Snapshot<'a> {
     pub ip: Option<&'a str>,
     pub voltage_mv: Option<u32>,
     pub bms: Option<&'a jk::Reading>,
+    /// The pack the charge is estimated for without a BMS.
+    pub pack: Option<Pack>,
     pub local: Option<clock::Local>,
 }
 
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     "device",
     "mains1",
     "mains2",
     "ip",
     "battery_voltage",
+    "battery_soc",
     "bms_soc",
     "bms_voltage",
     "bms_energy",
@@ -45,7 +49,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 14],
+    entries: [(&'static str, Option<String>); 15],
 }
 
 impl Values {
@@ -87,6 +91,7 @@ pub fn values(s: &Snapshot) -> Values {
             ("mains2", mains2_str),
             ("ip", s.ip.map(ToString::to_string)),
             ("battery_voltage", battery_voltage_str),
+            ("battery_soc", battery_soc(s).map(|soc| soc.to_string())),
             ("bms_soc", soc),
             ("bms_voltage", volt),
             ("bms_energy", energy),
@@ -97,6 +102,14 @@ pub fn values(s: &Snapshot) -> Values {
             ("time", time_str),
             ("date", date_str),
         ],
+    }
+}
+
+/// The charge (%): the BMS's, else estimated from the voltage by the pack.
+pub fn battery_soc(s: &Snapshot) -> Option<u8> {
+    match s.bms {
+        Some(bms) => Some(bms.soc),
+        None => Some(s.pack?.soc(s.voltage_mv?)),
     }
 }
 
@@ -138,6 +151,7 @@ mod tests {
             ip: Some("192.168.1.55"),
             voltage_mv: Some(52_400),
             bms: Some(&reading),
+            pack: None,
             local: Some(local),
         };
 
@@ -173,6 +187,7 @@ mod tests {
             ip: None,
             voltage_mv: None,
             bms: None,
+            pack: None,
             local: None,
         };
 
@@ -200,6 +215,7 @@ mod tests {
             ip: None,
             voltage_mv: None,
             bms: None,
+            pack: None,
             local: None,
         };
         assert_eq!(values(&snap_on).get("mains1"), Some("on"));
@@ -211,9 +227,23 @@ mod tests {
             ip: None,
             voltage_mv: None,
             bms: None,
+            pack: None,
             local: None,
         };
         assert_eq!(values(&snap_off).get("mains1"), Some("off"));
+    }
+
+    #[test]
+    fn the_charge_comes_from_the_bms_else_from_the_voltage_by_the_pack() {
+        let lfp = Pack::new(crate::pack::Chemistry::LiFePo4, 16).ok();
+        let reading = jk::Reading { voltage_mv: 52_160, soc: 47, remaining_mah: 0, capacity_mah: 0, current_ma: 0, power_mw: 0 };
+        let snap = |voltage_mv, bms, pack| Snapshot { device: "Д", mains: None, mains2: None, ip: None, voltage_mv, bms, pack, local: None };
+        let soc = |s: Snapshot| values(&s).get("battery_soc").map(str::to_string);
+        assert_eq!(soc(snap(Some(52_160), None, lfp)), Some("50".into()));
+        assert_eq!(soc(snap(Some(52_160), Some(&reading), lfp)), Some("47".into()), "the BMS knows better");
+        assert_eq!(soc(snap(None, Some(&reading), None)), Some("47".into()));
+        assert_eq!(soc(snap(Some(52_160), None, None)), None, "no pack set");
+        assert_eq!(soc(snap(None, None, lfp)), None, "no voltage");
     }
 
     #[test]
@@ -226,6 +256,7 @@ mod tests {
             ip: None,
             voltage_mv: None,
             bms: Some(&reading),
+            pack: None,
             local: None,
         };
         assert_eq!(values(&snap).get("bms_runtime"), Some("10 год"));

@@ -24,5 +24,6 @@ pub mod texts;
 pub mod ha;
 pub mod build;
 pub mod preset;
+pub mod pack;
 #[cfg(test)]
 mod jk_frames;

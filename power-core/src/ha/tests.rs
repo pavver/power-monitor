@@ -3,10 +3,10 @@ use serde_json::{json, Value};
 use super::*;
 
 const DEVICE: Device = Device { id: "a1b2c3d4e5f6", name: "Дім", version: "v1", url: None };
-const NOTHING: Fitted = Fitted { mains2: false, divider: false };
+const NOTHING: Fitted = Fitted { mains2: false, divider: false, charge: false };
 
 fn snap(mains: Option<PowerState>, mains2: Option<PowerState>) -> Snapshot<'static> {
-    Snapshot { device: "Дім", mains, mains2, ip: None, voltage_mv: None, bms: None, local: None }
+    Snapshot { device: "Дім", mains, mains2, ip: None, voltage_mv: None, bms: None, pack: None, local: None }
 }
 
 fn uzo(state: PowerState) -> Option<PowerState> {
@@ -29,21 +29,32 @@ fn announced(fitted: &Fitted) -> Vec<String> {
 #[test]
 fn state_carries_both_inputs_and_the_voltage_and_null_for_the_unknown() {
     let snap = Snapshot { voltage_mv: Some(52_400), ..snap(Some(PowerState::Present), uzo(PowerState::Absent)) };
-    assert_eq!(parsed(&state(&snap)), json!({"mains1": "on", "mains2": "off", "battery_voltage": 52.4}));
-    assert_eq!(parsed(&state(&self::snap(None, None))), json!({"mains1": null, "mains2": null, "battery_voltage": null}));
+    assert_eq!(parsed(&state(&snap)), json!({"mains1": "on", "mains2": "off", "battery_voltage": 52.4, "battery_soc": null}));
+    assert_eq!(
+        parsed(&state(&self::snap(None, None))),
+        json!({"mains1": null, "mains2": null, "battery_voltage": null, "battery_soc": null})
+    );
+}
+
+#[test]
+fn state_carries_the_charge_estimated_by_the_pack() {
+    let pack = crate::pack::Pack::new(crate::pack::Chemistry::LiFePo4, 16).ok();
+    let snap = Snapshot { voltage_mv: Some(52_160), pack, ..snap(Some(PowerState::Present), None) };
+    assert_eq!(parsed(&state(&snap))["battery_soc"], json!(50));
 }
 
 
 #[test]
 fn only_what_is_fitted_is_announced() {
     assert_eq!(announced(&NOTHING), ["homeassistant/binary_sensor/a1b2c3d4e5f6/mains1/config"]);
-    let everything = Fitted { mains2: true, divider: true };
+    let everything = Fitted { mains2: true, divider: true, charge: true };
     assert_eq!(
         announced(&everything),
         [
             "homeassistant/binary_sensor/a1b2c3d4e5f6/mains1/config",
             "homeassistant/binary_sensor/a1b2c3d4e5f6/mains2/config",
             "homeassistant/sensor/a1b2c3d4e5f6/battery_voltage/config",
+            "homeassistant/sensor/a1b2c3d4e5f6/battery_soc/config",
         ]
     );
 }
@@ -82,7 +93,7 @@ fn an_announcement_ties_the_entity_to_the_device_and_its_state() {
 fn an_announcement_fits_the_clients_buffer() {
     // ESP-IDF's MQTT client sends from a 1 KB buffer.
     let device = Device { name: &"Д".repeat(32), url: Some("http://192.168.100.200/".into()), ..DEVICE };
-    let fitted = Fitted { mains2: true, divider: true };
+    let fitted = Fitted { mains2: true, divider: true, charge: true };
     for (topic, payload) in discovery(&device, &fitted) {
         assert!(topic.len() + payload.len() < 1024 - 16, "{topic}: {}", payload.len());
     }

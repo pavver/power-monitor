@@ -11,11 +11,11 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     ),
     (
         "battery_icon",
-        "{!bms_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}",
+        "{!battery_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{battery_soc>=80?🔋}{battery_soc<80?{battery_soc>=50?🔋½}{battery_soc<50?{battery_soc>=20?🪫}{battery_soc<20?🪫‼️}}}",
     ),
     (
         "battery",
-        "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}",
+        "{@battery_icon} {battery_soc?{battery_soc}% ({bms_energy?{bms_energy} кВт·год}{!bms_energy?{battery_voltage} В})}{!battery_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}",
     ),
     (
         "runtime",
@@ -137,6 +137,7 @@ mod tests {
             ip: Some("192.168.1.50"),
             voltage_mv: Some(53_200),
             bms: Some(&bms),
+            pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 14, 30)),
         };
 
@@ -164,6 +165,7 @@ mod tests {
             ip: Some("192.168.1.50"),
             voltage_mv: Some(50_800),
             bms: Some(&bms),
+            pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 18, 0)),
         };
 
@@ -184,6 +186,7 @@ mod tests {
             ip: Some("192.168.1.50"),
             voltage_mv: Some(12_450),
             bms: None,
+            pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 10, 15)),
         };
 
@@ -203,6 +206,7 @@ mod tests {
             ip: None,
             voltage_mv: None,
             bms: None,
+            pack: None,
             local: None,
         };
 
@@ -210,6 +214,16 @@ mod tests {
         let expected = "Дім: ⚠️ Датчик мережі недоступний\n\
                         ❔ ⚠️ Дані батареї недоступні";
         assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn render_default_status_case5_divider_and_pack_without_bms() {
+        let lead = crate::pack::Pack::new(crate::pack::Chemistry::Lead, 6).ok();
+        let at = |mv| render_status(&Snapshot { voltage_mv: Some(mv), pack: lead, ..divider_snapshot(PowerState::Absent, None) });
+        assert_eq!(at(12_450), "Дім: Мережа вимкнена ❌\n🔋 84% (12.45 В)");
+        assert_eq!(at(12_100), "Дім: Мережа вимкнена ❌\n🔋½ 53% (12.10 В)");
+        assert_eq!(at(11_700), "Дім: Мережа вимкнена ❌\n🪫 27% (11.70 В)");
+        assert_eq!(at(11_000), "Дім: Мережа вимкнена ❌\n🪫‼️ 6% (11.00 В)");
     }
 
     fn divider_snapshot<'a>(mains: PowerState, mains2: Option<PowerState>) -> Snapshot<'a> {
@@ -220,6 +234,7 @@ mod tests {
             ip: None,
             voltage_mv: Some(12_450),
             bms: None,
+            pack: None,
             local: None,
         }
     }
@@ -263,7 +278,7 @@ mod tests {
         mains: PowerState,
         mains2: Option<PowerState>,
     ) -> Snapshot<'a> {
-        Snapshot { device: "Дім", mains: Some(mains), mains2, ip: None, voltage_mv: None, bms: Some(bms), local: None }
+        Snapshot { device: "Дім", mains: Some(mains), mains2, ip: None, voltage_mv: None, bms: Some(bms), pack: None, local: None }
     }
 
     const DISCHARGING: jk::Reading =

@@ -31,6 +31,8 @@ pub struct Fitted {
     /// Input 2 is built in.
     pub mains2: bool,
     pub divider: bool,
+    /// The charge is known: a BMS chosen, or a divider with its pack set.
+    pub charge: bool,
 }
 
 pub fn state_topic(id: &str) -> String {
@@ -47,6 +49,7 @@ enum Needs {
     Always,
     Mains2,
     Divider,
+    Charge,
 }
 
 struct Entity {
@@ -58,10 +61,11 @@ struct Entity {
     needs: Needs,
 }
 
-const ENTITIES: [Entity; 3] = [
+const ENTITIES: [Entity; 4] = [
     Entity { key: "mains1", binary: true, name: "Мережа 1", unit: None, class: Some("power"), needs: Needs::Always },
     Entity { key: "mains2", binary: true, name: "Мережа 2", unit: None, class: Some("power"), needs: Needs::Mains2 },
     Entity { key: "battery_voltage", binary: false, name: "Напруга акумулятора", unit: Some("V"), class: Some("voltage"), needs: Needs::Divider },
+    Entity { key: "battery_soc", binary: false, name: "Заряд акумулятора", unit: Some("%"), class: Some("battery"), needs: Needs::Charge },
 ];
 
 /// Every entity's announcement topic and payload; an empty payload takes
@@ -76,6 +80,7 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
                 Needs::Always => true,
                 Needs::Mains2 => fitted.mains2,
                 Needs::Divider => fitted.divider,
+                Needs::Charge => fitted.charge,
             };
             let payload = fitted_here.then(|| announce(entity, device));
             (topic, payload.map(|payload| payload.to_string()).unwrap_or_default())
@@ -129,6 +134,7 @@ pub fn state(snap: &Snapshot) -> State {
         "mains1": on_off(snap.mains),
         "mains2": on_off(mains2),
         "battery_voltage": snap.voltage_mv.map(|mv| round(f64::from(mv) / 1e3, 2)),
+        "battery_soc": crate::texts::values::battery_soc(snap),
     });
     State { json: state.to_string(), lines: [snap.mains, mains2] }
 }
