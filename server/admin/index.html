@@ -7,6 +7,18 @@
     <link data-trunk rel="rust" data-wasm-opt="z" />
     <link data-trunk rel="copy-dir" href="assets" />
     <link data-trunk rel="css" href="admin.css" />
+    <!-- ALTCHA (MIT): the login's proof of work, solved by the browser. -->
+    <script type="module" src="/admin/assets/altcha/altcha.min.js"></script>
+    <script>
+      // A fresh solution for each login: the server takes each one once.
+      window.altchaPayload = async () => {
+        const widget = document.querySelector("altcha-widget");
+        if (!widget || !widget.verify) return "";
+        widget.reset();
+        const result = await widget.verify();
+        return result ? result.payload : "";
+      };
+    </script>
   </head>
   <body></body>
 </html>

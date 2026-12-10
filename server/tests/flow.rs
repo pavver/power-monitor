@@ -19,6 +19,7 @@ fn config(data: PathBuf) -> Config {
     Config {
         admin_password: "correct horse battery".into(),
         data: Some(data),
+        login_work: remote_server::captcha::Work::TRIVIAL,
     }
 }
 
@@ -96,30 +97,17 @@ fn login(form: &str) -> Request<Body> {
         .unwrap()
 }
 
-/// A captcha for the login form: its id and, peeked from the server, the answer.
-async fn captcha(app: &App) -> (String, String) {
-    let (_, _, body) = call(
-        app,
-        Request::get("/admin/api/captcha")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    let id = json(&body)["id"].as_str().unwrap().to_string();
-    let answer = app.captcha_answer(&id).unwrap();
-    (id, answer)
+/// A solved login challenge, as the widget sends it, ready for a form.
+async fn captcha(app: &App) -> String {
+    let (_, _, body) = call(app, Request::get("/admin/api/captcha").body(Body::empty()).unwrap()).await;
+    let challenge = serde_json::from_slice(&body).unwrap();
+    remote_server::captcha::solve(&challenge).replace('+', "%2B").replace('/', "%2F").replace('=', "%3D")
 }
 
 /// Logs in and returns the cookie header for a browser that picked the device.
 async fn admin(app: &App) -> String {
-    let (id, answer) = captcha(app).await;
-    let (_, headers, _) = call(
-        app,
-        login(&format!(
-            "password=correct+horse+battery&captcha_id={id}&captcha={answer}"
-        )),
-    )
-    .await;
+    let solved = captcha(app).await;
+    let (_, headers, _) = call(app, login(&format!("password=correct+horse+battery&altcha={solved}"))).await;
     let set = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
     let token = set.split(';').next().unwrap().to_string();
     format!("{token}; svitlo_device={ID}; session=panel-token")
@@ -311,12 +299,8 @@ async fn the_relay_needs_the_admin() {
     .await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(headers[header::LOCATION], "/admin");
-    let (id, answer) = captcha(&app).await;
-    let (status, headers, body) = call(
-        &app,
-        login(&format!("password=guess&captcha_id={id}&captcha={answer}")),
-    )
-    .await;
+    let solved = captcha(&app).await;
+    let (status, headers, body) = call(&app, login(&format!("password=guess&altcha={solved}"))).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(headers.get(header::SET_COOKIE).is_none());
     assert_eq!(json(&body)["field"], "password");
@@ -326,37 +310,23 @@ async fn the_relay_needs_the_admin() {
 #[tokio::test(start_paused = true)]
 async fn the_password_alone_does_not_log_in() {
     let app = app();
-    let (id, answer) = captcha(&app).await;
-    let (status, headers, body) = call(&app, login("password=correct+horse+battery")).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(headers.get(header::SET_COOKIE).is_none());
-    assert_eq!(json(&body)["field"], "captcha");
-
-    let wrong = if answer == "00000" { "11111" } else { "00000" };
-    let (_, headers, _) = call(
-        &app,
-        login(&format!(
-            "password=correct+horse+battery&captcha_id={id}&captcha={wrong}"
-        )),
-    )
-    .await;
-    assert!(headers.get(header::SET_COOKIE).is_none());
-    // A wrong guess uses the captcha up.
-    let (_, headers, _) = call(
-        &app,
-        login(&format!(
-            "password=correct+horse+battery&captcha_id={id}&captcha={answer}"
-        )),
-    )
-    .await;
+    for form in ["password=correct+horse+battery", "password=correct+horse+battery&altcha=e30%3D"] {
+        let (status, headers, body) = call(&app, login(form)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(headers.get(header::SET_COOKIE).is_none());
+        assert_eq!(json(&body)["field"], "captcha");
+    }
+    // A wrong password uses the solution up.
+    let solved = captcha(&app).await;
+    call(&app, login(&format!("password=guess&altcha={solved}"))).await;
+    let (_, headers, _) = call(&app, login(&format!("password=correct+horse+battery&altcha={solved}"))).await;
     assert!(headers.get(header::SET_COOKIE).is_none());
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_solved_captcha_logs_in_once() {
     let app = app();
-    let (id, answer) = captcha(&app).await;
-    let form = format!("password=correct+horse+battery&captcha_id={id}&captcha={answer}");
+    let form = format!("password=correct+horse+battery&altcha={}", captcha(&app).await);
     let (status, headers, _) = call(&app, login(&form)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(headers.get(header::SET_COOKIE).is_some());
@@ -365,29 +335,17 @@ async fn a_solved_captcha_logs_in_once() {
 }
 
 #[tokio::test]
-async fn the_captcha_is_a_picture_without_text() {
+async fn the_challenge_is_signed_fresh_each_time_for_the_widget() {
     let app = app();
-    let (id, _) = captcha(&app).await;
-    let (status, headers, body) = call(
-        &app,
-        Request::get(format!("/admin/captcha/{id}"))
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
-    let svg = String::from_utf8(body).unwrap();
-    assert!(svg.starts_with("<svg") && svg.contains("<path"));
-    assert!(!svg.contains("<text"));
-    let (status, _, _) = call(
-        &app,
-        Request::get(format!("/admin/captcha/{}", "0".repeat(32)))
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    let fetch = || async {
+        let (status, headers, body) = call(&app, Request::get("/admin/api/captcha").body(Body::empty()).unwrap()).await;
+        assert_eq!((status, &headers[header::CACHE_CONTROL]), (StatusCode::OK, &"no-store".parse::<header::HeaderValue>().unwrap()));
+        json(&body)
+    };
+    let (one, two) = (fetch().await, fetch().await);
+    assert_eq!(one["parameters"]["algorithm"], "PBKDF2/SHA-256");
+    assert!(one["signature"].is_string() && one["parameters"]["expiresAt"].is_i64());
+    assert_ne!(one["parameters"]["nonce"], two["parameters"]["nonce"]);
 }
 
 #[tokio::test]
@@ -510,6 +468,8 @@ async fn admin_and_assets_are_served_with_correct_content_types() {
         ("/admin/admin.js", "public, max-age=3600"),
         ("/admin/admin_bg.wasm", "public, max-age=3600"),
         ("/admin/admin.css", "public, max-age=3600"),
+        ("/admin/assets/altcha/altcha.min.js", "public, max-age=3600"),
+        ("/admin/assets/altcha/LICENSE.txt", "public, max-age=86400"),
     ] {
         let (status, headers, _) =
             call(&app, Request::get(path).body(Body::empty()).unwrap()).await;
@@ -529,6 +489,7 @@ async fn the_page_asks_for_this_builds_code_files() {
         "/admin/admin.js",
         "/admin/admin_bg.wasm",
         "/admin/admin.css",
+        "/admin/assets/altcha/altcha.min.js",
     ] {
         let (_, _, body) = call(&app, Request::get(file).body(Body::empty()).unwrap()).await;
         let versioned = format!("{file}?v={:016x}", fnv1a(&body));
@@ -1603,8 +1564,8 @@ async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
 async fn an_admin_stays_logged_in_across_browser_and_server_restarts() {
     let dir = data_dir();
     let app = App::new(config(dir.clone()));
-    let (id, answer) = captcha(&app).await;
-    let (_, headers, _) = call(&app, login(&format!("password=correct+horse+battery&captcha_id={id}&captcha={answer}"))).await;
+    let solved = captcha(&app).await;
+    let (_, headers, _) = call(&app, login(&format!("password=correct+horse+battery&altcha={solved}"))).await;
     let set = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
     assert!(set.contains("Max-Age=34560000"), "the browser keeps it after closing: {set}");
     let cookies = set.split(';').next().unwrap().to_string();

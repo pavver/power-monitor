@@ -19,6 +19,7 @@ function createMockServer() {
   return {
     isLoggedIn: false,
     captchaCounter: 0,
+    payloads: [],
     failWaitingOnce: false,
     lastPostedView: null,
     viewPostCount: 0,
@@ -161,28 +162,28 @@ async function setupRoutes(page, state) {
       return fulfill(200, "text/plain; charset=utf-8", fs.readFileSync(path.join(DIST, "assets/fonts/CascadiaCode-OFL.txt")));
     }
 
-    // JSON API routes
-    if (pathname === "/admin/api/captcha" && method === "GET") {
-      state.captchaCounter++;
-      return json(200, { id: `cap-${state.captchaCounter}` });
+    if (pathname === "/admin/assets/altcha/altcha.min.js") {
+      return fulfill(200, "application/javascript", fs.readFileSync(path.join(DIST, "assets/altcha/altcha.min.js")));
     }
 
-    if (pathname.startsWith("/admin/captcha/") && method === "GET") {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="64"><rect width="100%" height="100%" fill="#eee"/><text x="40" y="42" font-size="28" font-family="monospace">12345</text></svg>`;
-      return fulfill(200, "image/svg+xml", svg);
+    // JSON API routes
+    // A real challenge, cheap to solve: the widget in the page does the work.
+    if (pathname === "/admin/api/captcha" && method === "GET") {
+      state.captchaCounter++;
+      const hex = () => require("crypto").randomBytes(16).toString("hex");
+      return json(200, { parameters: { algorithm: "PBKDF2/SHA-256", cost: 1, keyLength: 32, keyPrefix: "0", nonce: hex(), salt: hex() } });
     }
 
     if (pathname === "/admin/login" && method === "POST") {
       const postData = route.request().postData() || "";
       const params = new URLSearchParams(postData);
       const password = params.get("password");
-      const captcha = params.get("captcha");
-
-      if (captcha !== "12345") {
-        return json(403, {
-          field: "captcha",
-          error: "Циفري з картинки не збіглися. Введіть нові.",
-        });
+      // Solved by the widget: a key with the asked prefix, for a challenge of this server.
+      let solved = null;
+      try { solved = JSON.parse(Buffer.from(params.get("altcha") || "", "base64").toString()); } catch (e) {}
+      state.payloads.push(solved);
+      if (!solved || !solved.solution || !String(solved.solution.derivedKey).startsWith("0") || !solved.challenge.parameters.nonce) {
+        return json(403, { field: "captcha", error: "Перевірка браузера не пройшла. Спробуйте ще раз." });
       }
       if (password !== "admin123") {
         return json(403, {
@@ -356,29 +357,34 @@ async function run() {
   await page.waitForSelector("input[type=password]");
   await page.screenshot({ path: path.join(OUT, "01-login-initial.png") });
 
-  console.log("2. Submitting wrong captcha...");
-  await page.fill("input[type=password]", "admin123");
-  const inputs = await page.$$("input.op-field-input");
-  await inputs[1].fill("00000");
+  if ((await page.$$("input.op-field-input")).length !== 1) throw new Error("the login asks for more than the password");
 
+  console.log("2. Submitting a wrong password...");
+  await page.fill("input[type=password]", "wrong");
   const loginBtn = await page.waitForSelector("button:has-text('Увійти')");
   await loginBtn.click();
 
   // Verify error banner appears
   await page.waitForSelector(".op-banner");
   const bannerText = await page.$eval(".op-banner", el => el.textContent);
-  if (!bannerText.includes("Циفري з картинки не збіглися")) {
-    throw new Error(`Expected captcha error, got: ${bannerText}`);
+  if (!bannerText.includes("Невірний пароль")) {
+    throw new Error(`Expected password error, got: ${bannerText}`);
   }
-  await page.screenshot({ path: path.join(OUT, "02-login-captcha-error.png") });
+  await page.screenshot({ path: path.join(OUT, "02-login-password-error.png") });
 
-  console.log("3. Submitting correct captcha and logging in...");
-  await inputs[1].fill("12345");
+  console.log("3. Logging in: the widget solves a fresh challenge...");
+  await page.fill("input[type=password]", "admin123");
+  const started = Date.now();
   await loginBtn.click();
 
   // Wait for devices list to load: 4 devices with session, alive, offline, and alarm (pending key)
   await page.waitForSelector(".admin-dev-card");
   await page.waitForFunction(() => document.querySelectorAll(".admin-dev-card").length === 4);
+  console.log(`   logged in after ${Date.now() - started} ms`);
+  const [wrongTry, rightTry] = state.payloads;
+  if (state.payloads.length !== 2 || !wrongTry || !rightTry || wrongTry.challenge.parameters.nonce === rightTry.challenge.parameters.nonce) {
+    throw new Error(`each login should solve its own challenge: ${JSON.stringify(state.payloads)}`);
+  }
 
   // Check badges for each status
   const badges = await page.$$eval(".admin-devhead-badges .op-badge", els => els.map(e => e.textContent.trim()));

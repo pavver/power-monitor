@@ -1,275 +1,146 @@
-//! The login captcha: digits drawn as jittered strokes in an SVG among noise
-//! lines. The image holds no text to copy, and each challenge is good for one
-//! guess within [`LIFETIME`], so guessing the password costs a solved picture
-//! per try.
+//! The login's proof of work (ALTCHA): the server hands out a signed
+//! challenge, the browser spends a moment solving it, and the login sends
+//! the solution. Each solution is good for one login within [`LIFETIME_S`],
+//! so guessing the password costs a solved challenge per try, while a
+//! person types nothing.
 
 use std::collections::HashMap;
-use std::fmt::Write;
-use std::time::{Duration, Instant};
 
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use altcha::{create_challenge, verify_solution, Challenge, CreateChallengeOptions, Payload, VerifySolutionOptions};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use rand::Rng;
 
-pub const LIFETIME: Duration = Duration::from_secs(300);
-/// Open challenges kept at most; the oldest go first.
-const CAPACITY: usize = 1000;
-const LENGTH: usize = 5;
-const WIDTH: f32 = 200.0;
-const HEIGHT: f32 = 64.0;
+pub const LIFETIME_S: i64 = 300;
+const ALGORITHM: &str = "PBKDF2/SHA-256";
 
-/// Digit strokes on a 4×6 grid, y down; each digit is one or two polylines.
-const GLYPHS: [&[&[(f32, f32)]]; 10] = [
-    &[&[
-        (1.0, 0.0),
-        (3.0, 0.0),
-        (4.0, 1.0),
-        (4.0, 5.0),
-        (3.0, 6.0),
-        (1.0, 6.0),
-        (0.0, 5.0),
-        (0.0, 1.0),
-        (1.0, 0.0),
-    ]],
-    &[
-        &[(1.0, 1.0), (2.0, 0.0), (2.0, 6.0)],
-        &[(1.0, 6.0), (3.0, 6.0)],
-    ],
-    &[&[
-        (0.0, 1.0),
-        (1.0, 0.0),
-        (3.0, 0.0),
-        (4.0, 1.0),
-        (4.0, 2.0),
-        (0.0, 6.0),
-        (4.0, 6.0),
-    ]],
-    &[&[
-        (0.0, 0.0),
-        (4.0, 0.0),
-        (2.0, 2.5),
-        (3.0, 2.5),
-        (4.0, 3.5),
-        (4.0, 5.0),
-        (3.0, 6.0),
-        (1.0, 6.0),
-        (0.0, 5.0),
-    ]],
-    &[&[(3.0, 6.0), (3.0, 0.0), (0.0, 4.0), (4.0, 4.0)]],
-    &[&[
-        (4.0, 0.0),
-        (0.0, 0.0),
-        (0.0, 2.5),
-        (3.0, 2.5),
-        (4.0, 3.5),
-        (4.0, 5.0),
-        (3.0, 6.0),
-        (0.0, 6.0),
-    ]],
-    &[&[
-        (3.0, 0.0),
-        (1.0, 0.0),
-        (0.0, 1.0),
-        (0.0, 5.0),
-        (1.0, 6.0),
-        (3.0, 6.0),
-        (4.0, 5.0),
-        (4.0, 3.5),
-        (3.0, 2.5),
-        (0.0, 2.5),
-    ]],
-    &[&[(0.0, 0.0), (4.0, 0.0), (1.5, 6.0)]],
-    &[
-        &[
-            (1.0, 0.0),
-            (3.0, 0.0),
-            (4.0, 1.0),
-            (4.0, 2.0),
-            (3.0, 3.0),
-            (1.0, 3.0),
-            (0.0, 2.0),
-            (0.0, 1.0),
-            (1.0, 0.0),
-        ],
-        &[
-            (1.0, 3.0),
-            (0.0, 4.0),
-            (0.0, 5.0),
-            (1.0, 6.0),
-            (3.0, 6.0),
-            (4.0, 5.0),
-            (4.0, 4.0),
-            (3.0, 3.0),
-        ],
-    ],
-    &[&[
-        (4.0, 3.5),
-        (1.0, 3.5),
-        (0.0, 2.5),
-        (0.0, 1.0),
-        (1.0, 0.0),
-        (3.0, 0.0),
-        (4.0, 1.0),
-        (4.0, 5.0),
-        (3.0, 6.0),
-        (1.0, 6.0),
-    ]],
-];
-
-struct Challenge {
-    answer: String,
-    /// Seeds the drawing, so the picture is the same on every fetch.
-    seed: u64,
-    made: Instant,
+/// How much work a challenge asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Work {
+    /// PBKDF2 iterations per attempt.
+    cost: u32,
+    /// The answer lies in `counter.0..=counter.1` attempts.
+    counter: (u32, u32),
 }
 
-#[derive(Default)]
-pub struct Challenges {
-    open: HashMap<String, Challenge>,
+impl Work {
+    /// About a second on one thread of a laptop (0.6 ms an attempt, 1750
+    /// on average); the widget spreads the attempts over its workers.
+    pub const LOGIN: Self = Self { cost: 1_000, counter: (1_000, 2_500) };
+    /// For tests: solved at once.
+    pub const TRIVIAL: Self = Self { cost: 1, counter: (1, 20) };
 }
 
-impl Challenges {
-    /// A new challenge; returns its id.
-    pub fn issue(&mut self, rng: &mut impl Rng, now: Instant) -> String {
-        self.open
-            .retain(|_, c| now.duration_since(c.made) < LIFETIME);
-        while self.open.len() >= CAPACITY {
-            let Some(oldest) = self
-                .open
-                .iter()
-                .min_by_key(|(_, c)| c.made)
-                .map(|(id, _)| id.clone())
-            else {
-                break;
-            };
-            self.open.remove(&oldest);
+/// The challenges' secrets and the solutions already used.
+pub struct Gate {
+    work: Work,
+    secret: String,
+    key_secret: String,
+    /// Signature of a redeemed challenge → when it would have expired.
+    used: HashMap<String, i64>,
+}
+
+impl Gate {
+    /// The secrets are made at start: an open challenge does not outlive a restart.
+    pub fn new(work: Work, rng: &mut impl Rng) -> Self {
+        let mut secret = || (0..32).map(|_| format!("{:02x}", rng.random::<u8>())).collect::<String>();
+        Self { work, secret: secret(), key_secret: secret(), used: HashMap::new() }
+    }
+
+    pub fn challenge(&self, rng: &mut impl Rng, now: i64) -> Challenge {
+        let options = CreateChallengeOptions {
+            algorithm: ALGORITHM.to_string(),
+            cost: self.work.cost,
+            counter: Some(rng.random_range(self.work.counter.0..=self.work.counter.1)),
+            expires_at: Some(now + LIFETIME_S),
+            hmac_signature_secret: Some(self.secret.clone()),
+            hmac_key_signature_secret: Some(self.key_secret.clone()),
+            ..Default::default()
+        };
+        create_challenge(options).expect("the options are valid")
+    }
+
+    /// Whether `payload` (the widget's base64 JSON) solves a challenge of
+    /// this server not used before; it is used up either way.
+    pub fn redeem(&mut self, payload: &str, now: i64) -> bool {
+        self.used.retain(|_, expires| *expires >= now);
+        let Some(payload) = BASE64.decode(payload.trim()).ok().and_then(|bytes| serde_json::from_slice::<Payload>(&bytes).ok())
+        else {
+            return false;
+        };
+        let Some(signature) = payload.challenge.signature.clone() else {
+            return false;
+        };
+        let expires = payload.challenge.parameters.expires_at.unwrap_or(now);
+        if self.used.insert(signature, expires).is_some() {
+            return false;
         }
-        let id: String = (0..16)
-            .map(|_| format!("{:02x}", rng.random::<u8>()))
-            .collect();
-        let answer = (0..LENGTH)
-            .map(|_| char::from(b'0' + rng.random_range(0..10u8)))
-            .collect();
-        self.open.insert(
-            id.clone(),
-            Challenge {
-                answer,
-                seed: rng.random(),
-                made: now,
-            },
-        );
-        id
-    }
-
-    /// The picture for an open challenge.
-    pub fn image(&self, id: &str) -> Option<String> {
-        self.open.get(id).map(|c| draw(&c.answer, c.seed))
-    }
-
-    pub fn answer(&self, id: &str) -> Option<String> {
-        self.open.get(id).map(|c| c.answer.clone())
-    }
-
-    /// Whether `guess` solves the challenge; right or wrong, it is used up.
-    pub fn check(&mut self, id: &str, guess: &str, now: Instant) -> bool {
-        let guess: String = guess.chars().filter(|c| !c.is_whitespace()).collect();
-        self.open
-            .remove(id)
-            .is_some_and(|c| now.duration_since(c.made) < LIFETIME && c.answer == guess)
+        let options = VerifySolutionOptions {
+            hmac_key_signature_secret: Some(self.key_secret.clone()),
+            ..VerifySolutionOptions::new(&payload.challenge, &payload.solution, &self.secret)
+        };
+        verify_solution(options).is_ok_and(|result| result.verified)
     }
 }
 
-/// The answer's digits, each turned, scaled and shaken, among noise strokes.
-fn draw(answer: &str, seed: u64) -> String {
-    let mut rng = StdRng::seed_from_u64(seed);
-    let mut svg = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {WIDTH} {HEIGHT}' width='{WIDTH}' height='{HEIGHT}'>\
-         <g fill='none' stroke='#6E7781' stroke-linecap='round' stroke-linejoin='round'>"
-    );
-    let cell = WIDTH / (LENGTH as f32 + 1.0);
-    for (i, digit) in answer.bytes().enumerate() {
-        let angle: f32 = rng.random_range(-0.35..0.35);
-        let scale = 6.0 * rng.random_range(0.8..1.15);
-        let cx = cell * (i as f32 + 1.0) + rng.random_range(-4.0..4.0);
-        let cy = HEIGHT / 2.0 + rng.random_range(-6.0..6.0);
-        let (sin, cos) = angle.sin_cos();
-        let mut d = String::new();
-        for stroke in GLYPHS[usize::from(digit - b'0')] {
-            for (n, &(x, y)) in stroke.iter().enumerate() {
-                let x = (x - 2.0 + rng.random_range(-0.2..0.2)) * scale;
-                let y = (y - 3.0 + rng.random_range(-0.2..0.2)) * scale;
-                let _ = write!(
-                    d,
-                    "{}{:.1} {:.1}",
-                    if n == 0 { 'M' } else { 'L' },
-                    cx + x * cos - y * sin,
-                    cy + x * sin + y * cos
-                );
-            }
-        }
-        let _ = write!(svg, "<path stroke-width='3' d='{d}'/>");
-    }
-    for _ in 0..5 {
-        let mut point = || (rng.random_range(0.0..WIDTH), rng.random_range(0.0..HEIGHT));
-        let (a, b, c) = (point(), point(), point());
-        let width = rng.random_range(1.0..1.8);
-        let _ = write!(
-            svg,
-            "<path stroke-width='{width:.1}' d='M{:.1} {:.1}Q{:.1} {:.1} {:.1} {:.1}'/>",
-            a.0, a.1, b.0, b.1, c.0, c.1
-        );
-    }
-    svg + "</g></svg>"
+/// What the widget sends for `challenge` solved: for tests and tooling.
+pub fn solve(challenge: &Challenge) -> String {
+    let solution = altcha::solve_challenge(altcha::SolveChallengeOptions::new(challenge))
+        .ok()
+        .flatten()
+        .expect("a challenge this server made is solvable");
+    let payload = Payload { challenge: challenge.clone(), solution };
+    BASE64.encode(serde_json::to_vec(&payload).unwrap())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn issued(challenges: &mut Challenges, now: Instant) -> (String, String) {
-        let id = challenges.issue(&mut rand::rng(), now);
-        let answer = challenges.answer(&id).unwrap();
-        (id, answer)
+    fn gate() -> Gate {
+        Gate::new(Work::TRIVIAL, &mut rand::rng())
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
     }
 
     #[test]
-    fn a_late_answer_fails() {
-        let mut challenges = Challenges::default();
-        let start = Instant::now();
-        let (id, answer) = issued(&mut challenges, start);
-        assert!(!challenges.check(&id, &answer, start + LIFETIME));
-        let (id, answer) = issued(&mut challenges, start);
-        assert!(challenges.check(
-            &id,
-            &format!(" {answer} "),
-            start + LIFETIME - Duration::from_secs(1)
-        ));
+    fn a_solved_challenge_lets_one_login_through() {
+        let mut gate = gate();
+        let payload = solve(&gate.challenge(&mut rand::rng(), now()));
+        assert!(gate.redeem(&payload, now()));
+        assert!(!gate.redeem(&payload, now()), "the same solution again");
     }
 
     #[test]
-    fn open_challenges_are_bounded_and_the_oldest_go() {
-        let mut challenges = Challenges::default();
-        let start = Instant::now();
-        let (first, answer) = issued(&mut challenges, start);
-        for n in 1..=CAPACITY as u64 {
-            challenges.issue(&mut rand::rng(), start + Duration::from_millis(n));
+    fn another_servers_or_a_doctored_challenge_is_refused() {
+        let mut gate = gate();
+        let other = Gate::new(Work::TRIVIAL, &mut rand::rng());
+        assert!(!gate.redeem(&solve(&other.challenge(&mut rand::rng(), now())), now()));
+        let mut challenge = gate.challenge(&mut rand::rng(), now());
+        challenge.parameters.cost = 0;
+        assert!(!gate.redeem(&solve(&challenge), now()));
+        let mut unsigned = gate.challenge(&mut rand::rng(), now());
+        unsigned.signature = None;
+        assert!(!gate.redeem(&solve(&unsigned), now()));
+    }
+
+    #[test]
+    fn an_expired_challenge_or_no_payload_is_refused() {
+        let mut gate = gate();
+        let stale = solve(&gate.challenge(&mut rand::rng(), now() - LIFETIME_S - 1));
+        assert!(!gate.redeem(&stale, now()));
+        for junk in ["", "not base64!", &BASE64.encode("{}")] {
+            assert!(!gate.redeem(junk, now()), "{junk}");
         }
-        assert_eq!(challenges.open.len(), CAPACITY);
-        assert!(!challenges.check(&first, &answer, start + Duration::from_secs(1)));
     }
 
     #[test]
-    fn the_picture_is_stable_and_differs_per_challenge() {
-        let mut challenges = Challenges::default();
-        let now = Instant::now();
-        let a = challenges.issue(&mut rand::rng(), now);
-        let b = challenges.issue(&mut rand::rng(), now);
-        assert_eq!(challenges.image(&a), challenges.image(&a));
-        assert_ne!(challenges.image(&a), challenges.image(&b));
-        // Every digit is drawable.
-        for digit in 0..10u8 {
-            assert!(
-                draw(&char::from(b'0' + digit).to_string().repeat(LENGTH), 1).contains("<path")
-            );
-        }
+    fn used_solutions_are_forgotten_once_they_would_have_expired() {
+        let mut gate = gate();
+        let payload = solve(&gate.challenge(&mut rand::rng(), now()));
+        assert!(gate.redeem(&payload, now()));
+        gate.redeem("", now() + LIFETIME_S + 1);
+        assert!(gate.used.is_empty());
     }
 }

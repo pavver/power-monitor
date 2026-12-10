@@ -54,6 +54,8 @@ pub struct Config {
     /// Where devices.json (and the build token) live; `None` keeps
     /// everything in memory (tests).
     pub data: Option<PathBuf>,
+    /// What the login's proof of work asks of a browser.
+    pub login_work: captcha::Work,
 }
 
 /// What is remembered about a device.
@@ -93,7 +95,7 @@ struct Inner {
     devices: Mutex<HashMap<String, Device>>,
     links: Mutex<HashMap<String, Arc<Link>>>,
     admins: Mutex<sessions::Sessions>,
-    captchas: Mutex<captcha::Challenges>,
+    captchas: Mutex<captcha::Gate>,
     /// Lets a build script fetch a device's build (`/build/{id}`).
     build_token: String,
 }
@@ -116,13 +118,14 @@ impl App {
             .and_then(|dir| std::fs::read(dir.join(SESSIONS_FILE)).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        let captchas = captcha::Gate::new(config.login_work, &mut rand::rng());
         Self(Arc::new(Inner {
             build_token,
             config,
             devices: Mutex::new(devices),
             links: Mutex::default(),
             admins: Mutex::new(admins),
-            captchas: Mutex::default(),
+            captchas: Mutex::new(captchas),
         }))
     }
 
@@ -181,10 +184,6 @@ impl App {
         }
     }
 
-    /// The answer to an open login captcha, for tests and tooling.
-    pub fn captcha_answer(&self, id: &str) -> Option<String> {
-        self.0.captchas.lock().unwrap().answer(id)
-    }
 
     pub(crate) fn is_admin(&self, headers: &HeaderMap) -> bool {
         let Some(token) = cookie(headers, ADMIN_COOKIE) else {

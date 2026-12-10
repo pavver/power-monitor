@@ -1,6 +1,6 @@
 //! The admin's calls: login, the device list and what to do with a device.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::{Form, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -16,7 +16,6 @@ use crate::{same, sha256, unix_now, App, ADMIN_COOKIE, DEVICE_COOKIE};
 pub(crate) fn routes(router: Router<App>) -> Router<App> {
     router
         .route("/admin/login", post(login))
-        .route("/admin/captcha/{id}", get(captcha_image))
         .route("/admin/devices/{id}/waiting", post(set_waiting))
         .route("/admin/devices/{id}/open", post(open_panel))
         .route("/admin/api/devices", get(device_list))
@@ -51,41 +50,18 @@ pub(crate) fn unknown_device() -> Response {
     )
 }
 
+/// A challenge for the login's proof of work, as the ALTCHA widget takes it.
 async fn new_captcha(State(app): State<App>) -> Response {
-    let id = app
-        .0
-        .captchas
-        .lock()
-        .unwrap()
-        .issue(&mut rand::rng(), Instant::now());
-    (
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({ "id": id })),
-    )
-        .into_response()
-}
-
-async fn captcha_image(State(app): State<App>, Path(id): Path<String>) -> Response {
-    match app.0.captchas.lock().unwrap().image(&id) {
-        Some(svg) => (
-            [
-                (header::CONTENT_TYPE, "image/svg+xml"),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-            svg,
-        )
-            .into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+    let challenge = app.0.captchas.lock().unwrap().challenge(&mut rand::rng(), unix_now() as i64);
+    ([(header::CACHE_CONTROL, "no-store")], Json(challenge)).into_response()
 }
 
 #[derive(Deserialize)]
 struct LoginForm {
     password: String,
+    /// The ALTCHA widget's payload.
     #[serde(default)]
-    captcha_id: String,
-    #[serde(default)]
-    captcha: String,
+    altcha: String,
 }
 
 async fn login(State(app): State<App>, Form(form): Form<LoginForm>) -> Response {
@@ -94,9 +70,9 @@ async fn login(State(app): State<App>, Form(form): Form<LoginForm>) -> Response 
             .captchas
             .lock()
             .unwrap()
-            .check(&form.captcha_id, &form.captcha, Instant::now());
+            .redeem(&form.altcha, unix_now() as i64);
     let failure = if !solved {
-        Some(("captcha", "Цифри з картинки не збіглися. Введіть нові."))
+        Some(("captcha", "Перевірка браузера не пройшла. Спробуйте ще раз."))
     } else if !same(
         &sha256(&form.password),
         &sha256(&app.0.config.admin_password),

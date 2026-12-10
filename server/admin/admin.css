@@ -91,23 +91,6 @@ html, body {
   color: var(--op-text-secondary);
 }
 
-.admin-captcha-row {
-  display: flex;
-  gap: var(--op-dim-gutter);
-  align-items: stretch;
-}
-
-.admin-captcha-img {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  max-width: calc(var(--op-du) * 50);
-  height: auto;
-  aspect-ratio: 200 / 64;
-  background: var(--op-surface);
-  border: var(--op-dim-border) solid var(--op-border);
-}
-
 .admin-actions {
   display: flex;
   flex-wrap: wrap;

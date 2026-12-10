@@ -20,7 +20,7 @@ struct Asset {
 const CODE: &str = "public, max-age=3600";
 const FONT: &str = "public, max-age=86400";
 
-static ASSETS: [Asset; 6] = [
+static ASSETS: [Asset; 8] = [
     Asset {
         paths: &["/admin", "/admin/", "/admin/index.html"],
         content_type: "text/html; charset=utf-8",
@@ -58,15 +58,29 @@ static ASSETS: [Asset; 6] = [
         cache: FONT,
         body: include_bytes!("../admin/dist/assets/fonts/CascadiaCode-OFL.txt"),
     },
+    // The ALTCHA widget (MIT): the login's proof of work.
+    Asset {
+        paths: &["/admin/assets/altcha/altcha.min.js"],
+        content_type: "application/javascript",
+        cache: CODE,
+        body: include_bytes!("../admin/dist/assets/altcha/altcha.min.js"),
+    },
+    Asset {
+        paths: &["/admin/assets/altcha/LICENSE.txt"],
+        content_type: "text/plain; charset=utf-8",
+        cache: FONT,
+        body: include_bytes!("../admin/dist/assets/altcha/LICENSE.txt"),
+    },
 ];
 
 /// The code files the page asks for. Cloudflare keeps them for hours, so
 /// the page names each with a version of its content (`?v=`): a new build's
 /// page never meets an old file, which its `integrity` check would refuse.
-const VERSIONED: [&str; 3] = [
+const VERSIONED: [&str; 4] = [
     "/admin/admin.js",
     "/admin/admin_bg.wasm",
     "/admin/admin.css",
+    "/admin/assets/altcha/altcha.min.js",
 ];
 
 /// The page with every `VERSIONED` file named by its version.

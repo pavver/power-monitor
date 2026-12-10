@@ -49,8 +49,6 @@ pub struct Admin {
     pub side_collapsed: RwSignal<bool>,
 
     pub password: RwSignal<String>,
-    pub captcha: RwSignal<String>,
-    pub captcha_id: RwSignal<String>,
     pub login_error: RwSignal<Option<String>>,
 
     pub devices: RwSignal<Vec<DeviceItem>>,
@@ -87,8 +85,6 @@ impl Admin {
             is_narrow: RwSignal::new(false),
             side_collapsed: RwSignal::new(false),
             password: RwSignal::new(String::new()),
-            captcha: RwSignal::new(String::new()),
-            captcha_id: RwSignal::new(String::new()),
             login_error: RwSignal::new(None),
             devices: RwSignal::new(Vec::new()),
             device_messages: RwSignal::new(HashMap::new()),
@@ -185,24 +181,6 @@ impl Admin {
 
     pub fn show_login(self) {
         self.screen.set(Screen::Login);
-        self.fetch_captcha();
-    }
-
-    pub fn fetch_captcha(self) {
-        spawn_local(async move {
-            match api::get("/admin/api/captcha").await {
-                Reply::Ok(body) => {
-                    if let Some(id) = body.get("id").and_then(|v| v.as_str()) {
-                        self.captcha_id.set(id.to_string());
-                        self.captcha.set(String::new());
-                    }
-                }
-                Reply::Login => self.login_error.set(Some("Сервер не відповів".to_string())),
-                Reply::Failed(error) => self
-                    .login_error
-                    .set(Some(error.unwrap_or_else(|| "Сервер не відповів".into()))),
-            }
-        });
     }
 
     /// On start: the device list if this browser is logged in, else the login.

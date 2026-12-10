@@ -22,6 +22,7 @@ async fn main() {
     let app = App::new(Config {
         admin_password,
         data: Some(data),
+        login_work: remote_server::captcha::Work::LOGIN,
     });
     let listener = tokio::net::TcpListener::bind(&bind)
         .await

@@ -3,7 +3,16 @@
 use leptos::prelude::*;
 use operator_ui::prelude::{ActionResult, Tone};
 
+use wasm_bindgen::prelude::*;
+
 use crate::api::{self, Reply};
+
+#[wasm_bindgen]
+extern "C" {
+    /// The ALTCHA widget's payload for a challenge solved now (index.html).
+    #[wasm_bindgen(js_name = altchaPayload, catch)]
+    async fn altcha_payload() -> Result<JsValue, JsValue>;
+}
 use crate::state::{Admin, Screen};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,17 +25,15 @@ enum Closing {
 
 impl Admin {
     pub async fn login(self) -> ActionResult {
-        let (password, captcha_id, captcha) = (
-            self.password.get_untracked(),
-            self.captcha_id.get_untracked(),
-            self.captcha.get_untracked(),
-        );
+        let password = self.password.get_untracked();
         self.login_error.set(None);
-        let params = [
-            ("password", password.as_str()),
-            ("captcha_id", captcha_id.as_str()),
-            ("captcha", captcha.as_str()),
-        ];
+        let altcha = altcha_payload().await.ok().and_then(|payload| payload.as_string()).unwrap_or_default();
+        if altcha.is_empty() {
+            let error = "Браузер не пройшов перевірку. Оновіть сторінку й спробуйте ще раз.".to_string();
+            self.login_error.set(Some(error.clone()));
+            return ActionResult::Error(Some(error));
+        }
+        let params = [("password", password.as_str()), ("altcha", altcha.as_str())];
         let error = match api::post("/admin/login", &params).await {
             Reply::Ok(_) => {
                 self.password.set(String::new());
@@ -34,10 +41,9 @@ impl Admin {
                 self.refresh().await;
                 return ActionResult::Success;
             }
-            Reply::Login | Reply::Failed(None) => "Невірний пароль або код перевірки".to_string(),
+            Reply::Login | Reply::Failed(None) => "Невірний пароль".to_string(),
             Reply::Failed(Some(error)) => error,
         };
-        self.fetch_captcha();
         self.login_error.set(Some(error.clone()));
         ActionResult::Error(Some(error))
     }
