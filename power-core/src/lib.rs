@@ -23,5 +23,6 @@ pub mod cpu;
 pub mod texts;
 pub mod ha;
 pub mod build;
+pub mod preset;
 #[cfg(test)]
 mod jk_frames;

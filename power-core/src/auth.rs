@@ -26,22 +26,30 @@ impl fmt::Display for AuthError {
     }
 }
 
-/// A password the user typed twice when setting it.
-#[derive(Debug, PartialEq, Eq)]
+/// A password being set: typed twice on the page, or built in (see `preset`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPassword(String);
 
 impl NewPassword {
-    /// Reads `password` and `confirm`.
-    pub fn from_form(body: &str) -> Result<Self, AuthError> {
-        let fields = form::parse(body);
-        let password = form::field(&fields, "password");
+    pub fn parse(password: &str) -> Result<Self, AuthError> {
         if !(4..=64).contains(&password.chars().count()) {
             return Err(AuthError::Length);
         }
-        if password != form::field(&fields, "confirm") {
+        Ok(Self(password.to_string()))
+    }
+
+    /// Reads `password` and `confirm`.
+    pub fn from_form(body: &str) -> Result<Self, AuthError> {
+        let fields = form::parse(body);
+        let password = Self::parse(form::field(&fields, "password"))?;
+        if password.0 != form::field(&fields, "confirm") {
             return Err(AuthError::Mismatch);
         }
-        Ok(Self(password.to_string()))
+        Ok(password)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -70,6 +78,21 @@ impl PasswordHash {
     pub fn from_stored(stored: &str) -> Option<Self> {
         let (salt, hash) = stored.split_once('$')?;
         Some(Self { salt: unhex(salt)?, hash: unhex(hash)? })
+    }
+
+    /// What keeps the owner's choice: the password, or "" once removed. A
+    /// removed one stays removed even when the build brings a password.
+    pub fn to_kept(password: Option<&Self>) -> String {
+        password.map(Self::to_stored).unwrap_or_default()
+    }
+
+    /// The password in force given what was kept (`None`: never chosen,
+    /// so the one built in, if any).
+    pub fn from_kept(kept: Option<&str>, built_in: Option<Self>) -> Option<Self> {
+        match kept {
+            None => built_in,
+            Some(kept) => Self::from_stored(kept),
+        }
     }
 }
 
@@ -198,6 +221,18 @@ mod tests {
         assert!(!stored.contains("secret"));
         assert_eq!(stored.len(), 32 + 1 + 64);
         assert_eq!(PasswordHash::from_stored(&stored), Some(hash));
+    }
+
+    #[test]
+    fn a_built_in_password_holds_until_the_owner_sets_or_removes_one() {
+        let built_in = PasswordHash::new(&new_password("installer"), SALT);
+        let own = PasswordHash::new(&new_password("owner"), [8; 16]);
+        assert_eq!(PasswordHash::from_kept(None, Some(built_in.clone())), Some(built_in.clone()));
+        let kept = PasswordHash::to_kept(Some(&own));
+        assert_eq!(PasswordHash::from_kept(Some(&kept), Some(built_in.clone())), Some(own));
+        let removed = PasswordHash::to_kept(None);
+        assert_eq!(PasswordHash::from_kept(Some(&removed), Some(built_in)), None);
+        assert_eq!(PasswordHash::from_kept(None, None), None);
     }
 
     #[test]

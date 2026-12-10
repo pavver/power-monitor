@@ -3,6 +3,7 @@
 //! and hands them out; the firmware's build script checks them.
 
 use crate::remote::{Identity, Server};
+use crate::preset::Preset;
 use crate::settings::Divider;
 
 /// One device's build.
@@ -16,14 +17,17 @@ pub struct Build {
     pub divider: Option<Divider>,
     /// Input 2 is wired.
     pub mains2: bool,
+    /// The settings built in for whoever installs it.
+    pub preset: Preset,
 }
 
-/// The variables a build may be given, so a script can refuse any other.
+/// The variables of the board a build may be given; with the preset's
+/// (`preset::VARIABLES`), all a script accepts.
 pub const VARIABLES: [&str; 6] = ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET", "DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2"];
 
 impl Build {
-    /// Each variable with its value, in `VARIABLES` order; the ones left
-    /// at their default are left out.
+    /// Each variable with its value, in `VARIABLES` order, then the
+    /// preset's; the ones left at their default are left out.
     pub fn env(&self) -> Vec<(&'static str, String)> {
         let mut env = vec![
             ("REMOTE_SERVER", self.server.as_str().to_string()),
@@ -37,6 +41,7 @@ impl Build {
         if self.mains2 {
             env.push(("MAINS2", "1".to_string()));
         }
+        env.extend(self.preset.env());
         env
     }
 
@@ -79,6 +84,7 @@ mod tests {
             identity: Identity { id: "0123456789abcdef".into(), secret: "f".repeat(32) },
             divider,
             mains2,
+            preset: Preset::default(),
         }
     }
 
@@ -94,6 +100,19 @@ mod tests {
         let env = build(Some(divider), true).env();
         assert_eq!(env[3..], [("DIVIDER_TOP_OHM", "268600".to_string()), ("DIVIDER_BOTTOM_OHM", "10000".to_string()), ("MAINS2", "1".to_string())]);
         assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
+    }
+
+    #[test]
+    fn a_preset_comes_after_the_boards_variables() {
+        let preset = Preset::from_vars(|name| match name {
+            "WIFI_SSID" => Some("home"),
+            "TIME_ZONE" => Some("UTC0"),
+            _ => None,
+        })
+        .unwrap();
+        let env = Build { preset, ..build(None, false) }.env();
+        assert_eq!(env[3..], [("WIFI_SSID", "home".to_string()), ("TIME_ZONE", "UTC0".to_string())]);
+        assert!(env.iter().all(|(name, _)| crate::preset::VARIABLES.contains(name) || VARIABLES.contains(name)));
     }
 
     #[test]
