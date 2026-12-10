@@ -1,4 +1,5 @@
-//! Adding a device: the admin gives what the board has; the server makes
+//! Adding a device: the admin gives what the board has and, optionally, the
+//! settings to build in for the installer (the preset); the server makes
 //! its id and secret, and the new device's card shows its build.
 
 use leptos::prelude::*;
@@ -9,6 +10,23 @@ use crate::api::{self, Reply};
 use crate::model::Build;
 use crate::state::Admin;
 
+/// The preset's text fields: the form field (the build variable in lower
+/// case), its label, a hint, whether it is a secret, and the heading of the
+/// group it starts. MQTT_ENABLED is the switch.
+const PRESET: [(&str, &str, &str, bool, Option<&str>); 11] = [
+    ("wifi_ssid", "Назва мережі", "Назва мережі", false, Some("Wi-Fi")),
+    ("wifi_password", "Пароль Wi-Fi", "Пароль, порожньо — відкрита мережа", true, None),
+    ("bot_token", "Токен бота", "Токен бота, 123456789:AAH…", true, Some("Telegram")),
+    ("bot_chat_id", "Chat ID", "Chat ID, -1001234567890", false, None),
+    ("bot_thread_id", "Гілка форуму", "Гілка форуму, необов'язково", false, None),
+    ("page_password", "Пароль панелі", "Пароль панелі, 4–64 символи", true, Some("Панель")),
+    ("time_zone", "Часовий пояс (POSIX TZ)", "Часовий пояс POSIX TZ, порожньо — Київ", false, None),
+    ("mqtt_host", "Брокер", "Брокер, homeassistant.local", false, Some("Home Assistant (MQTT), порожні поля — типові")),
+    ("mqtt_port", "Порт", "Порт, 1883", false, None),
+    ("mqtt_user", "Логін", "Логін, mqttuser", false, None),
+    ("mqtt_password", "Пароль MQTT", "Пароль MQTT, типовий", true, None),
+];
+
 /// What the add form holds until it is sent.
 #[derive(Clone, Copy)]
 struct Draft {
@@ -17,6 +35,8 @@ struct Draft {
     top: RwSignal<String>,
     bottom: RwSignal<String>,
     mains2: RwSignal<bool>,
+    preset: [RwSignal<String>; 11],
+    mqtt_enabled: RwSignal<bool>,
     error: RwSignal<Option<String>>,
 }
 
@@ -28,15 +48,18 @@ impl Draft {
             top: RwSignal::new(String::new()),
             bottom: RwSignal::new(String::new()),
             mains2: RwSignal::new(false),
+            preset: std::array::from_fn(|_| RwSignal::new(String::new())),
+            mqtt_enabled: RwSignal::new(false),
             error: RwSignal::new(None),
         }
     }
 
     fn clear(self) {
-        for field in [self.label, self.note, self.top, self.bottom] {
+        for field in [self.label, self.note, self.top, self.bottom].into_iter().chain(self.preset) {
             field.set(String::new());
         }
         self.mains2.set(false);
+        self.mqtt_enabled.set(false);
         self.error.set(None);
     }
 
@@ -44,7 +67,10 @@ impl Draft {
         let (label, note) = (self.label.get_untracked(), self.note.get_untracked());
         let (top, bottom) = (self.top.get_untracked(), self.bottom.get_untracked());
         let mains2 = if self.mains2.get_untracked() { "1" } else { "" };
-        let params = [("label", label.as_str()), ("note", note.as_str()), ("divider_top_ohm", top.as_str()), ("divider_bottom_ohm", bottom.as_str()), ("mains2", mains2)];
+        let preset: Vec<String> = self.preset.iter().map(|field| field.get_untracked()).collect();
+        let mqtt_enabled = if self.mqtt_enabled.get_untracked() { "1" } else { "" };
+        let mut params = vec![("label", label.as_str()), ("note", note.as_str()), ("divider_top_ohm", top.as_str()), ("divider_bottom_ohm", bottom.as_str()), ("mains2", mains2), ("mqtt_enabled", mqtt_enabled)];
+        params.extend(PRESET.iter().zip(&preset).map(|((name, ..), value)| (*name, value.as_str())));
         match api::post("/admin/devices", &params).await {
             Reply::Ok(body) => {
                 self.clear();
@@ -112,6 +138,7 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                             />
                         })
                     />
+                    <PresetFields draft/>
                     <div class="admin-actions">
                         <ActionButton
                             text=Signal::stored("Додати".to_string())
@@ -132,6 +159,47 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                 </div>
             }.into_any()
         }}
+    }
+}
+
+/// The settings to build in, folded away: most devices leave them to the owner.
+#[component]
+fn PresetFields(draft: Draft) -> impl IntoView {
+    let fields = PRESET
+        .iter()
+        .zip(draft.preset)
+        .map(|(&(name, label, hint, secret, group), value)| {
+            let heading = group.map(|group| view! { <label class="admin-label">{group}</label> });
+            // The switch goes first in its group.
+            let mqtt = (name == "mqtt_host").then(|| view! {
+                <ListItem
+                    title=Signal::stored("MQTT увімкнено".to_string())
+                    trailing=ViewFn::from(move || view! {
+                        <AsyncSwitch
+                            checked=draft.mqtt_enabled
+                            on_toggle=AsyncAction::new(move |on: bool| {
+                                draft.mqtt_enabled.set(on);
+                                async move { ActionResult::Success }
+                            })
+                            label="MQTT увімкнено"
+                        />
+                    })
+                />
+            });
+            view! {
+                {heading}
+                {mqtt}
+                <TextField value placeholder=Signal::stored(hint.to_string()) label=label.to_string() password=secret/>
+            }
+        })
+        .collect_view();
+    view! {
+        <Collapsible
+            title=Signal::stored("Налаштування для монтажника".to_string())
+            subtitle=Signal::stored("необов'язково: вшиваються в прошивку, власник може змінити".to_string())
+        >
+            {fields}
+        </Collapsible>
     }
 }
 

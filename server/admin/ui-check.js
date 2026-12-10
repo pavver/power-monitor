@@ -7,6 +7,8 @@ const path = require("path");
 const DIST = path.resolve(__dirname, "dist");
 // A screen name the server takes (server/src/admin.rs is_view): any screen of any panel.
 const IS_VIEW = /^[A-Za-z0-9_-]{1,64}$/;
+const PRESET_FIELDS = ["wifi_ssid", "wifi_password", "bot_token", "bot_chat_id", "bot_thread_id", "page_password", "time_zone",
+  "mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password"];
 const OUT = process.argv[2] || "/tmp/admin-screenshots";
 
 const exe = fs.readdirSync(path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228"))
@@ -219,6 +221,8 @@ async function setupRoutes(page, state) {
       const env = [["REMOTE_SERVER", "https://iot.example.com"], ["DEVICE_ID", id], ["DEVICE_SECRET", "0f".repeat(16)]];
       if (top) env.push(["DIVIDER_TOP_OHM", top], ["DIVIDER_BOTTOM_OHM", bottom]);
       if (form.get("mains2") === "1") env.push(["MAINS2", "1"]);
+      state.addedPreset = PRESET_FIELDS.filter(name => form.has(name)).map(name => [name, form.get(name)]);
+      for (const [name, value] of state.addedPreset) if (value) env.push([name.toUpperCase(), value]);
       state.devices.push({
         id, name: "", label: form.get("label") || "", note: form.get("note") || "", version: "", seen: 0, online: false, requested: false,
         waiting: true, status: "offline", view: null, pending_key: false, pending_since: 0,
@@ -594,11 +598,24 @@ async function run() {
   await page.screenshot({ path: path.join(OUT, "15b-add-half-divider.png") });
   await fields[3].fill("10000");
   await page.click(".admin-add [role=switch]");
+  await page.click(".admin-add .op-collapse-head:has-text('Налаштування для монтажника')");
+  await page.locator(".admin-add .op-collapse-panel input.op-field-input").first().waitFor({ state: "visible" });
+  const preset = page.locator(".admin-add .op-collapse-panel input.op-field-input");
+  await preset.nth(0).fill("Home");
+  await preset.nth(1).fill("12312312");
+  if ((await preset.nth(1).getAttribute("type")) !== "password") throw new Error("the Wi-Fi password is shown as typed");
+  await page.waitForTimeout(300); // the panel's open animation
+  await page.locator(".admin-add .op-collapse").screenshot({ path: path.join(OUT, "15b-preset-fields.png") });
   await (await page.waitForSelector(".admin-add button:has-text('Додати')")).click();
   await page.waitForSelector(".admin-build .op-props", { timeout: 5000 });
   const buildText = await page.$eval(".admin-build", el => el.textContent);
   await page.waitForFunction(() => document.querySelector(".admin-build").textContent.includes("bbbbbbbb"), null, { timeout: 5000 });
-  for (const needle of ["DEVICE_SECRET", "DIVIDER_BOTTOM_OHM", "MAINS2=1 ./flash.sh --image", "Токен для flash.sh"]) {
+  const sent = Object.fromEntries(state.addedPreset);
+  if (sent.wifi_ssid !== "Home" || sent.wifi_password !== "12312312" || sent.mqtt_enabled !== "") {
+    throw new Error(`the preset sent: ${JSON.stringify(state.addedPreset)}`);
+  }
+  if (state.addedPreset.length !== PRESET_FIELDS.length) throw new Error(`not every preset field was sent: ${JSON.stringify(state.addedPreset)}`);
+  for (const needle of ["DEVICE_SECRET", "DIVIDER_BOTTOM_OHM", "WIFI_SSID", "Токен для flash.sh"]) {
     if (!buildText.includes(needle)) throw new Error(`build lacks ${needle}: ${buildText}`);
   }
   await page.screenshot({ path: path.join(OUT, "15c-added-device-build.png") });

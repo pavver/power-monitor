@@ -235,6 +235,13 @@ html, body {
   margin: var(--op-dim-pad-tight);
 }
 
+/* The preset's fields keep the form's rhythm inside their section. */
+.admin-add .op-collapse-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-dim-pad-card);
+}
+
 .admin-build {
   display: flex;
   flex-direction: column;

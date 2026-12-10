@@ -1562,6 +1562,44 @@ async fn a_build_script_adds_a_device_with_the_build_token_and_gets_its_build() 
 }
 
 #[tokio::test]
+async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
+    let dir = data_dir();
+    let app = App::new(config(dir.clone()));
+    let cookies = admin(&app).await;
+    let token = build_token(&app, &cookies).await;
+    let with = |method: &str, uri: String, body: &'static str| {
+        from_outside(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+    };
+    let half = "wifi_ssid=home&bot_chat_id=-1005";
+    let (status, _, body) = call(&app, with("POST", "/admin/devices".into(), half)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(json(&body)["error"].as_str().unwrap().starts_with("BOT_TOKEN"), "{}", String::from_utf8_lossy(&body));
+
+    let form = "wifi_ssid=home+net&wifi_password=12312312&bot_token=123456789%3AAAHabcdefghijklmnopqrstuvwxyz0123\
+        &bot_chat_id=-1005&page_password=open+sesame&time_zone=UTC0&mqtt_enabled=1&mqtt_host=";
+    let (status, _, body) = call(&app, with("POST", "/admin/devices".into(), form)).await;
+    assert_eq!(status, StatusCode::OK);
+    let id = json(&body)["id"].as_str().unwrap().to_string();
+    let expected = "WIFI_SSID=home net\nWIFI_PASSWORD=12312312\nBOT_TOKEN=123456789:AAHabcdefghijklmnopqrstuvwxyz0123\n\
+        BOT_CHAT_ID=-1005\nPAGE_PASSWORD=open sesame\nTIME_ZONE=UTC0\nMQTT_ENABLED=1\nMQTT_HOST=homeassistant.local\n\
+        MQTT_PORT=1883\nMQTT_USER=mqttuser\nMQTT_PASSWORD=passwdpasswd\n";
+
+    let restarted = App::new(config(dir));
+    let (status, _, body) = call(&restarted, with("GET", format!("/build/{id}"), "")).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.ends_with(expected), "{text}");
+}
+
+#[tokio::test]
 async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
     let dir = data_dir();
     let app = App::new(config(dir.clone()));

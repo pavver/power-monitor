@@ -1,5 +1,6 @@
 //! Devices the admin adds, and their builds. The server makes the id and
-//! the secret; the admin gives what the board has (divider, input 2). The
+//! the secret; the admin gives what the board has (divider, input 2) and,
+//! optionally, the settings to build in for the installer (the preset). The
 //! build's variables are then on the admin page and, for a build script,
 //! at `/build/{id}` with the build token the server made for itself. With
 //! that token a build script can add a device too.
@@ -9,7 +10,10 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use std::collections::{BTreeMap, HashMap};
+
 use power_core::build::Build;
+use power_core::preset::{self, Preset};
 use power_core::remote::{Identity, Server};
 use power_core::settings::Divider;
 use serde::{Deserialize, Serialize};
@@ -32,6 +36,9 @@ pub(crate) struct Parts {
     divider: Option<(u32, u32)>,
     #[serde(default)]
     mains2: bool,
+    /// The preset's variables that were given, by name; checked when given.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    preset: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -46,11 +53,15 @@ struct AddForm {
     divider_bottom_ohm: String,
     #[serde(default)]
     mains2: String,
+    /// The preset's variables, as lower-case fields (`wifi_ssid`, …).
+    #[serde(flatten)]
+    rest: HashMap<String, String>,
 }
 
 impl Parts {
-    /// Both divider fields or neither; checked as the firmware's build does.
-    fn from_form(form: &AddForm) -> Result<Self, &'static str> {
+    /// Both divider fields or neither, and a preset the firmware's build
+    /// takes: checked as that build does.
+    fn from_form(form: &AddForm) -> Result<Self, String> {
         let field = |value: &str| Some(value.trim()).filter(|value| !value.is_empty()).map(str::to_string);
         let (top, bottom) = (field(&form.divider_top_ohm), field(&form.divider_bottom_ohm));
         let divider = match (&top, &bottom) {
@@ -60,7 +71,14 @@ impl Parts {
                 Some((divider.top_ohm(), divider.bottom_ohm()))
             }
         };
-        Ok(Self { divider, mains2: form.mains2 == "1" })
+        let given = |name: &str| form.rest.get(&name.to_lowercase()).map(String::as_str).filter(|v| !v.trim().is_empty());
+        Preset::from_vars(given)?;
+        let preset = preset::VARIABLES.iter().filter_map(|&name| Some((name.to_string(), given(name)?.to_string()))).collect();
+        Ok(Self { divider, mains2: form.mains2 == "1", preset })
+    }
+
+    fn preset(&self) -> Preset {
+        Preset::from_vars(|name| self.preset.get(name).map(String::as_str)).unwrap_or_default()
     }
 }
 
@@ -75,6 +93,7 @@ pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Bui
         identity: Identity { id: id.to_string(), secret: secret.clone() },
         divider,
         mains2: parts.mains2,
+        preset: parts.preset(),
     })
 }
 
@@ -167,13 +186,13 @@ mod tests {
     use super::*;
 
     fn form(top: &str, bottom: &str, mains2: &str) -> AddForm {
-        AddForm { label: String::new(), note: String::new(), divider_top_ohm: top.into(), divider_bottom_ohm: bottom.into(), mains2: mains2.into() }
+        AddForm { label: String::new(), note: String::new(), divider_top_ohm: top.into(), divider_bottom_ohm: bottom.into(), mains2: mains2.into(), rest: HashMap::new() }
     }
 
     #[test]
     fn parts_take_both_divider_fields_or_neither() {
-        assert_eq!(Parts::from_form(&form("", "", "")), Ok(Parts { divider: None, mains2: false }));
-        assert_eq!(Parts::from_form(&form(" 268600 ", "10000", "1")), Ok(Parts { divider: Some((268_600, 10_000)), mains2: true }));
+        assert_eq!(Parts::from_form(&form("", "", "")), Ok(Parts { divider: None, mains2: false, preset: BTreeMap::new() }));
+        assert_eq!(Parts::from_form(&form(" 268600 ", "10000", "1")), Ok(Parts { divider: Some((268_600, 10_000)), mains2: true, preset: BTreeMap::new() }));
         assert!(Parts::from_form(&form("268600", "", "")).is_err());
         assert!(Parts::from_form(&form("0", "10000", "")).is_err());
     }
@@ -182,7 +201,7 @@ mod tests {
     fn a_self_registered_device_has_no_build() {
         let server = Server::parse("https://iot.example.com").unwrap();
         assert_eq!(build_of("0123456789abcdef", &Device::default(), &server), None);
-        let added = Device { secret: Some("a".repeat(32)), build: Some(Parts { divider: Some((268_600, 10_000)), mains2: true }), ..Device::default() };
+        let added = Device { secret: Some("a".repeat(32)), build: Some(Parts { divider: Some((268_600, 10_000)), mains2: true, preset: BTreeMap::new() }), ..Device::default() };
         let build = build_of("0123456789abcdef", &added, &server).unwrap();
         assert_eq!((build.identity.secret.len(), build.mains2, build.divider.map(|d| d.top_ohm())), (32, true, Some(268_600)));
     }

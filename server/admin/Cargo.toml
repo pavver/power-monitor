@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 leptos = { version = "0.8.22", default-features = false, features = ["csr"] }
 operator-ui = { git = "https://github.com/pavver/operator-design-system", rev = "e59d5b4", default-features = false, features = [
+    "accordion",
     "action-button",
     "banner",
     "confirm-dialog",
