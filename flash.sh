@@ -77,6 +77,8 @@ echo "==> Збірка прошивки"
 
 cd "$ROOT/firmware"
 ELF=target/xtensa-esp32-espidf/release/power-monitor
+echo "==> Аргументи на стеку читаються правильно (обхід помилки компілятора)"
+python3 check-stack-args.py "$ELF"
 
 if [[ $IMAGE_ONLY == 1 ]]; then
   espflash save-image --chip esp32 "$ELF" "$ROOT/power-monitor.bin"
