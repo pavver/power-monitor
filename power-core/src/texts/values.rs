@@ -23,14 +23,13 @@ pub struct Snapshot<'a> {
 }
 
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 14] = [
     "device",
     "mains1",
     "mains2",
     "ip",
     "battery_voltage",
     "battery_soc",
-    "bms_soc",
     "bms_voltage",
     "bms_energy",
     "bms_current",
@@ -49,7 +48,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 15],
+    entries: [(&'static str, Option<String>); 14],
 }
 
 impl Values {
@@ -76,12 +75,12 @@ pub fn values(s: &Snapshot) -> Values {
     let time_str = s.local.map(|l| l.time());
     let date_str = s.local.map(|l| l.date());
 
-    let (soc, volt, energy, curr, power) = match s.bms {
+    let (volt, energy, curr, power) = match s.bms {
         Some(bms) => {
-            let [(_, s), (_, v), (_, e), (_, c), (_, p)] = bms.values();
-            (Some(s), Some(v), Some(e), Some(c), Some(p))
+            let [_, (_, v), (_, e), (_, c), (_, p)] = bms.values();
+            (Some(v), Some(e), Some(c), Some(p))
         }
-        None => (None, None, None, None, None),
+        None => (None, None, None, None),
     };
 
     Values {
@@ -92,7 +91,6 @@ pub fn values(s: &Snapshot) -> Values {
             ("ip", s.ip.map(ToString::to_string)),
             ("battery_voltage", battery_voltage_str),
             ("battery_soc", battery_soc(s).map(|soc| soc.to_string())),
-            ("bms_soc", soc),
             ("bms_voltage", volt),
             ("bms_energy", energy),
             ("bms_current", curr),
@@ -161,7 +159,7 @@ mod tests {
         assert_eq!(v.get("mains2"), Some("off"));
         assert_eq!(v.get("ip"), Some("192.168.1.55"));
         assert_eq!(v.get("battery_voltage"), Some("52.40"));
-        assert_eq!(v.get("bms_soc"), Some("85"));
+        assert_eq!(v.get("battery_soc"), Some("85"));
         assert_eq!(v.get("bms_voltage"), Some("52.40"));
         assert_eq!(v.get("bms_energy"), Some("5.24"));
         assert_eq!(v.get("bms_current"), Some("15.0"));
@@ -197,7 +195,7 @@ mod tests {
         assert_eq!(v.get("mains2"), None);
         assert_eq!(v.get("ip"), None);
         assert_eq!(v.get("battery_voltage"), None);
-        assert_eq!(v.get("bms_soc"), None);
+        assert_eq!(v.get("battery_soc"), None);
         assert_eq!(v.get("bms_voltage"), None);
         assert_eq!(v.get("bms_energy"), None);
         assert_eq!(v.get("bms_current"), None);

@@ -11,8 +11,8 @@ const exe = fs.readdirSync(process.env.HOME + "/.cache/ms-playwright/chromium_he
 
 const DEFAULT_TEMPLATES = [
   { name: "svitlo", text: "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}" },
-  { name: "battery_icon", text: "{!bms_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{bms_soc>=80?🔋}{bms_soc<80?{bms_soc>=50?🔋½}{bms_soc<50?{bms_soc>=20?🪫}{bms_soc<20?🪫‼️}}}" },
-  { name: "battery", text: "{@battery_icon} {bms_soc?{bms_soc}% ({bms_energy} кВт·год)}{!bms_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
+  { name: "battery_icon", text: "{!battery_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{battery_soc>=80?🔋}{battery_soc<80?{battery_soc>=50?🔋½}{battery_soc<50?{battery_soc>=20?🪫}{battery_soc<20?🪫‼️}}}" },
+  { name: "battery", text: "{@battery_icon} {battery_soc?{battery_soc}% ({bms_energy?{bms_energy} кВт·год}{!bms_energy?{battery_voltage} В})}{!battery_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
   { name: "runtime", text: "{bms_runtime?\n⏳ Вистачить на ~{bms_runtime}}{bms_charge_time?\n⏳ До повного ~{bms_charge_time}}" },
   { name: "load", text: "{bms_current>0?📈 Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?📉 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}" },
   { name: "update_time", text: "{time?🕒 Оновлено о {time}}" },
@@ -46,7 +46,7 @@ function device() {
     texts: {
       values: [
         "device", "mains1", "mains2", "ip", "battery_voltage",
-        "bms_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power", "bms_runtime", "bms_charge_time",
+        "battery_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power", "bms_runtime", "bms_charge_time",
         "time", "date"
       ],
       templates: JSON.parse(JSON.stringify(DEFAULT_TEMPLATES)),
@@ -184,7 +184,7 @@ function route(page, dev) {
       });
     }
     if (url.pathname === "/api/values") {
-      return json(Object.fromEntries(dev.texts.values.map(n => [n, n === "mains1" ? "on" : n === "bms_soc" ? "85" : n === "bms_energy" ? "4.28" : null])));
+      return json(Object.fromEntries(dev.texts.values.map(n => [n, n === "mains1" ? "on" : n === "battery_soc" ? "85" : n === "bms_energy" ? "4.28" : null])));
     }
     if (url.pathname === "/api/template") {
       const name = url.searchParams.get("name");
@@ -217,7 +217,7 @@ function route(page, dev) {
         .replace(/\{@update_time\}/g, "🕒 Оновлено о 14:30")
         .replace(/\{time\?[^}]*\}/g, "🕒 Оновлено о 14:30")
         .replace(/\{bms_current\?[^}]*\}/g, "\n⚡ Заряджається: 1.5 А (80 Вт)")
-        .replace(/\{bms_soc\}/g, "85")
+        .replace(/\{battery_soc\}/g, "85")
         .replace(/\{ip\}/g, "192.168.1.50")
         .replace(/\{battery_voltage\}/g, "12.45")
         .replace(/\{mains1=on\?([^}]*)\}/g, "$1")
@@ -289,7 +289,7 @@ function route(page, dev) {
 
 const BMS_READING = {
   age_s: 1, cells_mv: [3327, 3329, 3331, 3330],
-  values: { bms_soc: "85", bms_voltage: "53.22", bms_energy: "4.28", bms_current: "-1.5", bms_power: "-80", bms_remaining: "42.8",
+  values: { battery_soc: "85", bms_voltage: "53.22", bms_energy: "4.28", bms_current: "-1.5", bms_power: "-80", bms_remaining: "42.8",
     bms_capacity: "50.0", bms_cycles: "3", bms_cell_min: "3.327", bms_cell_max: "3.331", bms_cell_delta: "0.004",
     bms_temp1: "20.7", bms_temp2: "20.7", bms_mosfet: "23.4", bms_charging: "так", bms_discharging: "ні" },
 };
@@ -355,7 +355,7 @@ async function runBms() {
   const ok = errors.length === 0 && pollsOnDashboard === 0 && pollsAfter === pollsLeaving && pollsLeaving > 0
     && dev.bmsSaved && dev.bmsSaved.address === "C8:47:8C:F2:7E:03" && dev.bmsSaved.random === ""
     && shown.includes("53.22 В")
-    && copied === "{bms_soc}" && copiedNote.includes("скопійовано") && scanButton === "pending" && noise[0] && noise[1];
+    && copied === "{battery_soc}" && copiedNote.includes("скопійовано") && scanButton === "pending" && noise[0] && noise[1];
   if (!ok) process.exitCode = 1;
   console.log((ok ? "PASS " : "FAIL ") + "bms", JSON.stringify({ noise, scanButton, pollsOnDashboard, pollsLeaving, pollsAfter, saved: dev.bmsSaved, copied, copiedNote, errors }));
 }
@@ -453,7 +453,7 @@ async function runMessages() {
   await page.click("#imp-pick + .op-dropdown-anchor .op-dropdown-trigger");
   await page.waitForFunction(() => [...document.querySelectorAll(".op-dropdown-item")].some(i => i.textContent.endsWith(")")));
   const details = await page.$$eval(".op-dropdown-item", items => items.map(i => i.textContent));
-  if (!details.includes("bms_soc (85 %)") || !details.includes("bms_energy (4.28 кВт·год)")) throw new Error("no current value in the picker: " + details);
+  if (!details.includes("battery_soc (85 %)") || !details.includes("bms_energy (4.28 кВт·год)")) throw new Error("no current value in the picker: " + details);
   const scroller = ".op-dropdown-menu .op-scroll-contain";
   const listBox = await page.$eval(scroller, n => { const r = n.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2, scrollable: n.scrollHeight > n.clientHeight}; });
   await page.mouse.move(listBox.x, listBox.y);

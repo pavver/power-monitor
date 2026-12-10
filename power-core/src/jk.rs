@@ -154,7 +154,7 @@ pub struct Reading {
 }
 
 /// Template variables for a reading, in the order the page lists them.
-pub const VARIABLES: [&str; 5] = ["bms_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power"];
+pub const VARIABLES: [&str; 5] = ["battery_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power"];
 
 /// A current weaker than this is the sensor's noise, not a load or a
 /// charge: an idle battery would otherwise "last" for months.
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(
             r.values(),
             [
-                ("bms_soc", "25".into()),
+                ("battery_soc", "25".into()),
                 ("bms_voltage", "53.22".into()),
                 ("bms_energy", "2.62".into()),
                 ("bms_current", "31.9".into()),

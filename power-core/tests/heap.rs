@@ -142,7 +142,7 @@ fn memory_benchmarks() {
     let values = [
         ("device", Some("Дім")),
         ("mains", Some("on")),
-        ("bms_soc", Some("84")),
+        ("battery_soc", Some("84")),
         ("bms_voltage", Some("52.4")),
         ("bms_energy", Some("1.23")),
         ("battery_voltage", Some("52.4")),

@@ -733,7 +733,6 @@ const VARS = {
   ip: "IP-адреса панелі",
   battery_voltage: "напруга акумулятора через дільник, В",
   battery_soc: "заряд акумулятора, %: за BMS, а без неї — оцінка за напругою",
-  bms_soc: "заряд за BMS, %",
   bms_voltage: "напруга за BMS, В",
   bms_energy: "енергія в батареї за BMS, кВт·год",
   bms_current: "струм за BMS, А",
@@ -744,7 +743,7 @@ const VARS = {
   date: "поточна дата (ДД.ММ.РРРР)",
 };
 // The unit of each measured value, as the pages show it next to the number.
-const UNITS = {battery_voltage: "В", battery_soc: "%", bms_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт"};
+const UNITS = {battery_voltage: "В", battery_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт"};
 // Only a number gets one: "шум" or "—" stay as they are.
 const withUnit = (name, value) => value + (UNITS[name] && isFinite(parseFloat(value)) ? " " + UNITS[name] : "");
 let state = null, view = null, picked = null, verifiedToken = null, messagesFilled = false, joining = false;
@@ -1776,7 +1775,7 @@ function renderTexts() {
 }
 
 function automationSummary(a) {
-  const SENSORS = { mains1: "мережа 1", mains2: "мережа 2", battery_voltage: "напруга батареї", battery_soc: "заряд батареї", bms_soc: "заряд BMS", time: "час" };
+  const SENSORS = { mains1: "мережа 1", mains2: "мережа 2", battery_voltage: "напруга батареї", battery_soc: "заряд батареї", time: "час" };
   const sName = s => SENSORS[s] || s;
   let when = "Коли ";
   switch (a.on) {
@@ -2111,7 +2110,7 @@ actionButton($("a-delete"), async () => {
 }, {msg: "a-msg", danger: true});
 
 /* ---------- battery (JK BMS) ---------- */
-const BMS_VARS = [["bms_soc", "Заряд"], ["bms_voltage", "Напруга"], ["bms_energy", "Енергія в батареї"]];
+const BMS_VARS = [["battery_soc", "Заряд"], ["bms_voltage", "Напруга"], ["bms_energy", "Енергія в батареї"]];
 
 /* Only this screen asks for the values: each request keeps the link up a little longer. */
 let bms = null, divider = null;
@@ -2142,7 +2141,7 @@ function renderBms() {
   $("bms-forget-btn").classList.toggle("hidden", !b);
   if (b) {
     $("bms-badge").className = "badge big " + ({connected: "online", failed: "error"}[bms.link] || "pending");
-    $("bms-head").textContent = r ? r.values.bms_soc + "% · " + r.values.bms_voltage + " В" : "—";
+    $("bms-head").textContent = r ? r.values.battery_soc + "% · " + r.values.bms_voltage + " В" : "—";
     $("bms-sub").textContent = bmsLinkText();
     $("bms-values").replaceChildren(...(r ? BMS_VARS.map(([name, label]) => bmsValueRow(name, label, r.values[name])) : []));
     const d = bms.device;

@@ -42,12 +42,12 @@ fn check_template_call_cycle() {
 fn automation_form_round_trip() {
     let auto = Automation {
         trigger: Trigger::Step {
-            sensor: "bms_soc".to_string(),
+            sensor: "battery_soc".to_string(),
             step: 10.0,
         },
-        conditions: vec!["mains1=off".to_string(), "bms_soc<50".to_string()],
+        conditions: vec!["mains1=off".to_string(), "battery_soc<50".to_string()],
         action: Action::Send,
-        text: "{device}: заряд {bms_soc}%".to_string(),
+        text: "{device}: заряд {battery_soc}%".to_string(),
     };
 
     let encoded = automation_to_form(&auto);
@@ -89,12 +89,12 @@ fn automation_from_form_rejects_bad_input() {
 fn status_config_form_round_trip() {
     let config = StatusConfig {
         every_ms: 120_000,
-        important: vec!["mains1".to_string(), "bms_soc".to_string()],
+        important: vec!["mains1".to_string(), "battery_soc".to_string()],
         keep_at_bottom: true,
     };
 
     let encoded = status_config_to_form(&config);
-    assert_eq!(encoded, "every=120&important=mains1%2Cbms_soc&bottom=1");
+    assert_eq!(encoded, "every=120&important=mains1%2Cbattery_soc&bottom=1");
     let decoded = status_config_from_form(&encoded).unwrap();
     assert_eq!(decoded, config);
 }
