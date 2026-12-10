@@ -5,6 +5,8 @@ use std::path::Path;
 use std::process::Command;
 use std::{env, fs};
 
+use power_core::auth::PasswordHash;
+use power_core::preset::{Preset, VARIABLES};
 use power_core::settings::Divider;
 
 /// Set by `sysenv::output` from the ESP-IDF build and read by the
@@ -33,6 +35,7 @@ fn main() {
     mock_mains();
     built_in_mains2();
     check_built_in_identity();
+    check_preset();
 }
 
 /// A wrong built-in identity stops the build, not the device's support.
@@ -44,6 +47,33 @@ fn check_built_in_identity() {
     if let Err(error) = power_core::build::built_in_identity(id.as_deref(), secret.as_deref()) {
         panic!("{error}");
     }
+}
+
+/// A wrong preset stops the build. The page password goes in only as its
+/// hash (PAGE_PASSWORD_HASH, empty without one), salted afresh each build.
+fn check_preset() {
+    let vars: Vec<(&str, Option<String>)> = VARIABLES
+        .iter()
+        .map(|&name| {
+            println!("cargo:rerun-if-env-changed={name}");
+            (name, env::var(name).ok())
+        })
+        .collect();
+    let preset = Preset::from_vars(|name| vars.iter().find(|(n, _)| *n == name).and_then(|(_, v)| v.as_deref()))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let hash = preset.page_password.map(|password| PasswordHash::new(&password, salt()).to_stored()).unwrap_or_default();
+    println!("cargo:rustc-env=PAGE_PASSWORD_HASH={hash}");
+}
+
+/// 16 bytes no two builds share: from std's per-process random hash keys.
+fn salt() -> [u8; 16] {
+    use std::collections::hash_map::RandomState;
+    use std::hash::BuildHasher;
+    let half = || RandomState::new().hash_one(std::time::SystemTime::now()).to_le_bytes();
+    let mut salt = [0; 16];
+    salt[..8].copy_from_slice(&half());
+    salt[8..].copy_from_slice(&half());
+    salt
 }
 
 /// `MAINS2=1`: the board has input 2 wired, and it is watched until the

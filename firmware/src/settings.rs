@@ -15,6 +15,7 @@ use power_core::api::{self, Stage};
 use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
 use power_core::power::{Line, PowerState};
+use power_core::preset::Preset;
 use power_core::remote::{Identity, RemoteSettings};
 use power_core::settings::{mains2, Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials};
 use power_core::texts::Templates;
@@ -90,10 +91,12 @@ impl Settings {
         let tpl = EspNvs::new(partition.clone(), "tpl", true)?;
         let auto = EspNvs::new(partition, "auto", true)?;
         let (templates, automations, status_config) = Self::load_texts(&tpl, &auto, &nvs)?;
-        let wifi = read(&nvs, WIFI, WifiCredentials::from_form);
-        let bot = read(&nvs, BOT, Bot::from_form);
+        let preset = built_in_preset();
+        let wifi = read(&nvs, WIFI, WifiCredentials::from_form).or(preset.wifi);
+        let bot = read(&nvs, BOT, Bot::from_form).or(preset.bot);
         let messages = Messages::from_stored(|key| read(&texts, key, |s| Ok::<_, ()>(s.to_string())));
-        let password = read(&nvs, PASSWORD, |s| PasswordHash::from_stored(s).ok_or(()));
+        let kept = read(&nvs, PASSWORD, |s| Ok::<_, ()>(s.to_string()));
+        let password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
         let battery = read(&nvs, BATTERY, Battery::from_form);
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
@@ -101,8 +104,8 @@ impl Settings {
         let _ = nvs.remove(RETIRED_MAINS2);
         let stored = read(&nvs, INPUT2, |s| Ok::<_, ()>(s.to_string()));
         let mains2 = mains2::from_stored(stored.as_deref(), BUILT_IN_MAINS2);
-        let mqtt = read(&nvs, MQTT, Mqtt::from_form).unwrap_or_default();
-        let time_zone = read(&nvs, TZ, TimeZone::parse).unwrap_or_default();
+        let mqtt = read(&nvs, MQTT, Mqtt::from_form).or(preset.mqtt).unwrap_or_default();
+        let time_zone = read(&nvs, TZ, TimeZone::parse).or(preset.time_zone).unwrap_or_default();
         let remote = read(&nvs, REMOTE, RemoteSettings::from_form).unwrap_or_else(built_in_remote);
         Ok(Self {
             nvs: Mutex::new(nvs),
@@ -170,9 +173,9 @@ impl Settings {
         self.password.read().unwrap().clone()
     }
 
-    /// `None` opens the page to everyone again.
+    /// `None` opens the page to everyone again, a built-in password too.
     pub fn save_password(&self, password: Option<PasswordHash>) -> anyhow::Result<()> {
-        self.keep(PASSWORD, password.as_ref().map(PasswordHash::to_stored), &self.password, password)
+        self.keep(PASSWORD, Some(PasswordHash::to_kept(password.as_ref())), &self.password, password)
     }
 
     pub fn last_ip(&self) -> Option<String> {
@@ -342,6 +345,31 @@ fn resume_key(line: Line) -> &'static str {
 
 fn built_in_remote() -> RemoteSettings {
     RemoteSettings::factory(BUILT_IN_SERVER)
+}
+
+/// The settings built in for this device (see `power_core::preset`); a
+/// broken one was refused by the build, so it never comes up here.
+fn built_in_preset() -> Preset {
+    Preset::from_vars(built_in).unwrap_or_default()
+}
+
+/// Each preset variable with the value the build gave it. The page
+/// password is built in only as its hash (see `built_in_password`).
+macro_rules! built_in_vars {
+    ($($name:literal),*) => { [$(($name, option_env!($name))),*] };
+}
+const BUILT_IN: [(&str, Option<&str>); 11] = built_in_vars!(
+    "WIFI_SSID", "WIFI_PASSWORD", "BOT_TOKEN", "BOT_CHAT_ID", "BOT_THREAD_ID", "TIME_ZONE",
+    "MQTT_ENABLED", "MQTT_HOST", "MQTT_PORT", "MQTT_USER", "MQTT_PASSWORD"
+);
+
+fn built_in(name: &str) -> Option<&'static str> {
+    BUILT_IN.iter().find(|(built, _)| *built == name).and_then(|(_, value)| *value)
+}
+
+/// The page password the build brings, hashed by the build script.
+fn built_in_password() -> Option<PasswordHash> {
+    PasswordHash::from_stored(env!("PAGE_PASSWORD_HASH"))
 }
 
 fn built_in_divider() -> Divider {
