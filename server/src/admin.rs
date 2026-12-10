@@ -64,23 +64,32 @@ struct LoginForm {
     altcha: String,
 }
 
-async fn login(State(app): State<App>, Form(form): Form<LoginForm>) -> Response {
-    let solved =
-        app.0
-            .captchas
-            .lock()
-            .unwrap()
-            .redeem(&form.altcha, unix_now() as i64);
+/// The address a login comes from: Cloudflare's header (the server listens
+/// only for the tunnel), or one shared bucket without it.
+fn address(headers: &HeaderMap) -> String {
+    headers.get("cf-connecting-ip").and_then(|value| value.to_str().ok()).unwrap_or("").to_string()
+}
+
+async fn login(State(app): State<App>, headers: HeaderMap, Form(form): Form<LoginForm>) -> Response {
+    let (address, now) = (address(&headers), unix_now());
+    let solved = app.0.captchas.lock().unwrap().redeem(&form.altcha, now as i64);
+    // Checked after the challenge, so a banned address hears what anyone would.
+    let banned = app.0.bans.lock().unwrap().attempt(&address, now);
     let failure = if !solved {
         Some(("captcha", "Перевірка браузера не пройшла. Спробуйте ще раз."))
-    } else if !same(
-        &sha256(&form.password),
-        &sha256(&app.0.config.admin_password),
-    ) {
+    } else if banned || !same(&sha256(&form.password), &sha256(&app.0.config.admin_password)) {
         Some(("password", "Невірний пароль."))
     } else {
         None
     };
+    {
+        let mut bans = app.0.bans.lock().unwrap();
+        match failure {
+            Some(_) if !banned => bans.failed(&address, now),
+            Some(_) => {}
+            None => bans.succeeded(&address),
+        }
+    }
     if let Some((field, error)) = failure {
         tokio::time::sleep(Duration::from_secs(1)).await;
         return json_reply(

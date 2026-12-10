@@ -323,6 +323,36 @@ async fn the_password_alone_does_not_log_in() {
     assert!(headers.get(header::SET_COOKIE).is_none());
 }
 
+/// A login from `ip` as Cloudflare passes it on.
+fn login_from(ip: &str, form: &str) -> Request<Body> {
+    let mut request = login(form);
+    request.headers_mut().insert("cf-connecting-ip", ip.parse().unwrap());
+    request
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_failures_shadow_ban_the_address_whatever_the_password() {
+    let app = app();
+    let (guesser, admin) = ("203.0.113.7", "198.51.100.1");
+    for _ in 0..3 {
+        let form = format!("password=guess&altcha={}", captcha(&app).await);
+        assert_eq!(call(&app, login_from(guesser, &form)).await.0, StatusCode::FORBIDDEN);
+    }
+    let right = format!("password=correct+horse+battery&altcha={}", captcha(&app).await);
+    let (status, headers, body) = call(&app, login_from(guesser, &right)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(headers.get(header::SET_COOKIE).is_none());
+    assert_eq!((json(&body)["field"].as_str(), json(&body)["error"].as_str()), (Some("password"), Some("Невірний пароль.")));
+    // An unsolved challenge reads as it always does: nothing tells the ban.
+    let (_, _, body) = call(&app, login_from(guesser, "password=correct+horse+battery")).await;
+    assert_eq!(json(&body)["field"], "captcha");
+
+    let right = format!("password=correct+horse+battery&altcha={}", captcha(&app).await);
+    let (status, headers, _) = call(&app, login_from(admin, &right)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(headers.get(header::SET_COOKIE).is_some());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_solved_captcha_logs_in_once() {
     let app = app();

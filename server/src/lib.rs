@@ -17,6 +17,7 @@ mod build;
 mod label;
 pub mod captcha;
 pub mod sessions;
+pub mod bans;
 mod device;
 pub mod relay;
 
@@ -96,6 +97,7 @@ struct Inner {
     links: Mutex<HashMap<String, Arc<Link>>>,
     admins: Mutex<sessions::Sessions>,
     captchas: Mutex<captcha::Gate>,
+    bans: Mutex<bans::Bans>,
     /// Lets a build script fetch a device's build (`/build/{id}`).
     build_token: String,
 }
@@ -126,6 +128,7 @@ impl App {
             links: Mutex::default(),
             admins: Mutex::new(admins),
             captchas: Mutex::new(captchas),
+            bans: Mutex::default(),
         }))
     }
 
