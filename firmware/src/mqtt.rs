@@ -198,7 +198,9 @@ fn announced<'a>(settings: &Settings, status: &'a Status, snap: &Snapshot<'a>, i
         version: &status.firmware().version,
         url: settings.last_ip().map(|ip| format!("http://{ip}/")),
     };
-    let fitted = Fitted { mains2: settings.mains2(), divider: settings.divider().is_some() };
+    let divider = settings.divider().is_some();
+    let charge = settings.battery().is_some() || (divider && settings.pack().is_some());
+    let fitted = Fitted { mains2: settings.mains2(), divider, charge };
     (device, fitted)
 }
 

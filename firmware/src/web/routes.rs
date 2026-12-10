@@ -8,6 +8,7 @@ use esp_idf_svc::http::server::EspHttpServer;
 use power_core::api::Link;
 use power_core::auth::{expired_cookie, NewPassword, PasswordHash};
 use power_core::form;
+use power_core::pack::Pack;
 use power_core::remote::RemoteSettings;
 use power_core::power::Line;
 use power_core::settings::{Battery, Bot, Divider, WifiCredentials};
@@ -337,16 +338,24 @@ pub(super) fn battery(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) ->
         let noisy = pin.is_some_and(|pin| pin.steady_mv().is_none());
         let spread_mv = pin.map(|pin| pin.spread_mv);
         let voltage_mv = dev.voltmeter.battery_mv();
-        json(&serde_json::json!({ "divider": dev.settings.divider(), "voltage_mv": voltage_mv, "noisy": noisy, "spread_mv": spread_mv }))
+        let pack = dev.settings.pack();
+        let soc = pack.zip(voltage_mv).map(|(pack, mv)| pack.soc(mv));
+        let table = pack.map(|pack| pack.table());
+        json(&serde_json::json!({
+            "divider": dev.settings.divider(), "voltage_mv": voltage_mv, "noisy": noisy, "spread_mv": spread_mv,
+            "pack": pack, "soc": soc, "table": table,
+        }))
     })?;
 
-    // Both fields empty: no divider fitted.
+    // Both fields empty: no divider fitted. An empty `chemistry`: no pack.
     let dev = d.clone();
     post(server, auth, "/api/divider", move |body| {
         let fields = form::parse(body);
         let off = ["top", "bottom"].iter().all(|name| form::field(&fields, name).trim().is_empty());
         let divider = if off { None } else { Some(Divider::from_form(body).map_err(|e| e.to_string())?) };
+        let pack = Pack::from_form(body).map_err(|e| e.to_string())?;
         dev.settings.save_divider(divider).map_err(|e| e.to_string())?;
+        dev.settings.save_pack(pack).map_err(|e| e.to_string())?;
         json(&"saved")
     })
 }
@@ -484,6 +493,7 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
         ip: last_ip.as_deref(),
         voltage_mv: dev.voltmeter.battery_mv(),
         bms: bms_reading.as_ref(),
+        pack: dev.settings.pack(),
         local: crate::clock::local(),
     };
     power_core::texts::values(&snap)

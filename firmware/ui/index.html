@@ -687,6 +687,23 @@ darkScheme.addEventListener("change", followScheme);
     <div class="field" data-field><input id="d-top" name="top" inputmode="numeric" pattern="[0-9]*" placeholder="330000" autocomplete="off"></div>
     <label class="cap" for="d-bottom">R2, нижній, Ом</label>
     <div class="field" data-field><input id="d-bottom" name="bottom" inputmode="numeric" pattern="[0-9]*" placeholder="10000" autocomplete="off"></div>
+    <p class="small muted">Тип акумулятора й кількість комірок, з'єднаних послідовно, дають заряд у відсотках і
+      іконку без BMS. Це оцінка за напругою: під навантаженням вона занижена, а під час заряду завищена.
+      Якщо вибрано BMS, заряд береться з неї.</p>
+    <label class="cap" for="d-chem">Тип акумулятора</label>
+    <div class="field" data-field><select id="d-chem" name="chemistry">
+      <option value="">не задано: лише напруга</option>
+      <option value="lifepo4">LiFePO4 (3.2 В на комірку)</option>
+      <option value="liion">Li-ion / NMC (3.7 В на комірку)</option>
+      <option value="lead">Свинцево-кислотний, AGM, гелевий (2 В на комірку)</option>
+    </select></div>
+    <label class="cap" for="d-cells">Комірок послідовно (наприклад, 16 для LiFePO4 48 В, 6 для 12 В свинцевого)</label>
+    <div class="field" data-field><input id="d-cells" name="cells" inputmode="numeric" pattern="[0-9]*" placeholder="16" autocomplete="off"></div>
+    <details class="help hidden" id="pack-table">
+      <summary>Таблиця напруги й заряду</summary>
+      <div><p class="small muted">Напруга акумулятора у спокої для кожного рівня заряду; між рядками заряд
+        рахується пропорційно.</p><div class="list" id="pack-rows"></div></div>
+    </details>
     <div class="actions"><button class="btn" id="divider-btn">Зберегти</button></div>
     <div class="msg" id="divider-msg"></div>
   </form>
@@ -715,6 +732,7 @@ const VARS = {
   mains2: "мережа 2, другий вхід 220 В (on / off), якщо є у збірці",
   ip: "IP-адреса панелі",
   battery_voltage: "напруга акумулятора через дільник, В",
+  battery_soc: "заряд акумулятора, %: за BMS, а без неї — оцінка за напругою",
   bms_soc: "заряд за BMS, %",
   bms_voltage: "напруга за BMS, В",
   bms_energy: "енергія в батареї за BMS, кВт·год",
@@ -726,7 +744,7 @@ const VARS = {
   date: "поточна дата (ДД.ММ.РРРР)",
 };
 // The unit of each measured value, as the pages show it next to the number.
-const UNITS = {battery_voltage: "В", bms_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт"};
+const UNITS = {battery_voltage: "В", battery_soc: "%", bms_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт"};
 // Only a number gets one: "шум" or "—" stay as they are.
 const withUnit = (name, value) => value + (UNITS[name] && isFinite(parseFloat(value)) ? " " + UNITS[name] : "");
 let state = null, view = null, picked = null, verifiedToken = null, messagesFilled = false, joining = false;
@@ -1758,7 +1776,7 @@ function renderTexts() {
 }
 
 function automationSummary(a) {
-  const SENSORS = { mains1: "мережа 1", mains2: "мережа 2", battery_voltage: "напруга батареї", bms_soc: "заряд BMS", time: "час" };
+  const SENSORS = { mains1: "мережа 1", mains2: "мережа 2", battery_voltage: "напруга батареї", battery_soc: "заряд батареї", bms_soc: "заряд BMS", time: "час" };
   const sName = s => SENSORS[s] || s;
   let when = "Коли ";
   switch (a.on) {
@@ -2148,19 +2166,28 @@ function fillDivider() {
   const d = divider.divider;
   $("d-top").value = d ? d.top_ohm : "";
   $("d-bottom").value = d ? d.bottom_ohm : "";
+  const p = divider.pack;
+  $("d-chem").value = p ? p.chemistry : "";
+  $("d-cells").value = p ? p.cells : "";
 }
 
 function renderDivider() {
   const on = divider && divider.divider;
   $("divider-value").classList.toggle("hidden", !on);
   $("divider-noise").classList.toggle("hidden", !(on && divider.noisy));
-  if (on) $("divider-value").replaceChildren(bmsValueRow("battery_voltage", "Напруга акумулятора",
-    divider.noisy ? "шум" : divider.voltage_mv == null ? "—" : volts(divider.voltage_mv)));
+  const voltage = divider.noisy ? "шум" : divider.voltage_mv == null ? "—" : volts(divider.voltage_mv);
+  if (on) $("divider-value").replaceChildren(bmsValueRow("battery_voltage", "Напруга акумулятора", voltage),
+    ...(divider.pack ? [bmsValueRow("battery_soc", "Заряд за напругою", divider.soc == null ? "—" : String(divider.soc))] : []));
+  const table = divider.table || [];
+  $("pack-table").classList.toggle("hidden", !table.length);
+  $("pack-rows").replaceChildren(...table.slice().reverse().map(([mv, soc]) =>
+    opListItem({title: soc + " %", trailing: volts(mv) + " В"})));
 }
 
 actionButton($("divider-btn"), async () => {
   say("divider-msg", "");
-  await api("/api/divider", {top: $("d-top").value, bottom: $("d-bottom").value});
+  await api("/api/divider", {top: $("d-top").value, bottom: $("d-bottom").value,
+    chemistry: $("d-chem").value, cells: $("d-cells").value});
   say("divider-msg", $("d-top").value || $("d-bottom").value ? "Збережено." : "Вимір напруги вимкнено.", "ok");
   dividerFilled = false;
   await refreshBms();

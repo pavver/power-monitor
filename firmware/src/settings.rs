@@ -15,6 +15,7 @@ use power_core::api::{self, Stage};
 use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
 use power_core::power::{Line, PowerState};
+use power_core::pack::Pack;
 use power_core::preset::Preset;
 use power_core::remote::{Identity, RemoteSettings};
 use power_core::settings::{mains2, Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials};
@@ -39,6 +40,7 @@ const INPUT2: &str = "input2";
 const MQTT: &str = "mqtt";
 const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
+const PACK: &str = "pack";
 const TZ: &str = "tz";
 const REMOTE: &str = "remote";
 const IDENTITY: &str = "remote_id";
@@ -72,6 +74,7 @@ pub struct Settings {
     last_ip: RwLock<Option<String>>,
     battery: RwLock<Option<Battery>>,
     divider: RwLock<Option<Divider>>,
+    pack: RwLock<Option<Pack>>,
     /// Input 2 is watched in this run; a change on the page takes effect at the restart it brings.
     mains2: bool,
     mqtt: RwLock<Mqtt>,
@@ -101,6 +104,7 @@ impl Settings {
         let battery = read(&nvs, BATTERY, Battery::from_form);
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
+        let pack = Pack::from_stored(read(&nvs, PACK, |s| Ok::<_, ()>(s.to_string())).as_deref());
         let _ = nvs.remove(RETIRED_MAINS2);
         let stored = read(&nvs, INPUT2, |s| Ok::<_, ()>(s.to_string()));
         let mains2 = mains2::from_stored(stored.as_deref(), BUILT_IN_MAINS2);
@@ -119,6 +123,7 @@ impl Settings {
             last_ip: RwLock::new(last_ip),
             battery: RwLock::new(battery),
             divider: RwLock::new(divider),
+            pack: RwLock::new(pack),
             mains2,
             mqtt: RwLock::new(mqtt),
             time_zone: RwLock::new(time_zone),
@@ -204,6 +209,16 @@ impl Settings {
     /// `None`: no divider fitted, the battery voltage is not read.
     pub fn save_divider(&self, divider: Option<Divider>) -> anyhow::Result<()> {
         self.keep(DIVIDER, Some(Divider::to_stored(divider)), &self.divider, divider)
+    }
+
+    /// The pack the charge is estimated for without a BMS.
+    pub fn pack(&self) -> Option<Pack> {
+        *self.pack.read().unwrap()
+    }
+
+    /// `None`: the charge is not estimated.
+    pub fn save_pack(&self, pack: Option<Pack>) -> anyhow::Result<()> {
+        self.keep(PACK, pack.map(|pack| Pack::to_stored(Some(pack))), &self.pack, pack)
     }
 
     /// Whether input 2 is watched in this run.

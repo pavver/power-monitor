@@ -151,6 +151,7 @@ impl Notifier {
             ip: ip.as_deref(),
             voltage_mv: self.voltmeter.battery_mv(),
             bms: reading.as_ref(),
+            pack: self.settings.pack(),
             local: crate::clock::local(),
         };
         self.ha.tick(&self.settings, &self.status, &snap, now_ms());

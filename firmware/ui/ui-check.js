@@ -148,7 +148,17 @@ function route(page, dev) {
       dev.mains2 = new URLSearchParams(dev.mains2Posted).get("on") === "1" ? { power: null } : null;
       return json("restarting");
     }
-    if (url.pathname === "/api/divider") return json(dev.divider || { divider: null, voltage_mv: null, noisy: false, spread_mv: null });
+    if (url.pathname === "/api/divider") {
+      if (route.request().method() === "POST") {
+        // The device's own estimate, for the one pack this check sets.
+        const form = dev.dividerSaved = Object.fromEntries(new URLSearchParams(route.request().postData()));
+        const lfp = [[2500, 0], [3000, 10], [3200, 20], [3220, 30], [3250, 40], [3260, 50], [3270, 60], [3300, 70], [3320, 80], [3350, 90], [3400, 100]];
+        const pack = form.chemistry ? { chemistry: form.chemistry, cells: Number(form.cells) } : null;
+        dev.divider = { ...dev.divider, pack, soc: pack ? 50 : null, table: pack ? lfp.map(([mv, soc]) => [mv * pack.cells, soc]) : null };
+        return json("saved");
+      }
+      return json(dev.divider || { divider: null, voltage_mv: null, noisy: false, spread_mv: null });
+    }
     if (url.pathname === "/api/messages") {
       dev.messagesSaved.push({ field: url.searchParams.get("field"), value: route.request().postData() });
       if (url.searchParams.get("field") === "device_name") {
@@ -575,6 +585,41 @@ async function runRemote() {
    name (the placeholder if none is typed) and shows on the dashboard. */
 /* Input 2: one input says "light", two say which is which; the switch in
    the settings follows it and turns it off through a restart. */
+/* Without a BMS: the pack type and cells give the charge from the voltage, with its table. */
+async function runPack() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.bms = { battery: null, bluetooth: true, link: "off", error: null, device: null, reading: null, scanning: false, found: [] };
+  dev.divider = { divider: { top_ohm: 268600, bottom_ohm: 10000 }, voltage_mv: 52160, noisy: false, spread_mv: 4, pack: null, soc: null, table: null };
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.click("[data-go=bms]");
+  await page.waitForSelector("#s-bms.on");
+  await page.waitForFunction(() => document.getElementById("divider-value").textContent.includes("52.16"));
+  const before = await page.evaluate(() => [document.getElementById("divider-value").textContent.includes("Заряд"),
+    document.getElementById("pack-table").classList.contains("hidden")]);
+  await pick(page, "#d-chem", "lifepo4");
+  await page.fill("#d-cells", "16");
+  await page.click("#divider-btn");
+  await page.waitForFunction(() => document.getElementById("divider-value").textContent.includes("50 %"), null, { timeout: 6000 });
+  await page.click("#pack-table summary");
+  const rows = await page.$$eval("#pack-rows .op-list-row", rs => rs.map(r => r.textContent));
+  const shown = await page.$eval("#divider-value", n => n.textContent);
+  await page.screenshot({ path: OUT + "/pack.png", fullPage: true });
+  await browser.close();
+  const saved = dev.dividerSaved || {};
+  const ok = errors.length === 0 && !before[0] && before[1]
+    && saved.chemistry === "lifepo4" && saved.cells === "16" && saved.top === "268600"
+    && shown.includes("{battery_soc}") && rows.length === 11 && rows[0].includes("100 %") && rows[0].includes("54.40 В");
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "pack", JSON.stringify({ before, saved, shown, first: rows[0], count: rows.length, errors }));
+}
+
 async function runMains2() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -765,6 +810,7 @@ if (require.main === module) (async () => {
   await run({ name: "home", password: "right", expect: { view: "s-bot", states: timeline("success") } });
   await runBot();
   await runBms();
+  await runPack();
   await runMessages();
   await runRemote();
   await runMains2();
