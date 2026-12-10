@@ -59,6 +59,8 @@ pub struct Admin {
     /// The device whose label is being edited, and the draft: kept here
     /// because the cards are rebuilt at each refresh.
     pub labelling: RwSignal<Option<String>>,
+    /// The added device whose build is being changed in the add form.
+    pub rebuilding: RwSignal<Option<String>>,
     pub label_draft: RwSignal<String>,
     pub note_draft: RwSignal<String>,
     pub forget_open: RwSignal<bool>,
@@ -90,6 +92,7 @@ impl Admin {
             device_messages: RwSignal::new(HashMap::new()),
             build_token: RwSignal::new(None),
             labelling: RwSignal::new(None),
+            rebuilding: RwSignal::new(None),
             label_draft: RwSignal::new(String::new()),
             note_draft: RwSignal::new(String::new()),
             forget_open: RwSignal::new(false),

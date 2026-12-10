@@ -1646,3 +1646,36 @@ async fn a_device_added_with_a_name_and_a_note_is_labelled_with_them() {
     let device = listed(&app, &cookies, &id).await;
     assert_eq!((device["label"].as_str(), device["note"].as_str(), device["name"].as_str()), (Some("Дача"), Some("x"), Some("")));
 }
+
+#[tokio::test]
+async fn the_admin_changes_an_added_devices_build_and_a_bad_change_keeps_the_old_one() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "label=Дача&divider_top_ohm=268600&divider_bottom_ohm=10000").await;
+    let env = |device: Value| -> Vec<(String, String)> { serde_json::from_value(device["build"]["env"].clone()).unwrap() };
+    let secret = env(listed(&app, &cookies, &id).await)[2].clone();
+    let change = |id: &str, cookies: &str, form: &str| browser("POST", &format!("/admin/devices/{id}/build"), cookies, form.to_string());
+
+    let form = "divider_top_ohm=302700&divider_bottom_ohm=9938&mains2=1\
+        &bot_token=123456789%3AAAHabcdefghijklmnopqrstuvwxyz0123&bot_chat_id=-5341119753&mqtt_enabled=1&mqtt_host=ha.lan";
+    let (status, _, body) = call(&app, change(&id, &cookies, form)).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let device = listed(&app, &cookies, &id).await;
+    assert_eq!(device["label"], "Дача", "the label is not part of the build");
+    let changed = env(device);
+    assert_eq!(changed[2], secret, "the identity stays");
+    let names: Vec<&str> = changed.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names[3..9], ["DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2", "BOT_TOKEN", "BOT_CHAT_ID", "MQTT_ENABLED"]);
+    assert_eq!((changed[3].1.as_str(), changed[7].1.as_str()), ("302700", "-5341119753"));
+    assert!(changed.contains(&("MQTT_HOST".to_string(), "ha.lan".to_string())));
+
+    let (status, _, body) = call(&app, change(&id, &cookies, "bot_chat_id=-5341119753")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(json(&body)["error"].as_str().unwrap().starts_with("BOT_TOKEN"));
+    assert_eq!(env(listed(&app, &cookies, &id).await), changed);
+
+    assert_eq!(call(&app, change(&id, "", "mains2=1")).await.0, StatusCode::UNAUTHORIZED);
+    // A device that registered itself has no build to change.
+    assert_eq!(call(&app, change(ID, &cookies, "mains2=1")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, change("0123456789abcdef", &cookies, "mains2=1")).await.0, StatusCode::NOT_FOUND);
+}

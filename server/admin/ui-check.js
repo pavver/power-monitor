@@ -209,6 +209,20 @@ async function setupRoutes(page, state) {
       return json(200, { ok: true });
     }
 
+    const rebuild = pathname.match(/^\/admin\/devices\/([0-9a-f]+)\/build$/);
+    if (rebuild && method === "POST") {
+      const device = state.devices.find(d => d.id === rebuild[1] && d.build);
+      if (!device) return json(404, { error: "Немає такого доданого пристрою" });
+      const form = new URLSearchParams(route.request().postData() || "");
+      state.rebuilt = Object.fromEntries(form);
+      const env = device.build.env.slice(0, 3);
+      if (form.get("divider_top_ohm")) env.push(["DIVIDER_TOP_OHM", form.get("divider_top_ohm")], ["DIVIDER_BOTTOM_OHM", form.get("divider_bottom_ohm")]);
+      if (form.get("mains2") === "1") env.push(["MAINS2", "1"]);
+      for (const name of PRESET_FIELDS) if (form.get(name)) env.push([name.toUpperCase(), form.get(name)]);
+      device.build = { env, command: env.map(([k, v]) => `${k}=${v}`).join(" ") + " ./flash.sh --image" };
+      return json(200, { id: device.id });
+    }
+
     if (pathname === "/admin/devices" && method === "POST") {
       if (!state.isLoggedIn) {
         return json(401, { login: true });
@@ -627,6 +641,31 @@ async function run() {
   await page.screenshot({ path: path.join(OUT, "15c-added-device-build.png") });
   const added = page.locator(".admin-dev-card", { hasText: "Щиток у гаражі" });
   if ((await added.count()) !== 1) throw new Error("the added device's note is not on its card");
+
+  console.log("15e. Changing the added device's build...");
+  await added.locator("button:has-text('Змінити збірку')").click();
+  await page.waitForSelector(".admin-add .admin-devhead-title:has-text('Збірка пристрою')");
+  const rebuildFields = page.locator(".admin-add input.op-field-input");
+  const shown = await rebuildFields.evaluateAll(inputs => inputs.map(i => i.value));
+  // No label or note here: the divider first, then the preset, filled from the build.
+  if (shown[0] !== "268600" || shown[1] !== "10000" || shown[2] !== "Home" || shown[3] !== "12312312") {
+    throw new Error(`the form is not filled from the build: ${JSON.stringify(shown)}`);
+  }
+  await page.waitForTimeout(2500); // a refresh in between keeps what was typed
+  await rebuildFields.nth(4).fill("123456789:AAHabcdefghijklmnopqrstuvwxyz0123");
+  await rebuildFields.nth(5).fill("-5341119753");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, "15e-rebuild-form.png") });
+  await page.locator(".admin-add button:has-text('Зберегти')").click();
+  await page.waitForSelector(".admin-add .admin-devhead-title:has-text('Збірка пристрою')", { state: "detached", timeout: 5000 });
+  const r = state.rebuilt || {};
+  if (r.divider_top_ohm !== "268600" || r.mains2 !== "1" || r.wifi_ssid !== "Home" || r.bot_chat_id !== "-5341119753" || "label" in r) {
+    throw new Error(`the rebuild sent: ${JSON.stringify(r)}`);
+  }
+  if ((await page.locator(".admin-dev-card", { hasText: "Щиток у гаражі" }).count()) !== 1) throw new Error("the rebuild lost the note");
+  await (await page.waitForSelector("button:has-text('Додати пристрій')")).click();
+  if ((await page.locator(".admin-add input.op-field-input").first().inputValue()) !== "") throw new Error("the add form kept the rebuild's values");
+  await page.locator(".admin-add button:has-text('Скасувати')").click();
 
   console.log("15d. Labelling a device...");
   // A device out of a session: picking it would ask for one, and labelling must not.

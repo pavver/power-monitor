@@ -23,6 +23,7 @@ use crate::{random_hex, same, App, Device};
 pub(crate) fn routes(router: Router<App>) -> Router<App> {
     router
         .route("/admin/devices", post(add))
+        .route("/admin/devices/{id}/build", post(change))
         .route("/admin/api/build-token", get(show_token))
         .route("/build/{id}", get(env_file))
 }
@@ -159,6 +160,24 @@ async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddFor
         ..Device::default()
     };
     app.0.devices.lock().unwrap().insert(id.clone(), device);
+    app.save();
+    Json(serde_json::json!({ "id": id })).into_response()
+}
+
+/// The admin changes what an added device is built with; its identity
+/// stays. The next image built for it carries the change.
+async fn change(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Form(form): Form<AddForm>) -> Response {
+    if !app.is_admin(&headers) {
+        return crate::admin::login_first();
+    }
+    let parts = match Parts::from_form(&form) {
+        Ok(parts) => parts,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": error }))).into_response(),
+    };
+    match app.0.devices.lock().unwrap().get_mut(&id).filter(|device| device.secret.is_some()) {
+        Some(device) => device.build = Some(parts),
+        None => return (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "Немає такого доданого пристрою" }))).into_response(),
+    }
     app.save();
     Json(serde_json::json!({ "id": id })).into_response()
 }

@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use operator_ui::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::add::{AddDevice, BuildInfo};
+use crate::add::{AddDevice, BuildButton, BuildInfo};
 use crate::label::{LabelButton, LabelForm, Note};
 use crate::model::DeviceItem;
 use crate::panel;
@@ -123,6 +123,7 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
                     />
                 }))}
                 <LabelButton admin device=device.clone()/>
+                {device.build.is_some().then(|| view! { <BuildButton admin id=device.id.clone()/> })}
                 <ActionButton
                     text=Signal::stored("Забути".to_string())
                     dangerous=true

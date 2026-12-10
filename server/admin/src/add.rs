@@ -1,6 +1,7 @@
 //! Adding a device: the admin gives what the board has and, optionally, the
 //! settings to build in for the installer (the preset); the server makes
-//! its id and secret, and the new device's card shows its build.
+//! its id and secret, and the new device's card shows its build. The same
+//! form changes an added device's build: the next image carries it.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -54,6 +55,19 @@ impl Draft {
         }
     }
 
+    /// The form filled with what `env` (a device's build variables) says.
+    fn fill(self, env: &[(String, String)]) {
+        self.clear();
+        let given = |name: &str| env.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+        self.top.set(given("DIVIDER_TOP_OHM").unwrap_or_default());
+        self.bottom.set(given("DIVIDER_BOTTOM_OHM").unwrap_or_default());
+        self.mains2.set(given("MAINS2").as_deref() == Some("1"));
+        self.mqtt_enabled.set(given("MQTT_ENABLED").as_deref() == Some("1"));
+        for ((name, ..), field) in PRESET.iter().zip(self.preset) {
+            field.set(given(name).unwrap_or_default());
+        }
+    }
+
     fn clear(self) {
         for field in [self.label, self.note, self.top, self.bottom].into_iter().chain(self.preset) {
             field.set(String::new());
@@ -63,18 +77,25 @@ impl Draft {
         self.error.set(None);
     }
 
+    /// Adds a device, or with `rebuilding` changes that device's build.
     async fn send(self, admin: Admin, open: RwSignal<bool>) -> ActionResult {
+        let rebuilding = admin.rebuilding.get_untracked();
         let (label, note) = (self.label.get_untracked(), self.note.get_untracked());
         let (top, bottom) = (self.top.get_untracked(), self.bottom.get_untracked());
         let mains2 = if self.mains2.get_untracked() { "1" } else { "" };
         let preset: Vec<String> = self.preset.iter().map(|field| field.get_untracked()).collect();
         let mqtt_enabled = if self.mqtt_enabled.get_untracked() { "1" } else { "" };
-        let mut params = vec![("label", label.as_str()), ("note", note.as_str()), ("divider_top_ohm", top.as_str()), ("divider_bottom_ohm", bottom.as_str()), ("mains2", mains2), ("mqtt_enabled", mqtt_enabled)];
+        let mut params = vec![("divider_top_ohm", top.as_str()), ("divider_bottom_ohm", bottom.as_str()), ("mains2", mains2), ("mqtt_enabled", mqtt_enabled)];
+        if rebuilding.is_none() {
+            params.extend([("label", label.as_str()), ("note", note.as_str())]);
+        }
         params.extend(PRESET.iter().zip(&preset).map(|((name, ..), value)| (*name, value.as_str())));
-        match api::post("/admin/devices", &params).await {
+        let url = rebuilding.as_ref().map_or("/admin/devices".to_string(), |id| format!("/admin/devices/{id}/build"));
+        match api::post(&url, &params).await {
             Reply::Ok(body) => {
                 self.clear();
                 open.set(false);
+                admin.rebuilding.set(None);
                 if let Some(id) = body.get("id").and_then(|id| id.as_str()) {
                     admin.opening.set(None);
                     admin.selected_id.set(Some(id.to_string()));
@@ -100,6 +121,13 @@ impl Draft {
 pub fn AddDevice(admin: Admin) -> impl IntoView {
     let open = RwSignal::new(false);
     let draft = Draft::new();
+    // "Змінити збірку" on a card: the form, filled with that device's build.
+    Effect::new(move |_| {
+        let Some(id) = admin.rebuilding.get() else { return };
+        let env = admin.devices.with_untracked(|devices| devices.iter().find(|d| d.id == id).and_then(|d| d.build.clone()).map(|b| b.env));
+        draft.fill(&env.unwrap_or_default());
+        open.set(true);
+    });
     view! {
         {move || if !open.get() {
             view! {
@@ -114,13 +142,23 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                 </div>
             }.into_any()
         } else {
+            let rebuilding = admin.rebuilding.get();
+            let title = rebuilding.as_ref().map_or("Новий пристрій".to_string(), |id| format!("Збірка пристрою {id}"));
+            let send = if rebuilding.is_some() { "Зберегти" } else { "Додати" };
+            let naming = rebuilding.is_none().then(|| view! {
+                <label class="admin-label">"Назва в адмінці"</label>
+                <TextField value=draft.label placeholder=Signal::stored("Дача".to_string()) label="Назва в адмінці"/>
+                <label class="admin-label">"Опис"</label>
+                <TextField value=draft.note placeholder=Signal::stored("Щиток у гаражі, клієнт Іван".to_string()) label="Опис"/>
+            });
+            let hint = rebuilding.is_some().then(|| view! {
+                <p class="admin-muted admin-small">"Діє з наступної прошивки: зберіть її заново і оновіть пристрій. Вшите діє, поки власник не збереже своє на панелі."</p>
+            });
             view! {
                 <div class="admin-card admin-add">
-                    <span class="admin-devhead-title">"Новий пристрій"</span>
-                    <label class="admin-label">"Назва в адмінці"</label>
-                    <TextField value=draft.label placeholder=Signal::stored("Дача".to_string()) label="Назва в адмінці"/>
-                    <label class="admin-label">"Опис"</label>
-                    <TextField value=draft.note placeholder=Signal::stored("Щиток у гаражі, клієнт Іван".to_string()) label="Опис"/>
+                    <span class="admin-devhead-title">{title}</span>
+                    {hint}
+                    {naming}
                     <label class="admin-label">"Дільник напруги, Ом (порожньо — як на схемі)"</label>
                     <TextField value=draft.top placeholder=Signal::stored("Верхній, 268600".to_string()) label="Верхній резистор"/>
                     <TextField value=draft.bottom placeholder=Signal::stored("Нижній, 10000".to_string()) label="Нижній резистор"/>
@@ -138,10 +176,10 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                             />
                         })
                     />
-                    <PresetFields draft/>
+                    <PresetFields draft initially_open=rebuilding.is_some()/>
                     <div class="admin-actions">
                         <ActionButton
-                            text=Signal::stored("Додати".to_string())
+                            text=Signal::stored(send.to_string())
                             on_click=AsyncAction::new(move |()| draft.send(admin, open))
                         />
                         <ActionButton
@@ -149,6 +187,7 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                             on_click=AsyncAction::new(move |()| {
                                 draft.clear();
                                 open.set(false);
+                                admin.rebuilding.set(None);
                                 async move { ActionResult::Success }
                             })
                         />
@@ -164,7 +203,7 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
 
 /// The settings to build in, folded away: most devices leave them to the owner.
 #[component]
-fn PresetFields(draft: Draft) -> impl IntoView {
+fn PresetFields(draft: Draft, initially_open: bool) -> impl IntoView {
     let fields = PRESET
         .iter()
         .zip(draft.preset)
@@ -195,11 +234,26 @@ fn PresetFields(draft: Draft) -> impl IntoView {
         .collect_view();
     view! {
         <Collapsible
+            initially_open
             title=Signal::stored("Налаштування для монтажника".to_string())
             subtitle=Signal::stored("необов'язково: вшиваються в прошивку, власник може змінити".to_string())
         >
             {fields}
         </Collapsible>
+    }
+}
+
+/// The button that opens the form changing an added device's build.
+#[component]
+pub fn BuildButton(admin: Admin, id: String) -> impl IntoView {
+    view! {
+        <ActionButton
+            text=Signal::stored("Змінити збірку".to_string())
+            on_click=AsyncAction::new(move |()| {
+                admin.rebuilding.set(Some(id.clone()));
+                async move { ActionResult::Success }
+            })
+        />
     }
 }
 
