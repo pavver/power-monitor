@@ -89,9 +89,19 @@ pub fn start(
     let wifi = BlockingWifi::wrap(esp_wifi, sys_loop)?;
     let mut network = Radio { wifi, setup_ap: false, dns_running: false, hold_until: None, last_scan: None, seen: Vec::new(), settings, status, notices };
     network.boot()?;
-    let (commands, inbox) = mpsc::channel();
+    let (commands, inbox) = command_channel();
     crate::tasks::spawn("network", 5 * 1024, move || network.run(inbox))?;
     Ok(commands)
+}
+
+/// The command channel, made outside `start`. A channel has 64-byte aligned
+/// parts; with one among its locals `start` realigns its stack, and the
+/// compiler then misreads the arguments passed on the stack: the device
+/// crashed on its first Wi-Fi join with a broken `notices`. The build checks
+/// for this (check-stack-args.py).
+#[inline(never)]
+fn command_channel() -> (Sender<Command>, Receiver<Command>) {
+    mpsc::channel()
 }
 
 impl Radio {
