@@ -1679,3 +1679,56 @@ async fn the_admin_changes_an_added_devices_build_and_a_bad_change_keeps_the_old
     assert_eq!(call(&app, change(ID, &cookies, "mains2=1")).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&app, change("0123456789abcdef", &cookies, "mains2=1")).await.0, StatusCode::NOT_FOUND);
 }
+
+async fn checkin_started(app: &App) -> Value {
+    let request = device("POST", "/device/checkin", SECRET, "name=x&version=0.1.0&start=1");
+    let (status, _, body) = call(app, request).await;
+    assert_eq!(status, StatusCode::OK);
+    json(&body)
+}
+
+// Paused time: polls end after POLL.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_restarts_in_a_session_goes_back_to_it_at_once() {
+    let app = app();
+    checkin(&app).await;
+    let cookies = admin(&app).await;
+    // Out of a session, a start does not open one.
+    assert_eq!(checkin_started(&app).await["session"], false);
+    call(&app, browser("POST", &format!("/admin/devices/{ID}/open"), &cookies, "")).await;
+    assert_eq!(checkin(&app).await["session"], true);
+    assert_eq!(poll(&app).await.0, StatusCode::NO_CONTENT);
+    // A setting that restarts the device (input 2, a firmware update).
+    assert_eq!(checkin_started(&app).await["session"], true, "the panel is still open");
+    assert_eq!(poll(&app).await.0, StatusCode::NO_CONTENT);
+    // Ended by the admin, the next start stays out.
+    call(&app, browser("POST", &format!("/admin/devices/{ID}/end"), &cookies, "")).await;
+    assert_eq!(checkin_started(&app).await["session"], false);
+}
+
+// Paused time: polls end after POLL.
+#[tokio::test(start_paused = true)]
+async fn the_poll_of_a_device_that_restarted_takes_nothing_for_it() {
+    let app = app();
+    checkin(&app).await;
+    let cookies = admin(&app).await;
+    call(&app, browser("POST", &format!("/admin/devices/{ID}/open"), &cookies, "")).await;
+    // The poll it left open when it restarted: nobody reads its answer.
+    let gone = {
+        let app = app.clone();
+        tokio::spawn(async move { poll(&app).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    checkin_started(&app).await;
+    let browser_side = {
+        let (app, cookies) = (app.clone(), cookies.clone());
+        tokio::spawn(async move { call(&app, browser("GET", "/api/state", &cookies, "")).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let (status, job) = poll(&app).await;
+    assert_eq!((status, job["path"].as_str()), (StatusCode::OK, Some("/api/state")), "the restarted device gets the read");
+    assert_ne!(gone.await.unwrap().0, StatusCode::OK);
+    answer(&app, job["rid"].as_str().unwrap(), "fresh").await;
+    let (status, _, body) = browser_side.await.unwrap();
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, b"fresh".as_slice()));
+}

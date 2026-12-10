@@ -2,7 +2,7 @@
 //! and panel login session token kept per device on the server.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -110,6 +110,9 @@ pub struct Link {
     pub last_poll: Mutex<Option<Instant>>,
     /// The owner ended the session; the device's next poll learns it.
     pub ending: AtomicBool,
+    /// Counts the device's starts: a poll from before the last one is
+    /// left by a device that restarted, and nobody reads its answer.
+    pub starts: AtomicU64,
     /// Wakes a poll in progress when the session ends.
     pub ended: tokio::sync::Notify,
     pub panel_session: Mutex<Option<String>>,
@@ -134,6 +137,7 @@ impl Link {
             waiting: Mutex::default(),
             last_poll: Mutex::default(),
             ending: AtomicBool::new(false),
+            starts: AtomicU64::new(0),
             ended: tokio::sync::Notify::new(),
             panel_session: Mutex::default(),
             view: Mutex::default(),

@@ -44,17 +44,27 @@ async fn checkin(
         Ok(id) => id,
         Err(status) => return status.into_response(),
     };
+    let started = form.start == "1";
+    // Restarted in a session (a setting that needs it, an update): the
+    // panel is still open, so it goes straight back.
+    let link = app.link(&id);
+    let resumed = started && link.online();
+    if started {
+        link.starts.fetch_add(1, Ordering::SeqCst);
+        link.ended.notify_waiters();
+    }
     let answer = {
         let mut devices = app.0.devices.lock().unwrap();
         let device = devices.get_mut(&id).expect("registered by device()");
         device.name = form.name.chars().take(64).collect();
         device.version = form.version.chars().take(64).collect();
         // A device that has just started is waited for, so a session is soon at hand.
-        device.waiting |= form.start == "1";
+        device.waiting |= started;
+        device.want_session |= resumed;
         serde_json::json!({ "session": device.want_session, "soon": device.waiting })
     };
     // Out of a session, so an end it never heard of is moot.
-    app.link(&id).ending.store(false, Ordering::SeqCst);
+    link.ending.store(false, Ordering::SeqCst);
     app.save();
     Json(answer).into_response()
 }
@@ -78,11 +88,15 @@ async fn next(State(app): State<App>, headers: HeaderMap) -> Response {
         app.save();
     }
     let deadline = tokio::time::Instant::now() + POLL;
+    let starts = link.starts.load(Ordering::SeqCst);
     let mut inbox = link.inbox.lock().await;
     loop {
         let ended = link.ended.notified();
         tokio::pin!(ended);
         ended.as_mut().enable();
+        if link.starts.load(Ordering::SeqCst) != starts {
+            return StatusCode::NO_CONTENT.into_response();
+        }
         if link.ending.swap(false, Ordering::SeqCst) {
             // Told to go: out of the session from now on.
             *link.last_poll.lock().unwrap() = None;
