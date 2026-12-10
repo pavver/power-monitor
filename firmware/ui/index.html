@@ -1348,12 +1348,7 @@ $("back").append(icon("back"));
 function show(name) {
   view = name;
   ["login", "wifi", "move", "bot", "dashboard", "bms", "text", "automation", "settings", "system"].forEach(s => $("s-" + s).classList.toggle("on", s === name));
-  const step = {login: 0, wifi: 1, move: 2, bot: 2, dashboard: 3, bms: 3, text: 3, automation: 3, settings: 3, system: 3}[name];
-  [...$("progress").children].forEach((bar, i) => bar.classList.toggle("lit", i < step));
-  const configured = state && state.stage === "dashboard";
-  // Setup steps only while setting up: once configured all three are lit and say nothing.
-  $("progress").classList.toggle("hidden", Boolean(configured));
-  $("back").classList.toggle("hidden", !(configured && ["wifi", "bot", "bms", "text", "automation", "settings", "system"].includes(name)));
+  renderNav();
   window.scrollTo(0, 0);
   if (name === "wifi") refreshNetworks();
   if (name === "bot") refreshChats();
@@ -1361,6 +1356,17 @@ function show(name) {
   if (name === "dashboard") refreshTexts();
   if (name === "settings") { refreshClock(); refreshMqtt(); }
   if (name === "system") refreshSystem();
+}
+
+/* The setup steps and the way back: they depend on the device's state too,
+   which may come in after the screen was shown (the admin opens one at once). */
+function renderNav() {
+  const step = {login: 0, wifi: 1, move: 2, bot: 2, dashboard: 3, bms: 3, text: 3, automation: 3, settings: 3, system: 3}[view];
+  [...$("progress").children].forEach((bar, i) => bar.classList.toggle("lit", i < step));
+  const configured = state && state.stage === "dashboard";
+  // Setup steps only while setting up: once configured all three are lit and say nothing.
+  $("progress").classList.toggle("hidden", Boolean(configured));
+  $("back").classList.toggle("hidden", !(configured && ["wifi", "bot", "bms", "text", "automation", "settings", "system"].includes(view)));
 }
 
 document.addEventListener("click", e => {
@@ -1393,7 +1399,7 @@ function firstScreen() {
 }
 
 function render() {
-  renderHeader(); renderLink(); renderDashboard();
+  renderNav(); renderHeader(); renderLink(); renderDashboard();
 }
 
 function linkText(link) {

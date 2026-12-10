@@ -726,6 +726,41 @@ async function runSystem() {
   console.log((ok ? "PASS " : "FAIL ") + "system", JSON.stringify({ pollsClosed, pollsLeaving, pollsAfter, cores, tasks, ram, about, errors }));
 }
 
+/* The admin opens the panel on the shared screen as soon as it loads,
+   before the device's state is in: the way back must still be there. */
+async function runOpenedOnScreen() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  await route(page, dev);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let first = true;
+  await page.route("**/api/state", async r => {
+    if (first) { first = false; await held; }
+    await r.fallback();
+  });
+  await page.goto("http://192.168.1.50/", { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => show("settings"));
+  release();
+  await page.waitForFunction(() => state && state.stage === "dashboard", null, { timeout: 5000 });
+  await page.waitForTimeout(500);
+  const view = await page.$eval("section.on", s => s.id);
+  const back = await page.$eval("#back", b => !b.classList.contains("hidden"));
+  await page.screenshot({ path: OUT + "/opened-on-screen.png" });
+  if (back) {
+    await page.click("#back");
+    await page.waitForSelector("#s-dashboard.on", { timeout: 3000 });
+  }
+  await browser.close();
+  const ok = errors.length === 0 && view === "s-settings" && back;
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "opened-on-screen", JSON.stringify({ view, back, errors }));
+}
+
 /* Bot step: choosing a forum topic saves it as the destination. */
 async function runBot() {
   const browser = await chromium.launch({ executablePath: exe });
@@ -816,4 +851,5 @@ if (require.main === module) (async () => {
   await runMains2();
   await runMqtt();
   await runSystem();
+  await runOpenedOnScreen();
 })().catch(e => { console.error(e); process.exit(1); });
