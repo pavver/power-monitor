@@ -16,10 +16,11 @@ mod assets;
 mod build;
 mod label;
 pub mod captcha;
+pub mod sessions;
 mod device;
 pub mod relay;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -44,6 +45,8 @@ pub const ANSWER: Duration = Duration::from_secs(95);
 /// A device that polled this recently is in a session.
 pub const ONLINE: Duration = Duration::from_secs(40);
 pub(crate) const ADMIN_COOKIE: &str = "svitlo_admin";
+/// The admin's logins (see `sessions`), in the data directory.
+const SESSIONS_FILE: &str = "admin-sessions.json";
 pub const DEVICE_COOKIE: &str = "svitlo_device";
 
 pub struct Config {
@@ -89,7 +92,7 @@ struct Inner {
     config: Config,
     devices: Mutex<HashMap<String, Device>>,
     links: Mutex<HashMap<String, Arc<Link>>>,
-    admins: Mutex<HashSet<String>>,
+    admins: Mutex<sessions::Sessions>,
     captchas: Mutex<captcha::Challenges>,
     /// Lets a build script fetch a device's build (`/build/{id}`).
     build_token: String,
@@ -107,12 +110,18 @@ impl App {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         let build_token = build::token(config.data.as_deref());
+        let admins = config
+            .data
+            .as_ref()
+            .and_then(|dir| std::fs::read(dir.join(SESSIONS_FILE)).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
         Self(Arc::new(Inner {
             build_token,
             config,
             devices: Mutex::new(devices),
             links: Mutex::default(),
-            admins: Mutex::default(),
+            admins: Mutex::new(admins),
             captchas: Mutex::default(),
         }))
     }
@@ -178,8 +187,33 @@ impl App {
     }
 
     pub(crate) fn is_admin(&self, headers: &HeaderMap) -> bool {
-        cookie(headers, ADMIN_COOKIE)
-            .is_some_and(|token| self.0.admins.lock().unwrap().contains(token))
+        let Some(token) = cookie(headers, ADMIN_COOKIE) else {
+            return false;
+        };
+        let checked = self.0.admins.lock().unwrap().check(&sha256(token), unix_now());
+        if checked.changed {
+            self.save_sessions();
+        }
+        checked.valid
+    }
+
+    /// A new login: its token for the cookie.
+    pub(crate) fn open_admin_session(&self) -> String {
+        let token = random_hex(16);
+        self.0.admins.lock().unwrap().open(sha256(&token), unix_now());
+        self.save_sessions();
+        token
+    }
+
+    fn save_sessions(&self) {
+        let Some(dir) = &self.0.config.data else {
+            return;
+        };
+        let json = serde_json::to_vec(&*self.0.admins.lock().unwrap()).unwrap_or_default();
+        let temp = dir.join("admin-sessions.json.tmp");
+        if let Err(error) = std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, dir.join(SESSIONS_FILE))) {
+            eprintln!("saving admin sessions: {error}");
+        }
     }
 }
 

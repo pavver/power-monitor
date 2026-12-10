@@ -1600,6 +1600,25 @@ async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
 }
 
 #[tokio::test]
+async fn an_admin_stays_logged_in_across_browser_and_server_restarts() {
+    let dir = data_dir();
+    let app = App::new(config(dir.clone()));
+    let (id, answer) = captcha(&app).await;
+    let (_, headers, _) = call(&app, login(&format!("password=correct+horse+battery&captcha_id={id}&captcha={answer}"))).await;
+    let set = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(set.contains("Max-Age=34560000"), "the browser keeps it after closing: {set}");
+    let cookies = set.split(';').next().unwrap().to_string();
+    let stored = std::fs::read_to_string(dir.join("admin-sessions.json")).unwrap();
+    assert!(!stored.contains(cookies.split('=').nth(1).unwrap()), "only the token's hash is stored");
+
+    let restarted = App::new(config(dir));
+    let (status, _, _) = call(&restarted, browser("GET", "/admin/api/devices", &cookies, "")).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(&restarted, browser("GET", "/admin/api/devices", "svitlo_admin=forged", "")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
     let dir = data_dir();
     let app = App::new(config(dir.clone()));

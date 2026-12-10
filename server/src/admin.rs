@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::relay::device_status;
-use crate::{random_hex, same, sha256, unix_now, App, ADMIN_COOKIE, DEVICE_COOKIE};
+use crate::{same, sha256, unix_now, App, ADMIN_COOKIE, DEVICE_COOKIE};
 
 /// `router` with the admin's calls.
 pub(crate) fn routes(router: Router<App>) -> Router<App> {
@@ -112,9 +112,9 @@ async fn login(State(app): State<App>, Form(form): Form<LoginForm>) -> Response 
             serde_json::json!({ "field": field, "error": error }),
         );
     }
-    let token = random_hex(16);
-    app.0.admins.lock().unwrap().insert(token.clone());
-    let cookie = format!("{ADMIN_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Lax");
+    let token = app.open_admin_session();
+    let max_age = crate::sessions::COOKIE_MAX_AGE_S;
+    let cookie = format!("{ADMIN_COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax");
     ([(header::SET_COOKIE, cookie)], ok()).into_response()
 }
 
