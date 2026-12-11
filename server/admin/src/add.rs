@@ -28,27 +28,31 @@ const PRESET: [(&str, &str, &str, bool, Option<&str>); 11] = [
     ("mqtt_password", "Пароль MQTT", "Пароль MQTT, типовий", true, None),
 ];
 
-/// What the add form holds until it is sent.
+/// What the add form holds until it is sent: made by the screen, shared
+/// by the button on the side and the form where the panel goes.
 #[derive(Clone, Copy)]
-struct Draft {
+pub struct Draft {
     label: RwSignal<String>,
     note: RwSignal<String>,
     top: RwSignal<String>,
     bottom: RwSignal<String>,
     mains2: RwSignal<bool>,
+    /// Mains 1, mains 2, battery.
+    pins: [RwSignal<String>; 3],
     preset: [RwSignal<String>; 11],
     mqtt_enabled: RwSignal<bool>,
     error: RwSignal<Option<String>>,
 }
 
 impl Draft {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             label: RwSignal::new(String::new()),
             note: RwSignal::new(String::new()),
             top: RwSignal::new(String::new()),
             bottom: RwSignal::new(String::new()),
             mains2: RwSignal::new(false),
+            pins: std::array::from_fn(|_| RwSignal::new(String::new())),
             preset: std::array::from_fn(|_| RwSignal::new(String::new())),
             mqtt_enabled: RwSignal::new(false),
             error: RwSignal::new(None),
@@ -62,6 +66,9 @@ impl Draft {
         self.top.set(given("DIVIDER_TOP_OHM").unwrap_or_default());
         self.bottom.set(given("DIVIDER_BOTTOM_OHM").unwrap_or_default());
         self.mains2.set(given("MAINS2").as_deref() == Some("1"));
+        for (name, field) in ["PIN_MAINS1", "PIN_MAINS2", "PIN_BATTERY"].into_iter().zip(self.pins) {
+            field.set(given(name).unwrap_or_default());
+        }
         self.mqtt_enabled.set(given("MQTT_ENABLED").as_deref() == Some("1"));
         for ((name, ..), field) in PRESET.iter().zip(self.preset) {
             field.set(given(name).unwrap_or_default());
@@ -69,7 +76,7 @@ impl Draft {
     }
 
     fn clear(self) {
-        for field in [self.label, self.note, self.top, self.bottom].into_iter().chain(self.preset) {
+        for field in [self.label, self.note, self.top, self.bottom].into_iter().chain(self.pins).chain(self.preset) {
             field.set(String::new());
         }
         self.mains2.set(false);
@@ -78,14 +85,23 @@ impl Draft {
     }
 
     /// Adds a device, or with `rebuilding` changes that device's build.
-    async fn send(self, admin: Admin, open: RwSignal<bool>) -> ActionResult {
+    async fn send(self, admin: Admin) -> ActionResult {
         let rebuilding = admin.rebuilding.get_untracked();
         let (label, note) = (self.label.get_untracked(), self.note.get_untracked());
         let (top, bottom) = (self.top.get_untracked(), self.bottom.get_untracked());
         let mains2 = if self.mains2.get_untracked() { "1" } else { "" };
         let preset: Vec<String> = self.preset.iter().map(|field| field.get_untracked()).collect();
         let mqtt_enabled = if self.mqtt_enabled.get_untracked() { "1" } else { "" };
-        let mut params = vec![("divider_top_ohm", top.as_str()), ("divider_bottom_ohm", bottom.as_str()), ("mains2", mains2), ("mqtt_enabled", mqtt_enabled)];
+        let [pin_mains1, pin_mains2, pin_battery] = self.pins.map(|field| field.get_untracked());
+        let mut params = vec![
+            ("divider_top_ohm", top.as_str()),
+            ("divider_bottom_ohm", bottom.as_str()),
+            ("mains2", mains2),
+            ("pin_mains1", pin_mains1.as_str()),
+            ("pin_mains2", pin_mains2.as_str()),
+            ("pin_battery", pin_battery.as_str()),
+            ("mqtt_enabled", mqtt_enabled),
+        ];
         if rebuilding.is_none() {
             params.extend([("label", label.as_str()), ("note", note.as_str())]);
         }
@@ -94,7 +110,7 @@ impl Draft {
         match api::post(&url, &params).await {
             Reply::Ok(body) => {
                 self.clear();
-                open.set(false);
+                admin.building.set(false);
                 admin.rebuilding.set(None);
                 if let Some(id) = body.get("id").and_then(|id| id.as_str()) {
                     admin.opening.set(None);
@@ -116,31 +132,40 @@ impl Draft {
     }
 }
 
-/// The "add a device" button, and its form once pressed.
+/// The "add a device" button on the side: its form opens where the panel goes.
 #[component]
-pub fn AddDevice(admin: Admin) -> impl IntoView {
-    let open = RwSignal::new(false);
-    let draft = Draft::new();
+pub fn AddButton(admin: Admin, draft: Draft) -> impl IntoView {
+    view! {
+        <div class="admin-actions admin-add-button">
+            <ActionButton
+                text=Signal::stored("Додати пристрій".to_string())
+                on_click=AsyncAction::new(move |()| {
+                    draft.clear();
+                    admin.rebuilding.set(None);
+                    admin.building.set(true);
+                    admin.collapse_if_narrow();
+                    async move { ActionResult::Success }
+                })
+            />
+        </div>
+    }
+}
+
+/// The form adding a device, or changing an added one's build, in place of
+/// the panel (which stays loaded behind it).
+#[component]
+pub fn BuildForm(admin: Admin, draft: Draft) -> impl IntoView {
     // "Змінити збірку" on a card: the form, filled with that device's build.
     Effect::new(move |_| {
         let Some(id) = admin.rebuilding.get() else { return };
         let env = admin.devices.with_untracked(|devices| devices.iter().find(|d| d.id == id).and_then(|d| d.build.clone()).map(|b| b.env));
         draft.fill(&env.unwrap_or_default());
-        open.set(true);
+        admin.building.set(true);
+        admin.collapse_if_narrow();
     });
     view! {
-        {move || if !open.get() {
-            view! {
-                <div class="admin-actions admin-add">
-                    <ActionButton
-                        text=Signal::stored("Додати пристрій".to_string())
-                        on_click=AsyncAction::new(move |()| {
-                            open.set(true);
-                            async move { ActionResult::Success }
-                        })
-                    />
-                </div>
-            }.into_any()
+        {move || if !admin.building.get() {
+            ().into_any()
         } else {
             let rebuilding = admin.rebuilding.get();
             let title = rebuilding.as_ref().map_or("Новий пристрій".to_string(), |id| format!("Збірка пристрою {id}"));
@@ -155,6 +180,7 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                 <p class="admin-muted admin-small">"Діє з наступної прошивки: зберіть її заново і оновіть пристрій. Вшите діє, поки власник не збереже своє на панелі."</p>
             });
             view! {
+                <div class="admin-form-area">
                 <div class="admin-card admin-add">
                     <span class="admin-devhead-title">{title}</span>
                     {hint}
@@ -176,17 +202,18 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                             />
                         })
                     />
+                    <PinFields draft/>
                     <PresetFields draft initially_open=rebuilding.is_some()/>
                     <div class="admin-actions">
                         <ActionButton
                             text=Signal::stored(send.to_string())
-                            on_click=AsyncAction::new(move |()| draft.send(admin, open))
+                            on_click=AsyncAction::new(move |()| draft.send(admin))
                         />
                         <ActionButton
                             text=Signal::stored("Скасувати".to_string())
                             on_click=AsyncAction::new(move |()| {
                                 draft.clear();
-                                open.set(false);
+                                admin.building.set(false);
                                 admin.rebuilding.set(None);
                                 async move { ActionResult::Success }
                             })
@@ -196,8 +223,43 @@ pub fn AddDevice(admin: Admin) -> impl IntoView {
                         <Banner tone=Tone::Error text=Signal::stored(error)/>
                     })}
                 </div>
+                </div>
             }.into_any()
         }}
+    }
+}
+
+/// The boards the project has: mains 1, mains 2, battery.
+const BOARDS: [(&str, [&str; 3]); 2] = [("Макетка", ["4", "27", "34"]), ("KiCad", ["13", "35", "36"])];
+
+/// The ESP32 pins the board wires, typed or taken from a known board.
+#[component]
+fn PinFields(draft: Draft) -> impl IntoView {
+    let boards = BOARDS
+        .iter()
+        .map(|&(name, pins)| view! {
+            <ActionButton
+                text=Signal::stored(name.to_string())
+                on_click=AsyncAction::new(move |()| {
+                    for (field, pin) in draft.pins.iter().zip(pins) {
+                        field.set(pin.to_string());
+                    }
+                    async move { ActionResult::Success }
+                })
+            />
+        })
+        .collect_view();
+    let [mains1, mains2, battery] = draft.pins;
+    view! {
+        <label class="admin-label">"Піни ESP32 (порожньо — як на макетці)"</label>
+        <div class="admin-actions">{boards}</div>
+        <label class="admin-label">"Мережа 1, GPIO"</label>
+        <TextField value=mains1 placeholder=Signal::stored("4".to_string()) label="Пін мережі 1"/>
+        <label class="admin-label">"Мережа 2, GPIO"</label>
+        <TextField value=mains2 placeholder=Signal::stored("27".to_string()) label="Пін мережі 2"/>
+        <label class="admin-label">"Акумулятор (ADC1), GPIO"</label>
+        <TextField value=battery placeholder=Signal::stored("34".to_string()) label="Пін акумулятора"/>
+        <p class="admin-muted admin-small">"Кожен вхід мережі підтягується до 3.3 В резистором на платі (100 кОм), вбудована підтяжка не вмикається."</p>
     }
 }
 

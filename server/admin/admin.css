@@ -214,8 +214,34 @@ html, body {
   box-shadow: none;
 }
 
-.admin-add {
+.admin-add,
+.admin-add-button {
   margin: var(--op-dim-pad-tight);
+}
+
+/* The add and build form, where the panel goes; the panel stays loaded behind it. */
+.admin-form-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--op-dim-pad-card);
+  box-sizing: border-box;
+}
+
+.admin-form-area .admin-add {
+  max-width: calc(var(--op-du) * 160);
+  margin: 0 auto;
+}
+
+.admin-panel-slot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-panel-slot.admin-hidden {
+  display: none;
 }
 
 /* The preset's fields keep the form's rhythm inside their section. */

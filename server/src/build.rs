@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use std::collections::{BTreeMap, HashMap};
 
 use power_core::build::Build;
+use power_core::pins::Pins;
 use power_core::preset::{self, Preset};
 use power_core::remote::{Identity, Server};
 use power_core::settings::Divider;
@@ -37,12 +38,15 @@ pub(crate) struct Parts {
     divider: Option<(u32, u32)>,
     #[serde(default)]
     mains2: bool,
+    /// Mains 1, mains 2, battery; `None`: the breadboard's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pins: Option<(u8, u8, u8)>,
     /// The preset's variables that were given, by name; checked when given.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     preset: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct AddForm {
     #[serde(default)]
     label: String,
@@ -54,6 +58,12 @@ struct AddForm {
     divider_bottom_ohm: String,
     #[serde(default)]
     mains2: String,
+    #[serde(default)]
+    pin_mains1: String,
+    #[serde(default)]
+    pin_mains2: String,
+    #[serde(default)]
+    pin_battery: String,
     /// The preset's variables, as lower-case fields (`wifi_ssid`, …).
     #[serde(flatten)]
     rest: HashMap<String, String>,
@@ -72,10 +82,17 @@ impl Parts {
                 Some((divider.top_ohm(), divider.bottom_ohm()))
             }
         };
+        let pins = Pins::built_in(field(&form.pin_mains1).as_deref(), field(&form.pin_mains2).as_deref(), field(&form.pin_battery).as_deref())?;
+        let pins = (pins != Pins::BREADBOARD).then(|| (pins.mains1(), pins.mains2(), pins.battery()));
         let given = |name: &str| form.rest.get(&name.to_lowercase()).map(String::as_str).filter(|v| !v.trim().is_empty());
         Preset::from_vars(given)?;
         let preset = preset::VARIABLES.iter().filter_map(|&name| Some((name.to_string(), given(name)?.to_string()))).collect();
-        Ok(Self { divider, mains2: form.mains2 == "1", preset })
+        Ok(Self { divider, mains2: form.mains2 == "1", pins, preset })
+    }
+
+    /// Kept checked, so they stay valid.
+    fn pins(&self) -> Pins {
+        self.pins.and_then(|(mains1, mains2, battery)| Pins::new(mains1, mains2, battery).ok()).unwrap_or_default()
     }
 
     fn preset(&self) -> Preset {
@@ -94,6 +111,7 @@ pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Bui
         identity: Identity { id: id.to_string(), secret: secret.clone() },
         divider,
         mains2: parts.mains2,
+        pins: parts.pins(),
         preset: parts.preset(),
     })
 }
@@ -205,13 +223,13 @@ mod tests {
     use super::*;
 
     fn form(top: &str, bottom: &str, mains2: &str) -> AddForm {
-        AddForm { label: String::new(), note: String::new(), divider_top_ohm: top.into(), divider_bottom_ohm: bottom.into(), mains2: mains2.into(), rest: HashMap::new() }
+        AddForm { divider_top_ohm: top.into(), divider_bottom_ohm: bottom.into(), mains2: mains2.into(), ..AddForm::default() }
     }
 
     #[test]
     fn parts_take_both_divider_fields_or_neither() {
-        assert_eq!(Parts::from_form(&form("", "", "")), Ok(Parts { divider: None, mains2: false, preset: BTreeMap::new() }));
-        assert_eq!(Parts::from_form(&form(" 268600 ", "10000", "1")), Ok(Parts { divider: Some((268_600, 10_000)), mains2: true, preset: BTreeMap::new() }));
+        assert_eq!(Parts::from_form(&form("", "", "")), Ok(Parts { divider: None, mains2: false, pins: None, preset: BTreeMap::new() }));
+        assert_eq!(Parts::from_form(&form(" 268600 ", "10000", "1")), Ok(Parts { divider: Some((268_600, 10_000)), mains2: true, pins: None, preset: BTreeMap::new() }));
         assert!(Parts::from_form(&form("268600", "", "")).is_err());
         assert!(Parts::from_form(&form("0", "10000", "")).is_err());
     }
@@ -220,7 +238,7 @@ mod tests {
     fn a_self_registered_device_has_no_build() {
         let server = Server::parse("https://iot.example.com").unwrap();
         assert_eq!(build_of("0123456789abcdef", &Device::default(), &server), None);
-        let added = Device { secret: Some("a".repeat(32)), build: Some(Parts { divider: Some((268_600, 10_000)), mains2: true, preset: BTreeMap::new() }), ..Device::default() };
+        let added = Device { secret: Some("a".repeat(32)), build: Some(Parts { divider: Some((268_600, 10_000)), mains2: true, pins: None, preset: BTreeMap::new() }), ..Device::default() };
         let build = build_of("0123456789abcdef", &added, &server).unwrap();
         assert_eq!((build.identity.secret.len(), build.mains2, build.divider.map(|d| d.top_ohm())), (32, true, Some(268_600)));
     }

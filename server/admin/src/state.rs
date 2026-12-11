@@ -61,6 +61,8 @@ pub struct Admin {
     pub labelling: RwSignal<Option<String>>,
     /// The added device whose build is being changed in the add form.
     pub rebuilding: RwSignal<Option<String>>,
+    /// The add (or build) form is open, where the panel goes.
+    pub building: RwSignal<bool>,
     pub label_draft: RwSignal<String>,
     pub note_draft: RwSignal<String>,
     pub forget_open: RwSignal<bool>,
@@ -93,6 +95,7 @@ impl Admin {
             build_token: RwSignal::new(None),
             labelling: RwSignal::new(None),
             rebuilding: RwSignal::new(None),
+            building: RwSignal::new(false),
             label_draft: RwSignal::new(String::new()),
             note_draft: RwSignal::new(String::new()),
             forget_open: RwSignal::new(false),
@@ -148,7 +151,7 @@ impl Admin {
         }
     }
 
-    fn collapse_if_narrow(self) {
+    pub fn collapse_if_narrow(self) {
         if self.is_narrow.get_untracked() {
             self.side_collapsed.set(true);
         }

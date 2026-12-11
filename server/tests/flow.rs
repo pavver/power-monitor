@@ -1732,3 +1732,22 @@ async fn the_poll_of_a_device_that_restarted_takes_nothing_for_it() {
     let (status, _, body) = browser_side.await.unwrap();
     assert_eq!((status, body.as_slice()), (StatusCode::OK, b"fresh".as_slice()));
 }
+
+#[tokio::test]
+async fn the_boards_pins_go_into_the_build_and_a_wrong_one_is_refused() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "pin_mains1=13&pin_mains2=35&pin_battery=36").await;
+    let env: Vec<(String, String)> = serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    assert_eq!(env[3..], [("PIN_MAINS1".to_string(), "13".to_string()), ("PIN_MAINS2".into(), "35".into()), ("PIN_BATTERY".into(), "36".into())]);
+    // The breadboard's are what a build without pins has.
+    let change = |form: &str| browser("POST", &format!("/admin/devices/{id}/build"), &cookies, form.to_string());
+    assert_eq!(call(&app, change("pin_mains1=4&pin_mains2=27&pin_battery=34")).await.0, StatusCode::OK);
+    let env: Vec<(String, String)> = serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    assert_eq!(env.len(), 3, "{env:?}");
+    for (form, error) in [("pin_mains1=13", "задайте всі три"), ("pin_mains1=12&pin_mains2=35&pin_battery=36", "PIN_MAINS1: GPIO12")] {
+        let (status, _, body) = call(&app, change(form)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(json(&body)["error"].as_str().unwrap().starts_with(error), "{}", String::from_utf8_lossy(&body));
+    }
+}

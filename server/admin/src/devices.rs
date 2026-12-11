@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use operator_ui::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::add::{AddDevice, BuildButton, BuildInfo};
+use crate::add::{AddButton, BuildButton, BuildForm, BuildInfo, Draft};
 use crate::label::{LabelButton, LabelForm, Note};
 use crate::model::DeviceItem;
 use crate::panel;
@@ -12,10 +12,11 @@ use crate::state::Admin;
 
 #[component]
 pub fn DevicesScreen(admin: Admin) -> impl IntoView {
+    let draft = Draft::new();
     view! {
         <div class="admin-workspace" data-narrow=move || admin.is_narrow.get().then_some("")>
             <SidePanel title=Signal::stored("Пристрої".to_string()) collapsed=admin.side_collapsed width=85.0>
-                <AddDevice admin/>
+                <AddButton admin draft/>
                 <LabelForm admin/>
                 {move || {
                     let list = admin.devices.get();
@@ -44,7 +45,10 @@ pub fn DevicesScreen(admin: Admin) -> impl IntoView {
                 }}
             </SidePanel>
             <div class="admin-panel-container">
-                <PanelArea admin/>
+                <BuildForm admin draft/>
+                <div class="admin-panel-slot" class:admin-hidden=move || admin.building.get()>
+                    <PanelArea admin/>
+                </div>
             </div>
         </div>
     }

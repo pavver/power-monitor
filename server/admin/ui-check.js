@@ -218,6 +218,7 @@ async function setupRoutes(page, state) {
       const env = device.build.env.slice(0, 3);
       if (form.get("divider_top_ohm")) env.push(["DIVIDER_TOP_OHM", form.get("divider_top_ohm")], ["DIVIDER_BOTTOM_OHM", form.get("divider_bottom_ohm")]);
       if (form.get("mains2") === "1") env.push(["MAINS2", "1"]);
+      for (const name of ["pin_mains1", "pin_mains2", "pin_battery"]) if (form.get(name)) env.push([name.toUpperCase(), form.get(name)]);
       for (const name of PRESET_FIELDS) if (form.get(name)) env.push([name.toUpperCase(), form.get(name)]);
       device.build = { env, command: env.map(([k, v]) => `${k}=${v}`).join(" ") + " ./flash.sh --image" };
       return json(200, { id: device.id });
@@ -648,21 +649,29 @@ async function run() {
   const rebuildFields = page.locator(".admin-add input.op-field-input");
   const shown = await rebuildFields.evaluateAll(inputs => inputs.map(i => i.value));
   // No label or note here: the divider first, then the preset, filled from the build.
-  if (shown[0] !== "268600" || shown[1] !== "10000" || shown[2] !== "Home" || shown[3] !== "12312312") {
+  // The divider, the pins (none: the breadboard's), then the preset.
+  if (shown[0] !== "268600" || shown[1] !== "10000" || shown.slice(2, 5).join() !== ",," || shown[5] !== "Home" || shown[6] !== "12312312") {
     throw new Error(`the form is not filled from the build: ${JSON.stringify(shown)}`);
   }
   await page.waitForTimeout(2500); // a refresh in between keeps what was typed
-  await rebuildFields.nth(4).fill("123456789:AAHabcdefghijklmnopqrstuvwxyz0123");
-  await rebuildFields.nth(5).fill("-5341119753");
+  await page.locator(".admin-add button:has-text('KiCad')").click();
+  await rebuildFields.nth(7).fill("123456789:AAHabcdefghijklmnopqrstuvwxyz0123");
+  await rebuildFields.nth(8).fill("-5341119753");
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(OUT, "15e-rebuild-form.png") });
   await page.locator(".admin-add button:has-text('Зберегти')").click();
   await page.waitForSelector(".admin-add .admin-devhead-title:has-text('Збірка пристрою')", { state: "detached", timeout: 5000 });
   const r = state.rebuilt || {};
-  if (r.divider_top_ohm !== "268600" || r.mains2 !== "1" || r.wifi_ssid !== "Home" || r.bot_chat_id !== "-5341119753" || "label" in r) {
+  if (r.divider_top_ohm !== "268600" || r.mains2 !== "1" || r.wifi_ssid !== "Home" || r.bot_chat_id !== "-5341119753" || "label" in r
+    || [r.pin_mains1, r.pin_mains2, r.pin_battery].join() !== "13,35,36") {
     throw new Error(`the rebuild sent: ${JSON.stringify(r)}`);
   }
   if ((await page.locator(".admin-dev-card", { hasText: "Щиток у гаражі" }).count()) !== 1) throw new Error("the rebuild lost the note");
+  // Changed again, the form shows the pins the build has now.
+  await page.locator(".admin-dev-card", { hasText: "Щиток у гаражі" }).locator("button:has-text('Змінити збірку')").click();
+  const again = await page.locator(".admin-add input.op-field-input").evaluateAll(inputs => inputs.map(i => i.value));
+  if (again.slice(2, 5).join() !== "13,35,36") throw new Error(`the pins are not filled from the build: ${JSON.stringify(again)}`);
+  await page.locator(".admin-add button:has-text('Скасувати')").click();
   await (await page.waitForSelector("button:has-text('Додати пристрій')")).click();
   if ((await page.locator(".admin-add input.op-field-input").first().inputValue()) !== "") throw new Error("the add form kept the rebuild's values");
   await page.locator(".admin-add button:has-text('Скасувати')").click();
