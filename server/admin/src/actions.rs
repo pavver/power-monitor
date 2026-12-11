@@ -27,9 +27,14 @@ impl Admin {
     pub async fn login(self) -> ActionResult {
         let password = self.password.get_untracked();
         self.login_error.set(None);
-        let altcha = altcha_payload().await.ok().and_then(|payload| payload.as_string()).unwrap_or_default();
+        let altcha = altcha_payload()
+            .await
+            .ok()
+            .and_then(|payload| payload.as_string())
+            .unwrap_or_default();
         if altcha.is_empty() {
-            let error = "Браузер не пройшов перевірку. Оновіть сторінку й спробуйте ще раз.".to_string();
+            let error =
+                "Браузер не пройшов перевірку. Оновіть сторінку й спробуйте ще раз.".to_string();
             self.login_error.set(Some(error.clone()));
             return ActionResult::Error(Some(error));
         }

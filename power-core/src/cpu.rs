@@ -51,7 +51,9 @@ pub fn load(before: &Snapshot, after: &Snapshot, cores: usize) -> Option<Load> {
         let task = after.tasks.iter().find(|t| t.idle_of == Some(core))?;
         tasks.iter().find(|(id, _)| *id == task.id).map(|(_, p)| *p)
     };
-    let cores = (0..cores).map(|core| 100.0 - idle(core).unwrap_or(100.0)).collect();
+    let cores = (0..cores)
+        .map(|core| 100.0 - idle(core).unwrap_or(100.0))
+        .collect();
     Some(Load { cores, tasks })
 }
 
@@ -65,8 +67,22 @@ mod tests {
 
     #[test]
     fn shares_of_the_interval() {
-        let before = Snapshot { total: 1_000, tasks: vec![task(1, Some(0), 500), task(2, Some(1), 0), task(3, None, 100)] };
-        let after = Snapshot { total: 2_000, tasks: vec![task(1, Some(0), 1_250), task(2, Some(1), 1_000), task(3, None, 350)] };
+        let before = Snapshot {
+            total: 1_000,
+            tasks: vec![
+                task(1, Some(0), 500),
+                task(2, Some(1), 0),
+                task(3, None, 100),
+            ],
+        };
+        let after = Snapshot {
+            total: 2_000,
+            tasks: vec![
+                task(1, Some(0), 1_250),
+                task(2, Some(1), 1_000),
+                task(3, None, 350),
+            ],
+        };
         let load = load(&before, &after, 2).unwrap();
         assert_eq!(load.cores, vec![25.0, 0.0]);
         assert_eq!(load.tasks, vec![(1, 75.0), (2, 100.0), (3, 25.0)]);
@@ -74,8 +90,14 @@ mod tests {
 
     #[test]
     fn counters_that_wrapped() {
-        let before = Snapshot { total: u32::MAX - 99, tasks: vec![task(1, Some(0), u32::MAX - 9)] };
-        let after = Snapshot { total: 100, tasks: vec![task(1, Some(0), 40)] };
+        let before = Snapshot {
+            total: u32::MAX - 99,
+            tasks: vec![task(1, Some(0), u32::MAX - 9)],
+        };
+        let after = Snapshot {
+            total: 100,
+            tasks: vec![task(1, Some(0), 40)],
+        };
         let load = load(&before, &after, 1).unwrap();
         assert_eq!(load.tasks, vec![(1, 25.0)]);
         assert_eq!(load.cores, vec![75.0]);
@@ -83,21 +105,36 @@ mod tests {
 
     #[test]
     fn a_task_born_in_between_has_no_share_yet() {
-        let before = Snapshot { total: 0, tasks: vec![task(1, Some(0), 0)] };
-        let after = Snapshot { total: 100, tasks: vec![task(1, Some(0), 100), task(9, None, 30)] };
+        let before = Snapshot {
+            total: 0,
+            tasks: vec![task(1, Some(0), 0)],
+        };
+        let after = Snapshot {
+            total: 100,
+            tasks: vec![task(1, Some(0), 100), task(9, None, 30)],
+        };
         assert_eq!(load(&before, &after, 1).unwrap().tasks, vec![(1, 100.0)]);
     }
 
     #[test]
     fn no_time_no_load() {
-        let same = Snapshot { total: 5, tasks: vec![] };
+        let same = Snapshot {
+            total: 5,
+            tasks: vec![],
+        };
         assert_eq!(load(&same, &same, 2), None);
     }
 
     #[test]
     fn a_core_without_its_idle_task_counts_as_idle() {
-        let before = Snapshot { total: 0, tasks: vec![] };
-        let after = Snapshot { total: 10, tasks: vec![] };
+        let before = Snapshot {
+            total: 0,
+            tasks: vec![],
+        };
+        let after = Snapshot {
+            total: 10,
+            tasks: vec![],
+        };
         assert_eq!(load(&before, &after, 2).unwrap().cores, vec![0.0, 0.0]);
     }
 }

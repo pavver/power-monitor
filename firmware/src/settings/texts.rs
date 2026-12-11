@@ -20,9 +20,13 @@ struct TplNvsLib<'a>(&'a EspNvs<NvsDefault>);
 
 impl Library for TplNvsLib<'_> {
     fn read(&self, name: &str, with: &mut dyn FnMut(&str)) -> bool {
-        let Ok(Some(len)) = self.0.str_len(name) else { return false; };
+        let Ok(Some(len)) = self.0.str_len(name) else {
+            return false;
+        };
         let mut buf = vec![0u8; len];
-        let Ok(Some(stored)) = self.0.get_str(name, &mut buf) else { return false; };
+        let Ok(Some(stored)) = self.0.get_str(name, &mut buf) else {
+            return false;
+        };
         with(stored);
         true
     }
@@ -66,8 +70,11 @@ impl Settings {
                 let mut autos = Vec::new();
                 let lib = TplNvsLib(tpl);
                 for i in 0..n {
-                    if let Some(form) = read(auto, &format!("a{i}"), |s| Ok::<_, ()>(s.to_string())) {
-                        if let Ok(a) = texts::automation_from_form(&form, &lib, &|name| tmpls.contains(name)) {
+                    if let Some(form) = read(auto, &format!("a{i}"), |s| Ok::<_, ()>(s.to_string()))
+                    {
+                        if let Ok(a) =
+                            texts::automation_from_form(&form, &lib, &|name| tmpls.contains(name))
+                        {
                             autos.push(a);
                         }
                     }
@@ -91,7 +98,10 @@ impl Settings {
         let tpl = self.tpl.lock().unwrap();
         let len = tpl.str_len(name).ok().flatten()?;
         let mut buf = vec![0u8; len];
-        tpl.get_str(name, &mut buf).ok().flatten().map(|s| s.to_string())
+        tpl.get_str(name, &mut buf)
+            .ok()
+            .flatten()
+            .map(|s| s.to_string())
     }
 
     /// Checks whether a template name exists.
@@ -132,7 +142,10 @@ impl Settings {
                 loaded.push((n.clone(), text));
             }
         }
-        let tpl_refs: Vec<(&str, &str)> = loaded.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let tpl_refs: Vec<(&str, &str)> = loaded
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
         let autos = self.automations.read().unwrap();
         if let Err(e) = texts::check_delete_template(name, tpl_refs, &*autos) {
             return Ok(Err(e));
@@ -155,11 +168,18 @@ impl Settings {
 
     /// Returns the current automations and generation counter.
     pub fn automations_with_gen(&self) -> (Vec<Automation>, u32) {
-        (self.automations.read().unwrap().clone(), self.auto_generation.load(Ordering::Relaxed))
+        (
+            self.automations.read().unwrap().clone(),
+            self.auto_generation.load(Ordering::Relaxed),
+        )
     }
 
     /// Parses and saves an automation (updating an existing index or adding a new rule).
-    pub fn save_automation(&self, index: Option<usize>, form: &str) -> anyhow::Result<Result<(), TextsError>> {
+    pub fn save_automation(
+        &self,
+        index: Option<usize>,
+        form: &str,
+    ) -> anyhow::Result<Result<(), TextsError>> {
         let auto = match texts::automation_from_form(form, self, &|n| self.has_template(n)) {
             Ok(a) => a,
             Err(e) => return Ok(Err(e)),
@@ -235,7 +255,11 @@ impl Settings {
 
     /// Last saved live status message state, if any.
     pub fn live(&self) -> Option<Live> {
-        read(&self.nvs.lock().unwrap(), STATUS_LIVE, texts::live_from_form)
+        read(
+            &self.nvs.lock().unwrap(),
+            STATUS_LIVE,
+            texts::live_from_form,
+        )
     }
 
     /// Saves or clears the live status message state in NVS.
@@ -259,7 +283,9 @@ impl Library for Settings {
         let mut buf;
         {
             let tpl = self.tpl.lock().unwrap();
-            let Ok(Some(len)) = tpl.str_len(name) else { return false; };
+            let Ok(Some(len)) = tpl.str_len(name) else {
+                return false;
+            };
             buf = vec![0u8; len];
             if tpl.get_str(name, &mut buf).ok().flatten().is_none() {
                 return false;
@@ -286,9 +312,11 @@ fn migrate(
     tmpls: &Templates,
     automations: u32,
 ) -> anyhow::Result<()> {
-    let stored = |store: &EspNvs<NvsDefault>, key: &str| read(store, key, |s| Ok::<_, ()>(s.to_string()));
+    let stored =
+        |store: &EspNvs<NvsDefault>, key: &str| read(store, key, |s| Ok::<_, ()>(s.to_string()));
     for name in tmpls.names() {
-        if let Some(text) = stored(tpl, name).and_then(|text| texts::migrate::template(name, &text)) {
+        if let Some(text) = stored(tpl, name).and_then(|text| texts::migrate::template(name, &text))
+        {
             tpl.set_str(name, &text)?;
         }
     }
@@ -298,7 +326,9 @@ fn migrate(
             auto.set_str(&key, &form)?;
         }
     }
-    if let Some(form) = stored(nvs, STATUS_CFG).and_then(|form| texts::migrate::status_config(&form)) {
+    if let Some(form) =
+        stored(nvs, STATUS_CFG).and_then(|form| texts::migrate::status_config(&form))
+    {
         nvs.set_str(STATUS_CFG, &form)?;
     }
     Ok(())

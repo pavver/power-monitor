@@ -29,8 +29,8 @@ use std::time::Duration;
 
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::hal::reset::ResetReason;
+use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use power_core::power::{Kept, Line};
 use power_core::reset::{self, BootAction, Start, QUICK_BOOT_MS};
 
@@ -54,16 +54,40 @@ fn main() -> anyhow::Result<()> {
     clock::apply(&settings.time_zone());
     count_quick_boot(&settings)?;
     let status = Arc::new(Status::new(ota::running()));
-    status.set_telegram(if settings.bot().is_some() { "очікує подій" } else { "бот не налаштовано" });
+    status.set_telegram(if settings.bot().is_some() {
+        "очікує подій"
+    } else {
+        "бот не налаштовано"
+    });
 
     let bms = bms::Bms::start(settings.clone(), keep_bluetooth(&settings)?)?;
     let (mains1, mains2, battery) = pins::take(peripherals.pins);
     let voltmeter = voltmeter::Voltmeter::new(peripherals.adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(&settings)?;
-    sensor::spawn((mains1, mains2), notices.clone(), status.clone(), kept, settings.mains2())?;
-    notifier::spawn(inbox, settings.clone(), status.clone(), bms.clone(), voltmeter.clone(), kept)?;
-    let network = network::start(peripherals.modem, sys_loop, nvs, settings.clone(), status.clone(), notices)?;
+    sensor::spawn(
+        (mains1, mains2),
+        notices.clone(),
+        status.clone(),
+        kept,
+        settings.mains2(),
+    )?;
+    notifier::spawn(
+        inbox,
+        settings.clone(),
+        status.clone(),
+        bms.clone(),
+        voltmeter.clone(),
+        kept,
+    )?;
+    let network = network::start(
+        peripherals.modem,
+        sys_loop,
+        nvs,
+        settings.clone(),
+        status.clone(),
+        notices,
+    )?;
     let remote = remote::Remote::start(settings.clone(), status.clone())?;
     let server = web::start(settings, status, network, bms, voltmeter, remote)?;
     // Up far enough to take another update: keep this image.
@@ -92,7 +116,10 @@ fn kept_power(settings: &Settings) -> anyhow::Result<Kept> {
     let planned = ResetReason::get() == ResetReason::Software;
     let take = |line| Ok::<_, anyhow::Error>(settings.take_kept_power(line)?.filter(|_| planned));
     let mains2 = take(Line::Mains2)?.filter(|_| settings.mains2());
-    Ok(Kept { mains: take(Line::Mains)?, mains2 })
+    Ok(Kept {
+        mains: take(Line::Mains)?,
+        mains2,
+    })
 }
 
 /// Hardware random bytes; true random once the radio is running.
@@ -118,10 +145,17 @@ pub fn mac() -> [u8; 6] {
 /// Only real power-ons count; brownouts and crashes leave the count alone.
 fn count_quick_boot(settings: &Arc<Settings>) -> anyhow::Result<()> {
     let reason = ResetReason::get();
-    let start = if reason == ResetReason::PowerOn { Start::PowerOn } else { Start::Other };
+    let start = if reason == ResetReason::PowerOn {
+        Start::PowerOn
+    } else {
+        Start::Other
+    };
     match reset::on_boot(settings.quick_boots(), start) {
         BootAction::FactoryReset => {
-            log::warn!("factory reset: {} quick start-ups in a row", reset::QUICK_BOOTS_FOR_RESET);
+            log::warn!(
+                "factory reset: {} quick start-ups in a row",
+                reset::QUICK_BOOTS_FOR_RESET
+            );
             settings.factory_reset()?;
             esp_idf_svc::hal::reset::restart();
         }

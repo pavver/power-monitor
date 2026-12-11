@@ -10,7 +10,10 @@ pub struct Outbox<T> {
 
 impl<T> Outbox<T> {
     pub fn new(capacity: usize) -> Self {
-        Self { pending: VecDeque::with_capacity(capacity), capacity }
+        Self {
+            pending: VecDeque::with_capacity(capacity),
+            capacity,
+        }
     }
 
     /// Queues `item`; when full, the oldest one is dropped to make room.
@@ -50,7 +53,11 @@ mod tests {
     use crate::power::{Before, PowerEvent, PowerState};
 
     fn event(at_ms: u64) -> PowerEvent {
-        PowerEvent { state: PowerState::Absent, at_ms, before: Before::StartUp }
+        PowerEvent {
+            state: PowerState::Absent,
+            at_ms,
+            before: Before::StartUp,
+        }
     }
 
     #[test]

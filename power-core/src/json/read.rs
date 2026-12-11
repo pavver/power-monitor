@@ -27,11 +27,18 @@ pub struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     pub fn new(input: &'a mut dyn Read) -> Self {
-        Self { input, peeked: None, depth: 0 }
+        Self {
+            input,
+            peeked: None,
+            depth: 0,
+        }
     }
 
     /// Calls `field` with each key of an object; it must read or skip the value.
-    pub fn object(&mut self, field: &mut dyn FnMut(&mut Self, &str) -> Result<(), Bad>) -> Result<(), Bad> {
+    pub fn object(
+        &mut self,
+        field: &mut dyn FnMut(&mut Self, &str) -> Result<(), Bad>,
+    ) -> Result<(), Bad> {
         self.expect(b'{')?;
         self.nested(|r| {
             if r.after_ws()? == b'}' {
@@ -92,7 +99,8 @@ impl<'a> Reader<'a> {
             }
             b'"' => {
                 self.next()?;
-                self.string(Some(max_string))?.map_or(Value::Null, Value::String)
+                self.string(Some(max_string))?
+                    .map_or(Value::Null, Value::String)
             }
             _ => self.scalar()?,
         })
@@ -169,8 +177,13 @@ impl<'a> Reader<'a> {
         // No kept value is a fraction, and parsing one would bring the float
         // parser (some KB) into the firmware: read past it as null.
         let digits = text.strip_prefix('-').unwrap_or(text);
-        let number = digits.bytes().next().is_some_and(|b| b.is_ascii_digit()) && !digits.ends_with(['.', 'e', 'E', '-', '+']);
-        if number { Ok(Value::Null) } else { Err(Bad) }
+        let number = digits.bytes().next().is_some_and(|b| b.is_ascii_digit())
+            && !digits.ends_with(['.', 'e', 'E', '-', '+']);
+        if number {
+            Ok(Value::Null)
+        } else {
+            Err(Bad)
+        }
     }
 
     /// The rest of a string after its opening quote: kept when `max` is
@@ -209,7 +222,8 @@ impl<'a> Reader<'a> {
             }
         }
         // Too long to keep is still a string, read to its end.
-        kept.map(|bytes| String::from_utf8(bytes).map_err(|_| Bad)).transpose()
+        kept.map(|bytes| String::from_utf8(bytes).map_err(|_| Bad))
+            .transpose()
     }
 
     /// `\uXXXX`, with the second half of a surrogate pair if one follows.
@@ -309,9 +323,15 @@ mod tests {
     fn pruned(value: Value, max: usize) -> Value {
         match value {
             Value::Object(object) => Value::Object(
-                object.into_iter().filter(|(key, _)| kept(key)).map(|(key, value)| (key, pruned(value, max))).collect(),
+                object
+                    .into_iter()
+                    .filter(|(key, _)| kept(key))
+                    .map(|(key, value)| (key, pruned(value, max)))
+                    .collect(),
             ),
-            Value::Array(items) => Value::Array(items.into_iter().map(|item| pruned(item, max)).collect()),
+            Value::Array(items) => {
+                Value::Array(items.into_iter().map(|item| pruned(item, max)).collect())
+            }
             Value::String(text) if text.len() > max => Value::Null,
             Value::Number(n) if n.is_f64() => Value::Null,
             other => other,
@@ -322,34 +342,70 @@ mod tests {
     fn keeps_only_the_kept_keys() {
         let json = r#" {"id": -5, "text": "довгий текст {\"id\":1}", "chat": {"name": "Дім", "x": [1, {"id": 2}]},
             "entities": [{"type": "bold"}], "ok": true, "n": null, "f": 1.5e3, "big": 18446744073709551615, "id2": 0.5} "#;
-        assert_eq!(read(json, 64), Ok(serde_json::json!({"id": -5, "chat": {"name": "Дім"}})));
+        assert_eq!(
+            read(json, 64),
+            Ok(serde_json::json!({"id": -5, "chat": {"name": "Дім"}}))
+        );
         // A fraction is read past as null: no kept value is one.
-        assert_eq!(read(r#"{"id": -0.5e-3}"#, 64), Ok(serde_json::json!({"id": null})));
+        assert_eq!(
+            read(r#"{"id": -0.5e-3}"#, 64),
+            Ok(serde_json::json!({"id": null}))
+        );
         assert_eq!(read(r#"{"id": 1.}"#, 64), Err(Bad));
     }
 
     #[test]
     fn reads_escapes_and_surrogate_pairs() {
         let json = r#"{"name": "a\"b\\c\/d\n\tЖ🔋🔋"}"#;
-        assert_eq!(read(json, 64), Ok(serde_json::json!({"name": "a\"b\\c/d\n\tЖ🔋🔋"})));
+        assert_eq!(
+            read(json, 64),
+            Ok(serde_json::json!({"name": "a\"b\\c/d\n\tЖ🔋🔋"}))
+        );
         // The lowest and highest pairs, and a second half that is not one.
-        assert_eq!(read(r#""\ud800\udc00\udbff\udfff""#, 64), Ok(Value::from("\u{10000}\u{10FFFF}")));
+        assert_eq!(
+            read(r#""\ud800\udc00\udbff\udfff""#, 64),
+            Ok(Value::from("\u{10000}\u{10FFFF}"))
+        );
         assert_eq!(read(r#""\ud83d\u0041""#, 64), Err(Bad));
         assert_eq!(read(r#""\ud83d\ue000""#, 64), Err(Bad));
     }
 
     #[test]
     fn a_string_too_long_to_keep_is_null_and_the_rest_still_reads() {
-        assert_eq!(read(r#"{"name": "абв", "id": 1}"#, 5), Ok(serde_json::json!({"name": null, "id": 1})));
-        assert_eq!(read(r#"{"name": "аб", "id": 1}"#, 4), Ok(serde_json::json!({"name": "аб", "id": 1})));
+        assert_eq!(
+            read(r#"{"name": "абв", "id": 1}"#, 5),
+            Ok(serde_json::json!({"name": null, "id": 1}))
+        );
+        assert_eq!(
+            read(r#"{"name": "аб", "id": 1}"#, 4),
+            Ok(serde_json::json!({"name": "аб", "id": 1}))
+        );
     }
 
     #[test]
     fn refuses_what_is_not_json() {
-        for bad in ["", "<html>", "{", r#"{"id" 1}"#, r#"{"id":1,}"#, "[1 2]", r#""\x""#, r#""\ud83d""#, "tru", "{} x", "--"] {
+        for bad in [
+            "",
+            "<html>",
+            "{",
+            r#"{"id" 1}"#,
+            r#"{"id":1,}"#,
+            "[1 2]",
+            r#""\x""#,
+            r#""\ud83d""#,
+            "tru",
+            "{} x",
+            "--",
+        ] {
             assert_eq!(read(bad, 64), Err(Bad), "{bad}");
         }
-        assert_eq!(read(&("[".repeat(MAX_DEPTH + 1) + &"]".repeat(MAX_DEPTH + 1)), 64), Err(Bad));
+        assert_eq!(
+            read(
+                &("[".repeat(MAX_DEPTH + 1) + &"]".repeat(MAX_DEPTH + 1)),
+                64
+            ),
+            Err(Bad)
+        );
         assert!(read(&("[".repeat(MAX_DEPTH) + &"]".repeat(MAX_DEPTH)), 64).is_ok());
     }
 
@@ -371,17 +427,34 @@ mod tests {
 
     fn random_value(next: &mut impl FnMut() -> u64, depth: usize) -> Value {
         const KEYS: [&str; 6] = ["id", "name", "chat", "text", "x", "ідентифікатор"];
-        const STRINGS: [&str; 7] = ["", "a", "Дім", "\"\\/\n\t\u{1}", "🔋 заряд", "довгий текст повідомлення", "x"];
+        const STRINGS: [&str; 7] = [
+            "",
+            "a",
+            "Дім",
+            "\"\\/\n\t\u{1}",
+            "🔋 заряд",
+            "довгий текст повідомлення",
+            "x",
+        ];
         match next() % if depth > 4 { 5 } else { 7 } {
             0 => Value::Null,
             1 => Value::Bool(next().is_multiple_of(2)),
             2 => Value::from(next() as i64 >> (next() % 64)),
             3 => Value::from((next() % 100_000) as f64 / 7.0),
             4 => Value::from(STRINGS[(next() % STRINGS.len() as u64) as usize]),
-            5 => Value::Array((0..next() % 4).map(|_| random_value(next, depth + 1)).collect()),
+            5 => Value::Array(
+                (0..next() % 4)
+                    .map(|_| random_value(next, depth + 1))
+                    .collect(),
+            ),
             _ => Value::Object(
                 (0..next() % 5)
-                    .map(|_| (KEYS[(next() % KEYS.len() as u64) as usize].to_string(), random_value(next, depth + 1)))
+                    .map(|_| {
+                        (
+                            KEYS[(next() % KEYS.len() as u64) as usize].to_string(),
+                            random_value(next, depth + 1),
+                        )
+                    })
                     .collect(),
             ),
         }

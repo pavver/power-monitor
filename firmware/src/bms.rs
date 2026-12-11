@@ -67,8 +67,15 @@ pub struct Bms {
 impl Bms {
     /// Without `bluetooth` nothing is ever read: a search needs a restart.
     pub fn start(settings: Arc<Settings>, bluetooth: bool) -> anyhow::Result<Self> {
-        let shared = Arc::new(Shared { state: Mutex::new(State::default()), changed: Condvar::new() });
-        let bms = Self { shared, settings, bluetooth };
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State::default()),
+            changed: Condvar::new(),
+        });
+        let bms = Self {
+            shared,
+            settings,
+            bluetooth,
+        };
         if bluetooth {
             let worker = bms.clone();
             crate::tasks::spawn("bms", 6 * 1024, move || block_on(worker.run()))?;
@@ -121,7 +128,11 @@ impl Bms {
     /// link shows what comes next, not what the old session still holds.
     pub fn forget(&self) {
         self.stop_connecting();
-        let link = if self.settings.battery().is_some() { Link::Connecting } else { Link::Off };
+        let link = if self.settings.battery().is_some() {
+            Link::Connecting
+        } else {
+            Link::Off
+        };
         self.update(|state| {
             state.device = None;
             state.reading = None;
@@ -214,7 +225,12 @@ impl Bms {
                 // or another BMS chosen does not wait.
                 let state = self.lock();
                 let same = || self.settings.battery().as_ref() == Some(battery);
-                drop(self.shared.changed.wait_timeout_while(state, RETRY, |s| !s.scan_asked && same()).unwrap());
+                drop(
+                    self.shared
+                        .changed
+                        .wait_timeout_while(state, RETRY, |s| !s.scan_asked && same())
+                        .unwrap(),
+                );
             }
             // Another BMS chosen: `forget` has set the link for it already.
             _ if self.settings.battery().as_ref() != Some(battery) => {}
@@ -226,9 +242,16 @@ impl Bms {
         if !self.keep(battery) {
             return Ok(());
         }
-        let (frames, device) = within(SETUP, open(client, battery)).await.ok_or("BMS не відповіла вчасно")??;
+        let (frames, device) = within(SETUP, open(client, battery))
+            .await
+            .ok_or("BMS не відповіла вчасно")??;
         let layout = device.layout();
-        log::info!("bms: {} hw {} sw {}, {layout:?}", device.model, device.hardware, device.software);
+        log::info!(
+            "bms: {} hw {} sw {}, {layout:?}",
+            device.model,
+            device.hardware,
+            device.software
+        );
         {
             let mut state = self.lock();
             if self.settings.battery().as_ref() != Some(battery) {
@@ -240,7 +263,9 @@ impl Bms {
         self.shared.changed.notify_all();
 
         // From here on the BMS sends cell info about once a second.
-        within(ANSWER, command(client, Request::CellInfo)).await.ok_or("BMS не прийняла запит")??;
+        within(ANSWER, command(client, Request::CellInfo))
+            .await
+            .ok_or("BMS не прийняла запит")??;
         while self.keep(battery) {
             if !client.connected() {
                 return Err("з'єднання обірвалось".into());

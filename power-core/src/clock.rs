@@ -20,7 +20,9 @@ pub enum ClockError {
 impl fmt::Display for ClockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidTimeZone => f.write_str("часовий пояс у форматі POSIX, напр. EET-2EEST,M3.5.0/3,M10.5.0/4"),
+            Self::InvalidTimeZone => {
+                f.write_str("часовий пояс у форматі POSIX, напр. EET-2EEST,M3.5.0/3,M10.5.0/4")
+            }
         }
     }
 }
@@ -56,7 +58,10 @@ impl TimeZone {
             }
             &trimmed[close + 1..]
         } else {
-            let letters = trimmed.bytes().take_while(|b| b.is_ascii_alphabetic()).count();
+            let letters = trimmed
+                .bytes()
+                .take_while(|b| b.is_ascii_alphabetic())
+                .count();
             if letters < 3 {
                 return Err(ClockError::InvalidTimeZone);
             }
@@ -91,7 +96,11 @@ impl std::ops::Deref for TimeZone {
 /// Computes days since 1970-01-01 for a given Gregorian date.
 pub fn days_since_1970(year: i32, month: u8, day: u8) -> u32 {
     let y = if month <= 2 { year - 1 } else { year } as i64;
-    let m = if month <= 2 { month as i64 + 9 } else { month as i64 - 3 };
+    let m = if month <= 2 {
+        month as i64 + 9
+    } else {
+        month as i64 - 3
+    };
     let era = if y >= 0 { y / 400 } else { (y - 399) / 400 };
     let yoe = (y - era * 400) as u32;
     let doy = (153 * m as u32 + 2) / 5 + day as u32 - 1;
@@ -114,7 +123,14 @@ pub struct Local {
 impl Local {
     pub fn new(year: i32, month: u8, day: u8, hour: u8, minute: u8) -> Self {
         let days = days_since_1970(year, month, day);
-        Self { year, month, day, hour, minute, days }
+        Self {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            days,
+        }
     }
 
     pub fn time(&self) -> String {
@@ -154,8 +170,14 @@ mod tests {
         assert_eq!(TimeZone::parse("   "), Err(ClockError::InvalidTimeZone));
         assert_eq!(TimeZone::parse("Kyiv"), Err(ClockError::InvalidTimeZone));
         assert_eq!(TimeZone::parse("EET"), Err(ClockError::InvalidTimeZone));
-        assert_eq!(TimeZone::parse(&"A".repeat(64)), Err(ClockError::InvalidTimeZone));
-        assert_eq!(TimeZone::parse("EET-2Київ"), Err(ClockError::InvalidTimeZone));
+        assert_eq!(
+            TimeZone::parse(&"A".repeat(64)),
+            Err(ClockError::InvalidTimeZone)
+        );
+        assert_eq!(
+            TimeZone::parse("EET-2Київ"),
+            Err(ClockError::InvalidTimeZone)
+        );
         assert_eq!(TimeZone::parse("<>1"), Err(ClockError::InvalidTimeZone));
         assert_eq!(TimeZone::parse("ET5"), Err(ClockError::InvalidTimeZone));
         assert_eq!(TimeZone::parse("EET*1"), Err(ClockError::InvalidTimeZone));

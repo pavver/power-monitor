@@ -62,7 +62,8 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
         Signal::derive(move || admin.selected_id.get().as_deref() == Some(id.as_str()))
     };
     let (badge_status, badge_text) = device.badge();
-    let (card_id, head_id, wait_id, end_id, cancel_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id);
+    let (card_id, head_id, wait_id, end_id, cancel_id) =
+        (id.clone(), id.clone(), id.clone(), id.clone(), id);
     let forget_target = device.clone();
     view! {
         <div

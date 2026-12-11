@@ -22,7 +22,9 @@ const FALLBACK_CHANNEL: u8 = 1;
 
 /// The strongest access point named `ssid`.
 pub fn strongest<'a>(seen: &'a [Seen], ssid: &str) -> Option<&'a Seen> {
-    seen.iter().filter(|s| s.ssid == ssid).max_by_key(|s| s.rssi)
+    seen.iter()
+        .filter(|s| s.ssid == ssid)
+        .max_by_key(|s| s.rssi)
 }
 
 /// Channel for the setup access point: that of `preferred` when it is heard,
@@ -30,7 +32,11 @@ pub fn strongest<'a>(seen: &'a [Seen], ssid: &str) -> Option<&'a Seen> {
 pub fn setup_channel(seen: &[Seen], preferred: Option<&str>) -> u8 {
     preferred
         .and_then(|ssid| strongest(seen, ssid))
-        .or_else(|| seen.iter().filter(|s| !s.ssid.is_empty()).max_by_key(|s| s.rssi))
+        .or_else(|| {
+            seen.iter()
+                .filter(|s| !s.ssid.is_empty())
+                .max_by_key(|s| s.rssi)
+        })
         .map_or(FALLBACK_CHANNEL, |s| s.channel)
 }
 
@@ -70,7 +76,11 @@ pub fn setup_ap_step(up: bool, linked: bool, phones: usize, held: bool) -> Setup
 pub fn networks(seen: &[Seen]) -> Vec<Network> {
     tidy_networks(
         seen.iter()
-            .map(|s| Network { ssid: s.ssid.clone(), rssi: s.rssi, secure: s.secure })
+            .map(|s| Network {
+                ssid: s.ssid.clone(),
+                rssi: s.rssi,
+                secure: s.secure,
+            })
             .collect(),
     )
 }
@@ -80,11 +90,22 @@ mod tests {
     use super::*;
 
     fn ap(ssid: &str, rssi: i8, channel: u8) -> Seen {
-        Seen { ssid: ssid.to_string(), rssi, channel, bssid: [channel; 6], secure: true }
+        Seen {
+            ssid: ssid.to_string(),
+            rssi,
+            channel,
+            bssid: [channel; 6],
+            secure: true,
+        }
     }
 
     fn air() -> Vec<Seen> {
-        vec![ap("Home", -70, 6), ap("Home", -45, 11), ap("", -30, 3), ap("Cafe", -50, 1)]
+        vec![
+            ap("Home", -70, 6),
+            ap("Home", -45, 11),
+            ap("", -30, 3),
+            ap("Cafe", -50, 1),
+        ]
     }
 
     #[test]
@@ -140,6 +161,9 @@ mod tests {
     #[test]
     fn page_list_is_tidy() {
         let list = networks(&air());
-        assert_eq!(list.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>(), ["Home", "Cafe"]);
+        assert_eq!(
+            list.iter().map(|n| n.ssid.as_str()).collect::<Vec<_>>(),
+            ["Home", "Cafe"]
+        );
     }
 }

@@ -62,10 +62,38 @@ struct Entity {
 }
 
 const ENTITIES: [Entity; 4] = [
-    Entity { key: "mains1", binary: true, name: "Мережа 1", unit: None, class: Some("power"), needs: Needs::Always },
-    Entity { key: "mains2", binary: true, name: "Мережа 2", unit: None, class: Some("power"), needs: Needs::Mains2 },
-    Entity { key: "battery_voltage", binary: false, name: "Напруга акумулятора", unit: Some("V"), class: Some("voltage"), needs: Needs::Divider },
-    Entity { key: "battery_soc", binary: false, name: "Заряд акумулятора", unit: Some("%"), class: Some("battery"), needs: Needs::Charge },
+    Entity {
+        key: "mains1",
+        binary: true,
+        name: "Мережа 1",
+        unit: None,
+        class: Some("power"),
+        needs: Needs::Always,
+    },
+    Entity {
+        key: "mains2",
+        binary: true,
+        name: "Мережа 2",
+        unit: None,
+        class: Some("power"),
+        needs: Needs::Mains2,
+    },
+    Entity {
+        key: "battery_voltage",
+        binary: false,
+        name: "Напруга акумулятора",
+        unit: Some("V"),
+        class: Some("voltage"),
+        needs: Needs::Divider,
+    },
+    Entity {
+        key: "battery_soc",
+        binary: false,
+        name: "Заряд акумулятора",
+        unit: Some("%"),
+        class: Some("battery"),
+        needs: Needs::Charge,
+    },
 ];
 
 /// Every entity's announcement topic and payload; an empty payload takes
@@ -74,8 +102,15 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
     ENTITIES
         .iter()
         .map(|entity| {
-            let component = if entity.binary { "binary_sensor" } else { "sensor" };
-            let topic = format!("{DISCOVERY_PREFIX}/{component}/{}/{}/config", device.id, entity.key);
+            let component = if entity.binary {
+                "binary_sensor"
+            } else {
+                "sensor"
+            };
+            let topic = format!(
+                "{DISCOVERY_PREFIX}/{component}/{}/{}/config",
+                device.id, entity.key
+            );
             let fitted_here = match entity.needs {
                 Needs::Always => true,
                 Needs::Mains2 => fitted.mains2,
@@ -83,7 +118,12 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
                 Needs::Charge => fitted.charge,
             };
             let payload = fitted_here.then(|| announce(entity, device));
-            (topic, payload.map(|payload| payload.to_string()).unwrap_or_default())
+            (
+                topic,
+                payload
+                    .map(|payload| payload.to_string())
+                    .unwrap_or_default(),
+            )
         })
         .collect()
 }
@@ -91,9 +131,15 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
 fn announce(entity: &Entity, device: &Device) -> Value {
     let mut payload = Map::new();
     payload.insert("name".into(), entity.name.into());
-    payload.insert("uniq_id".into(), format!("{}_{}", device.id, entity.key).into());
+    payload.insert(
+        "uniq_id".into(),
+        format!("{}_{}", device.id, entity.key).into(),
+    );
     payload.insert("stat_t".into(), state_topic(device.id).into());
-    payload.insert("val_tpl".into(), format!("{{{{ value_json.{} }}}}", entity.key).into());
+    payload.insert(
+        "val_tpl".into(),
+        format!("{{{{ value_json.{} }}}}", entity.key).into(),
+    );
     payload.insert("avty_t".into(), availability_topic(device.id).into());
     if let Some(class) = entity.class {
         payload.insert("dev_cla".into(), class.into());
@@ -128,7 +174,15 @@ pub struct State {
 }
 
 pub fn state(snap: &Snapshot) -> State {
-    let on_off = |state: Option<PowerState>| state.map(|state| if state == PowerState::Present { "on" } else { "off" });
+    let on_off = |state: Option<PowerState>| {
+        state.map(|state| {
+            if state == PowerState::Present {
+                "on"
+            } else {
+                "off"
+            }
+        })
+    };
     let mains2 = snap.mains2;
     let state = json!({
         "mains1": on_off(snap.mains),
@@ -136,7 +190,10 @@ pub fn state(snap: &Snapshot) -> State {
         "battery_voltage": snap.voltage_mv.map(|mv| round(f64::from(mv) / 1e3, 2)),
         "battery_soc": crate::texts::values::battery_soc(snap),
     });
-    State { json: state.to_string(), lines: [snap.mains, mains2] }
+    State {
+        json: state.to_string(),
+        lines: [snap.mains, mains2],
+    }
 }
 
 fn round(value: f64, places: i32) -> f64 {
@@ -163,10 +220,15 @@ impl Pacer {
         let due = match &self.sent {
             None => true,
             Some(sent) if sent.state.lines != state.lines => true,
-            Some(sent) => sent.state.json != state.json && now_ms.saturating_sub(sent.at_ms) >= MIN_GAP_MS,
+            Some(sent) => {
+                sent.state.json != state.json && now_ms.saturating_sub(sent.at_ms) >= MIN_GAP_MS
+            }
         };
         if due {
-            self.sent = Some(Sent { state: state.clone(), at_ms: now_ms });
+            self.sent = Some(Sent {
+                state: state.clone(),
+                at_ms: now_ms,
+            });
         }
         due
     }

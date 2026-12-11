@@ -24,7 +24,8 @@ impl Bans {
     /// A login attempt from `address`: whether it is banned. A banned
     /// address's attempt starts its ban again.
     pub fn attempt(&mut self, address: &str, now: u64) -> bool {
-        self.0.retain(|_, record| now.saturating_sub(record.at) < BAN_S);
+        self.0
+            .retain(|_, record| now.saturating_sub(record.at) < BAN_S);
         match self.0.get_mut(address) {
             Some(record) if record.failures >= STRIKES => {
                 record.at = now;
@@ -35,7 +36,10 @@ impl Bans {
     }
 
     pub fn failed(&mut self, address: &str, now: u64) {
-        let record = self.0.entry(address.to_string()).or_insert(Record { failures: 0, at: now });
+        let record = self.0.entry(address.to_string()).or_insert(Record {
+            failures: 0,
+            at: now,
+        });
         record.failures += 1;
         record.at = now;
     }
@@ -73,8 +77,14 @@ mod tests {
         let mut bans = Bans::default();
         failing(&mut bans, 3, 0);
         assert!(bans.attempt(IP, BAN_S - 1));
-        assert!(bans.attempt(IP, 2 * BAN_S - 2), "the try at 299 s moved the end");
-        assert!(!bans.attempt(IP, 3 * BAN_S - 2), "five quiet minutes end it");
+        assert!(
+            bans.attempt(IP, 2 * BAN_S - 2),
+            "the try at 299 s moved the end"
+        );
+        assert!(
+            !bans.attempt(IP, 3 * BAN_S - 2),
+            "five quiet minutes end it"
+        );
     }
 
     #[test]
@@ -82,7 +92,10 @@ mod tests {
         let mut bans = Bans::default();
         failing(&mut bans, 2, 0);
         failing(&mut bans, 1, BAN_S);
-        assert!(!bans.attempt(IP, BAN_S + 1), "the first two were too long ago");
+        assert!(
+            !bans.attempt(IP, BAN_S + 1),
+            "the first two were too long ago"
+        );
         failing(&mut bans, 1, BAN_S + 2);
         bans.succeeded(IP);
         failing(&mut bans, 2, BAN_S + 3);

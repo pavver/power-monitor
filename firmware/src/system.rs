@@ -19,15 +19,30 @@ pub fn view() -> Value {
     let (tasks, total) = tasks();
     let now = Snapshot {
         total,
-        tasks: tasks.iter().map(|t| TaskTime { id: t.id, idle_of: t.idle_of, run: t.run }).collect(),
+        tasks: tasks
+            .iter()
+            .map(|t| TaskTime {
+                id: t.id,
+                idle_of: t.idle_of,
+                run: t.run,
+            })
+            .collect(),
     };
     let load = {
         let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let load = last.as_ref().and_then(|before| cpu::load(before, &now, CORES));
+        let load = last
+            .as_ref()
+            .and_then(|before| cpu::load(before, &now, CORES));
         *last = Some(now);
         load
     };
-    let share = |id: u32| load.as_ref()?.tasks.iter().find(|(task, _)| *task == id).map(|(_, p)| *p);
+    let share = |id: u32| {
+        load.as_ref()?
+            .tasks
+            .iter()
+            .find(|(task, _)| *task == id)
+            .map(|(_, p)| *p)
+    };
     let tasks: Vec<Value> = tasks
         .iter()
         .map(|t| {
@@ -71,18 +86,25 @@ fn tasks() -> (Vec<Task>, u32) {
     let mut raw: Vec<TaskStatus_t> = Vec::with_capacity(room);
     let mut total = 0;
     // SAFETY: FreeRTOS fills at most `room` entries and returns how many.
-    let filled = unsafe { sys::uxTaskGetSystemState(raw.as_mut_ptr(), room as u32, &mut total) } as usize;
+    let filled =
+        unsafe { sys::uxTaskGetSystemState(raw.as_mut_ptr(), room as u32, &mut total) } as usize;
     // SAFETY: the first `filled` entries were written above.
     unsafe { raw.set_len(filled.min(room)) };
     let tasks = raw
         .iter()
         .map(|s| {
             // SAFETY: the name lives as long as the task, which runs now; it is copied at once.
-            let freertos_name = unsafe { std::ffi::CStr::from_ptr(s.pcTaskName) }.to_string_lossy().into_owned();
+            let freertos_name = unsafe { std::ffi::CStr::from_ptr(s.pcTaskName) }
+                .to_string_lossy()
+                .into_owned();
             let (name, stack) = crate::tasks::describe(s.xHandle, &freertos_name);
             // SAFETY: the handle came from FreeRTOS for a task that runs now.
-            let core = usize::try_from(unsafe { sys::xTaskGetCoreID(s.xHandle) }).ok().filter(|&c| c < CORES);
-            let idle_of = freertos_name.strip_prefix("IDLE").and_then(|n| n.parse().ok());
+            let core = usize::try_from(unsafe { sys::xTaskGetCoreID(s.xHandle) })
+                .ok()
+                .filter(|&c| c < CORES);
+            let idle_of = freertos_name
+                .strip_prefix("IDLE")
+                .and_then(|n| n.parse().ok());
             Task {
                 name,
                 id: s.xTaskNumber,
@@ -144,10 +166,14 @@ fn app_size() -> Option<u32> {
     *SIZE.get_or_init(|| {
         // SAFETY: the running partition is a static table entry, or null.
         let slot = unsafe { sys::esp_ota_get_running_partition().as_ref() }?;
-        let pos = sys::esp_partition_pos_t { offset: slot.address, size: slot.size };
+        let pos = sys::esp_partition_pos_t {
+            offset: slot.address,
+            size: slot.size,
+        };
         let mut meta = sys::esp_image_metadata_t::default();
         // SAFETY: both pointers are valid for the call.
-        (unsafe { sys::esp_image_get_metadata(&pos, &mut meta) } == sys::ESP_OK).then_some(meta.image_len)
+        (unsafe { sys::esp_image_get_metadata(&pos, &mut meta) } == sys::ESP_OK)
+            .then_some(meta.image_len)
     })
 }
 

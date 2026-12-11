@@ -38,9 +38,9 @@ impl fmt::Display for RemoteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RemoteError::ServerUrl => f.write_str("Адреса сервера має вигляд https://example.com"),
-            RemoteError::Refused(403) => {
-                f.write_str("сервер не впізнав пристрій (403): якщо його перепрошили, прийміть новий ключ в адмінці сервера")
-            }
+            RemoteError::Refused(403) => f.write_str(
+                "сервер не впізнав пристрій (403): якщо його перепрошили, прийміть новий ключ в адмінці сервера",
+            ),
             RemoteError::Refused(status) => write!(f, "сервер відповів помилкою {status}"),
             RemoteError::BadAnswer => f.write_str("незрозуміла відповідь сервера"),
         }
@@ -54,10 +54,17 @@ pub struct Server(String);
 impl Server {
     pub fn parse(text: &str) -> Result<Self, RemoteError> {
         let text = text.trim().trim_end_matches('/');
-        let rest = text.strip_prefix("https://").ok_or(RemoteError::ServerUrl)?;
+        let rest = text
+            .strip_prefix("https://")
+            .ok_or(RemoteError::ServerUrl)?;
         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-        let host_ok = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b));
-        let path_ok = path.bytes().all(|b| b.is_ascii_graphic() && !b"?#".contains(&b));
+        let host_ok = !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b));
+        let path_ok = path
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !b"?#".contains(&b));
         if !host_ok || !path_ok || text.len() > 100 {
             return Err(RemoteError::ServerUrl);
         }
@@ -86,7 +93,10 @@ impl RemoteSettings {
     /// server (`built_in`), else off. The client can switch it either way.
     pub fn factory(built_in: Option<&str>) -> Self {
         let server = built_in.and_then(|text| Server::parse(text).ok());
-        Self { enabled: server.is_some(), server }
+        Self {
+            enabled: server.is_some(),
+            server,
+        }
     }
 
     /// Reads `enabled` (`1` when on) and `server`; switching on needs a server.
@@ -105,7 +115,10 @@ impl RemoteSettings {
 
     pub fn to_form(&self) -> String {
         let enabled = if self.enabled { "1" } else { "" };
-        form::encode(&[("enabled", enabled), ("server", self.server.as_ref().map_or("", Server::as_str))])
+        form::encode(&[
+            ("enabled", enabled),
+            ("server", self.server.as_ref().map_or("", Server::as_str)),
+        ])
     }
 
     /// The server to call, when remote support is on.
@@ -131,7 +144,10 @@ impl Identity {
     /// same device after any reflash or wipe.
     pub fn hardware_id(mac: [u8; 6]) -> String {
         use sha2::{Digest, Sha256};
-        let hash = Sha256::new().chain_update(b"power-monitor/").chain_update(mac).finalize();
+        let hash = Sha256::new()
+            .chain_update(b"power-monitor/")
+            .chain_update(mac)
+            .finalize();
         hex(&hash[..8])
     }
 
@@ -143,16 +159,33 @@ impl Identity {
         let id = Self::hardware_id(mac);
         match stored {
             Some(stored) if stored.id == id => (stored, false),
-            Some(stored) => (Identity { id, secret: stored.secret }, true),
-            None => (Identity { id, secret: hex(fresh) }, true),
+            Some(stored) => (
+                Identity {
+                    id,
+                    secret: stored.secret,
+                },
+                true,
+            ),
+            None => (
+                Identity {
+                    id,
+                    secret: hex(fresh),
+                },
+                true,
+            ),
         }
     }
 
     pub fn from_form(body: &str) -> Option<Self> {
         let fields = form::parse(body);
         let (id, secret) = (form::field(&fields, "id"), form::field(&fields, "secret"));
-        let hex = |text: &str, len: usize| text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit());
-        (hex(id, 16) && hex(secret, 32)).then(|| Self { id: id.to_string(), secret: secret.to_string() })
+        let hex = |text: &str, len: usize| {
+            text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        (hex(id, 16) && hex(secret, 32)).then(|| Self {
+            id: id.to_string(),
+            secret: secret.to_string(),
+        })
     }
 
     pub fn to_form(&self) -> String {
@@ -240,10 +273,16 @@ impl TunnelRequest {
     /// could split headers, and a body the device can take.
     fn is_safe(&self) -> bool {
         let rid_ok = (1..=64).contains(&self.rid.len())
-            && self.rid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-        let path_ok =
-            self.path.starts_with('/') && !self.path.starts_with("//") && self.path.bytes().all(|b| b.is_ascii_graphic());
-        let headers_ok = [&self.cookie, &self.content_type].iter().all(|h| h.as_deref().is_none_or(header_safe));
+            && self
+                .rid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        let path_ok = self.path.starts_with('/')
+            && !self.path.starts_with("//")
+            && self.path.bytes().all(|b| b.is_ascii_graphic());
+        let headers_ok = [&self.cookie, &self.content_type]
+            .iter()
+            .all(|h| h.as_deref().is_none_or(header_safe));
         rid_ok && path_ok && headers_ok && self.body_len <= MAX_BODY
     }
 }
@@ -267,14 +306,24 @@ fn header_safe(value: &str) -> bool {
 }
 
 /// Response headers the browser needs.
-const REPLY_HEADERS: [&str; 5] = ["content-type", "content-encoding", "set-cookie", "location", "cache-control"];
+const REPLY_HEADERS: [&str; 5] = [
+    "content-type",
+    "content-encoding",
+    "set-cookie",
+    "location",
+    "cache-control",
+];
 
 /// Response headers the browser needs, as `name: value` lines; anything else
 /// stays on the device.
 pub fn reply_headers(get: impl Fn(&str) -> Option<String>) -> String {
     REPLY_HEADERS
         .iter()
-        .filter_map(|name| get(name).filter(|value| header_safe(value)).map(|value| format!("{name}: {value}\n")))
+        .filter_map(|name| {
+            get(name)
+                .filter(|value| header_safe(value))
+                .map(|value| format!("{name}: {value}\n"))
+        })
         .collect()
 }
 
@@ -283,9 +332,13 @@ pub fn reply_headers(get: impl Fn(&str) -> Option<String>) -> String {
 pub enum Phase {
     Off,
     /// The next check-in is due at this monotonic time.
-    Waiting { at_ms: u64 },
+    Waiting {
+        at_ms: u64,
+    },
     /// Open; the last request (or the opening) was at this time.
-    Session { last_ms: u64 },
+    Session {
+        last_ms: u64,
+    },
 }
 
 /// What the remote thread should do now.
@@ -293,7 +346,9 @@ pub enum Phase {
 pub enum Due {
     /// Nothing until woken.
     Never,
-    Sleep { ms: u64 },
+    Sleep {
+        ms: u64,
+    },
     CheckIn,
     Poll,
 }
@@ -308,7 +363,10 @@ pub struct Schedule {
 
 impl Schedule {
     pub fn new(enabled: bool, now_ms: u64) -> Self {
-        let mut schedule = Self { phase: Phase::Off, starting: false };
+        let mut schedule = Self {
+            phase: Phase::Off,
+            starting: false,
+        };
         schedule.set_enabled(enabled, now_ms);
         schedule
     }
@@ -328,7 +386,9 @@ impl Schedule {
         }
         self.phase = match (enabled, self.phase) {
             (false, _) => Phase::Off,
-            (true, Phase::Off) => Phase::Waiting { at_ms: now_ms + FIRST_CHECKIN_MS },
+            (true, Phase::Off) => Phase::Waiting {
+                at_ms: now_ms + FIRST_CHECKIN_MS,
+            },
             (true, running) => running,
         };
     }
@@ -339,13 +399,23 @@ impl Schedule {
         if self.phase == Phase::Off {
             return;
         }
-        let failed_after = if self.starting { SOON_CHECKIN_MS } else { CHECKIN_EVERY_MS };
+        let failed_after = if self.starting {
+            SOON_CHECKIN_MS
+        } else {
+            CHECKIN_EVERY_MS
+        };
         self.starting &= answer.is_err();
         self.phase = match answer {
             Ok(CheckIn::Session) => Phase::Session { last_ms: now_ms },
-            Ok(CheckIn::Soon) => Phase::Waiting { at_ms: now_ms + SOON_CHECKIN_MS },
-            Ok(CheckIn::Idle) => Phase::Waiting { at_ms: now_ms + CHECKIN_EVERY_MS },
-            Err(_) => Phase::Waiting { at_ms: now_ms + failed_after },
+            Ok(CheckIn::Soon) => Phase::Waiting {
+                at_ms: now_ms + SOON_CHECKIN_MS,
+            },
+            Ok(CheckIn::Idle) => Phase::Waiting {
+                at_ms: now_ms + CHECKIN_EVERY_MS,
+            },
+            Err(_) => Phase::Waiting {
+                at_ms: now_ms + failed_after,
+            },
         };
     }
 
@@ -366,7 +436,9 @@ impl Schedule {
     /// The session closed (by the server, the panel, or a failure).
     pub fn end(&mut self, now_ms: u64) {
         if self.phase != Phase::Off {
-            self.phase = Phase::Waiting { at_ms: now_ms + CHECKIN_EVERY_MS };
+            self.phase = Phase::Waiting {
+                at_ms: now_ms + CHECKIN_EVERY_MS,
+            };
         }
     }
 
@@ -395,43 +467,95 @@ mod tests {
 
     #[test]
     fn a_new_device_calls_only_the_server_it_was_built_for() {
-        assert_eq!(RemoteSettings::factory(None), RemoteSettings { enabled: false, server: None });
+        assert_eq!(
+            RemoteSettings::factory(None),
+            RemoteSettings {
+                enabled: false,
+                server: None
+            }
+        );
         let built = RemoteSettings::factory(Some("https://svitlo.example.com"));
-        assert_eq!(built.active_server().unwrap().as_str(), "https://svitlo.example.com");
+        assert_eq!(
+            built.active_server().unwrap().as_str(),
+            "https://svitlo.example.com"
+        );
         // A bad address given at build time leaves it off rather than calling somewhere unexpected.
-        assert_eq!(RemoteSettings::factory(Some("http://plain.example.com")), RemoteSettings { enabled: false, server: None });
+        assert_eq!(
+            RemoteSettings::factory(Some("http://plain.example.com")),
+            RemoteSettings {
+                enabled: false,
+                server: None
+            }
+        );
     }
 
     #[test]
     fn server_must_be_https() {
         let server = Server::parse(" https://svitlo.example.com/ ").unwrap();
         assert_eq!(server.as_str(), "https://svitlo.example.com");
-        assert_eq!(server.url("/device/checkin"), "https://svitlo.example.com/device/checkin");
-        assert_eq!(Server::parse("https://example.com:8443/base").unwrap().url("/x"), "https://example.com:8443/base/x");
-        for bad in ["", "example.com", "http://example.com", "https://", "https://exa mple.com", "https://a.com/?q=1", "https://a.com/#x"] {
+        assert_eq!(
+            server.url("/device/checkin"),
+            "https://svitlo.example.com/device/checkin"
+        );
+        assert_eq!(
+            Server::parse("https://example.com:8443/base")
+                .unwrap()
+                .url("/x"),
+            "https://example.com:8443/base/x"
+        );
+        for bad in [
+            "",
+            "example.com",
+            "http://example.com",
+            "https://",
+            "https://exa mple.com",
+            "https://a.com/?q=1",
+            "https://a.com/#x",
+        ] {
             assert_eq!(Server::parse(bad), Err(RemoteError::ServerUrl), "{bad}");
         }
-        assert_eq!(Server::parse(&format!("https://{}.com", "a".repeat(120))), Err(RemoteError::ServerUrl));
+        assert_eq!(
+            Server::parse(&format!("https://{}.com", "a".repeat(120))),
+            Err(RemoteError::ServerUrl)
+        );
     }
 
     #[test]
     fn settings_round_trip() {
         let on = RemoteSettings::from_form("enabled=1&server=https%3A%2F%2Fa.example.com").unwrap();
         assert!(on.enabled);
-        assert_eq!(on.active_server().map(Server::as_str), Some("https://a.example.com"));
+        assert_eq!(
+            on.active_server().map(Server::as_str),
+            Some("https://a.example.com")
+        );
         assert_eq!(RemoteSettings::from_form(&on.to_form()), Ok(on));
         let off = RemoteSettings::from_form("server=https%3A%2F%2Fa.example.com").unwrap();
         assert!(!off.enabled);
         assert_eq!(off.active_server(), None);
-        assert_eq!(RemoteSettings::from_form("enabled=").unwrap(), RemoteSettings { enabled: false, server: None });
+        assert_eq!(
+            RemoteSettings::from_form("enabled=").unwrap(),
+            RemoteSettings {
+                enabled: false,
+                server: None
+            }
+        );
     }
 
     #[test]
     fn switching_on_needs_a_valid_server() {
-        assert_eq!(RemoteSettings::from_form("enabled=1"), Err(RemoteError::ServerUrl));
-        assert_eq!(RemoteSettings::from_form("enabled=1&server=ftp%3A%2F%2Fx"), Err(RemoteError::ServerUrl));
+        assert_eq!(
+            RemoteSettings::from_form("enabled=1"),
+            Err(RemoteError::ServerUrl)
+        );
+        assert_eq!(
+            RemoteSettings::from_form("enabled=1&server=ftp%3A%2F%2Fx"),
+            Err(RemoteError::ServerUrl)
+        );
         // Off with a half-typed address is fine to keep only when empty.
-        assert_eq!(RemoteSettings::from_form("server=nonsense"), Err(RemoteError::ServerUrl));
+        assert_eq!(
+            RemoteSettings::from_form("server=nonsense"),
+            Err(RemoteError::ServerUrl)
+        );
     }
 
     #[test]
@@ -447,28 +571,58 @@ mod tests {
     #[test]
     fn an_update_keeps_the_stored_secret_and_moves_to_the_hardware_id() {
         let mac = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
-        let old = Identity { id: "0123456789abcdef".into(), secret: "cd".repeat(16) };
+        let old = Identity {
+            id: "0123456789abcdef".into(),
+            secret: "cd".repeat(16),
+        };
         let (identity, changed) = Identity::bound(mac, Some(old.clone()), &[0; 16]);
-        assert_eq!(identity, Identity { id: Identity::hardware_id(mac), secret: old.secret });
+        assert_eq!(
+            identity,
+            Identity {
+                id: Identity::hardware_id(mac),
+                secret: old.secret
+            }
+        );
         assert!(changed);
         // Next boot: nothing to write.
-        assert_eq!(Identity::bound(mac, Some(identity.clone()), &[1; 16]), (identity, false));
+        assert_eq!(
+            Identity::bound(mac, Some(identity.clone()), &[1; 16]),
+            (identity, false)
+        );
     }
 
     #[test]
     fn the_hardware_id_is_16_hex_stable_per_board_and_differs_between_boards() {
         let id = Identity::hardware_id([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc]);
-        assert_eq!(id, Identity::hardware_id([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc]));
-        assert_ne!(id, Identity::hardware_id([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbd]));
+        assert_eq!(
+            id,
+            Identity::hardware_id([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc])
+        );
+        assert_ne!(
+            id,
+            Identity::hardware_id([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbd])
+        );
         assert!(id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[test]
     fn checkin_answers() {
-        assert_eq!(checkin_answer(200, r#"{"session":false}"#), Ok(CheckIn::Idle));
-        assert_eq!(checkin_answer(200, r#"{"session":true}"#), Ok(CheckIn::Session));
-        assert_eq!(checkin_answer(200, r#"{"session":false,"soon":true}"#), Ok(CheckIn::Soon));
-        assert_eq!(checkin_answer(200, r#"{"session":true,"soon":true}"#), Ok(CheckIn::Session));
+        assert_eq!(
+            checkin_answer(200, r#"{"session":false}"#),
+            Ok(CheckIn::Idle)
+        );
+        assert_eq!(
+            checkin_answer(200, r#"{"session":true}"#),
+            Ok(CheckIn::Session)
+        );
+        assert_eq!(
+            checkin_answer(200, r#"{"session":false,"soon":true}"#),
+            Ok(CheckIn::Soon)
+        );
+        assert_eq!(
+            checkin_answer(200, r#"{"session":true,"soon":true}"#),
+            Ok(CheckIn::Session)
+        );
         assert_eq!(checkin_answer(403, "no"), Err(RemoteError::Refused(403)));
         assert_eq!(checkin_answer(200, "<html>"), Err(RemoteError::BadAnswer));
     }
@@ -479,24 +633,51 @@ mod tests {
         assert_eq!(next_answer(410, ""), Ok(Next::End));
         assert_eq!(next_answer(403, ""), Err(RemoteError::Refused(403)));
         let body = r#"{"rid":"r1","method":"POST","path":"/api/ota","cookie":"session=abc","content_type":"application/octet-stream","body_len":1700000}"#;
-        let Ok(Next::Request(request)) = next_answer(200, body) else { panic!() };
-        assert_eq!((request.rid.as_str(), request.method, request.path.as_str()), ("r1", Method::Post, "/api/ota"));
+        let Ok(Next::Request(request)) = next_answer(200, body) else {
+            panic!()
+        };
+        assert_eq!(
+            (request.rid.as_str(), request.method, request.path.as_str()),
+            ("r1", Method::Post, "/api/ota")
+        );
         assert_eq!(request.cookie.as_deref(), Some("session=abc"));
         assert_eq!(request.body_len, 1_700_000);
         let get = next_answer(200, r#"{"rid":"r2","method":"GET","path":"/"}"#).unwrap();
-        assert!(matches!(get, Next::Request(TunnelRequest { body_len: 0, cookie: None, .. })));
+        assert!(matches!(
+            get,
+            Next::Request(TunnelRequest {
+                body_len: 0,
+                cookie: None,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn relayed_requests_stay_on_the_panel() {
         let request = |path: &str, extra: &str| {
-            next_answer(200, &format!(r#"{{"rid":"r","method":"GET","path":"{path}"{extra}}}"#))
+            next_answer(
+                200,
+                &format!(r#"{{"rid":"r","method":"GET","path":"{path}"{extra}}}"#),
+            )
         };
-        for bad in ["api/state", "//evil.com/x", "http://evil.com/", r"/api/state\r\nX: y", "/a b"] {
+        for bad in [
+            "api/state",
+            "//evil.com/x",
+            "http://evil.com/",
+            r"/api/state\r\nX: y",
+            "/a b",
+        ] {
             assert_eq!(request(bad, ""), Err(RemoteError::BadAnswer), "{bad}");
         }
-        assert_eq!(request("/api/state", r#","cookie":"a\r\nb""#), Err(RemoteError::BadAnswer));
-        assert_eq!(request("/api/ota", &format!(r#","body_len":{}"#, MAX_BODY + 1)), Err(RemoteError::BadAnswer));
+        assert_eq!(
+            request("/api/state", r#","cookie":"a\r\nb""#),
+            Err(RemoteError::BadAnswer)
+        );
+        assert_eq!(
+            request("/api/ota", &format!(r#","body_len":{}"#, MAX_BODY + 1)),
+            Err(RemoteError::BadAnswer)
+        );
         assert!(request("/api/x", r#","rid":"""#).is_err());
     }
 
@@ -520,7 +701,12 @@ mod tests {
     #[test]
     fn first_check_in_comes_soon_after_start() {
         let mut schedule = Schedule::new(true, 0);
-        assert_eq!(schedule.due(1_000), Due::Sleep { ms: FIRST_CHECKIN_MS - 1_000 });
+        assert_eq!(
+            schedule.due(1_000),
+            Due::Sleep {
+                ms: FIRST_CHECKIN_MS - 1_000
+            }
+        );
         assert_eq!(schedule.due(FIRST_CHECKIN_MS), Due::CheckIn);
         assert_eq!(Schedule::new(false, 0).due(HOUR * 5), Due::Never);
     }
@@ -529,17 +715,33 @@ mod tests {
     fn a_start_asks_the_owner_to_wait_until_the_server_heard_it() {
         let mut schedule = Schedule::new(true, 0);
         assert!(schedule.starting());
-        assert_eq!(checkin_form("Дім", "0.1.0", true), "name=%D0%94%D1%96%D0%BC&version=0.1.0&start=1");
-        assert_eq!(checkin_form("Дім", "0.1.0", false), "name=%D0%94%D1%96%D0%BC&version=0.1.0");
+        assert_eq!(
+            checkin_form("Дім", "0.1.0", true),
+            "name=%D0%94%D1%96%D0%BC&version=0.1.0&start=1"
+        );
+        assert_eq!(
+            checkin_form("Дім", "0.1.0", false),
+            "name=%D0%94%D1%96%D0%BC&version=0.1.0"
+        );
         // No server yet (Wi-Fi still joining): tried again in two minutes, not an hour.
         schedule.checked_in(Err(RemoteError::BadAnswer), FIRST_CHECKIN_MS);
         assert!(schedule.starting());
-        assert_eq!(schedule.phase(), Phase::Waiting { at_ms: FIRST_CHECKIN_MS + SOON_CHECKIN_MS });
+        assert_eq!(
+            schedule.phase(),
+            Phase::Waiting {
+                at_ms: FIRST_CHECKIN_MS + SOON_CHECKIN_MS
+            }
+        );
         schedule.checked_in(Ok(CheckIn::Soon), 3 * MIN);
         assert!(!schedule.starting());
         // Heard once: a later failure waits the hour as before.
         schedule.checked_in(Err(RemoteError::BadAnswer), 5 * MIN);
-        assert_eq!(schedule.phase(), Phase::Waiting { at_ms: 5 * MIN + HOUR });
+        assert_eq!(
+            schedule.phase(),
+            Phase::Waiting {
+                at_ms: 5 * MIN + HOUR
+            }
+        );
         // Switching remote support back on is a start too.
         schedule.set_enabled(false, 6 * MIN);
         schedule.set_enabled(true, 7 * MIN);
@@ -561,7 +763,12 @@ mod tests {
     fn a_waiting_owner_brings_check_ins_closer() {
         let mut schedule = Schedule::new(true, 0);
         schedule.checked_in(Ok(CheckIn::Soon), MIN);
-        assert_eq!(schedule.due(MIN), Due::Sleep { ms: SOON_CHECKIN_MS });
+        assert_eq!(
+            schedule.due(MIN),
+            Due::Sleep {
+                ms: SOON_CHECKIN_MS
+            }
+        );
         schedule.checked_in(Ok(CheckIn::Idle), MIN + SOON_CHECKIN_MS);
         assert_eq!(schedule.due(MIN + SOON_CHECKIN_MS), Due::Sleep { ms: HOUR });
     }
@@ -573,8 +780,16 @@ mod tests {
         assert_eq!(schedule.phase(), Phase::Session { last_ms: 5 * MIN });
         schedule.used(10 * MIN);
         assert_eq!(schedule.due(10 * MIN + SESSION_IDLE_MS - 1), Due::Poll);
-        assert_eq!(schedule.due(10 * MIN + SESSION_IDLE_MS), Due::Sleep { ms: HOUR });
-        assert_eq!(schedule.phase(), Phase::Waiting { at_ms: 10 * MIN + SESSION_IDLE_MS + HOUR });
+        assert_eq!(
+            schedule.due(10 * MIN + SESSION_IDLE_MS),
+            Due::Sleep { ms: HOUR }
+        );
+        assert_eq!(
+            schedule.phase(),
+            Phase::Waiting {
+                at_ms: 10 * MIN + SESSION_IDLE_MS + HOUR
+            }
+        );
     }
 
     #[test]
@@ -582,7 +797,12 @@ mod tests {
         let mut schedule = Schedule::new(true, 0);
         schedule.connect_now(MIN);
         schedule.end(2 * MIN);
-        assert_eq!(schedule.phase(), Phase::Waiting { at_ms: 2 * MIN + HOUR });
+        assert_eq!(
+            schedule.phase(),
+            Phase::Waiting {
+                at_ms: 2 * MIN + HOUR
+            }
+        );
     }
 
     #[test]
@@ -592,24 +812,46 @@ mod tests {
         schedule.set_enabled(false, 2 * MIN);
         assert_eq!(schedule.phase(), Phase::Off);
         schedule.connect_now(3 * MIN);
-        assert_eq!(schedule.phase(), Phase::Off, "connect now does nothing while off");
+        assert_eq!(
+            schedule.phase(),
+            Phase::Off,
+            "connect now does nothing while off"
+        );
         schedule.set_enabled(true, 4 * MIN);
-        assert_eq!(schedule.phase(), Phase::Waiting { at_ms: 4 * MIN + FIRST_CHECKIN_MS });
+        assert_eq!(
+            schedule.phase(),
+            Phase::Waiting {
+                at_ms: 4 * MIN + FIRST_CHECKIN_MS
+            }
+        );
         // Saving the settings again leaves a running schedule alone.
         schedule.set_enabled(true, 5 * MIN);
-        assert_eq!(schedule.phase(), Phase::Waiting { at_ms: 4 * MIN + FIRST_CHECKIN_MS });
+        assert_eq!(
+            schedule.phase(),
+            Phase::Waiting {
+                at_ms: 4 * MIN + FIRST_CHECKIN_MS
+            }
+        );
     }
 
     #[test]
     fn errors_read_as_the_page_shows_them() {
         let text = |error: RemoteError| error.to_string();
-        assert_eq!(text(RemoteError::ServerUrl), "Адреса сервера має вигляд https://example.com");
+        assert_eq!(
+            text(RemoteError::ServerUrl),
+            "Адреса сервера має вигляд https://example.com"
+        );
         assert_eq!(
             text(RemoteError::Refused(403)),
             "сервер не впізнав пристрій (403): якщо його перепрошили, прийміть новий ключ в адмінці сервера"
         );
-        assert_eq!(text(RemoteError::Refused(500)), "сервер відповів помилкою 500");
-        assert_eq!(text(RemoteError::BadAnswer), "незрозуміла відповідь сервера");
+        assert_eq!(
+            text(RemoteError::Refused(500)),
+            "сервер відповів помилкою 500"
+        );
+        assert_eq!(
+            text(RemoteError::BadAnswer),
+            "незрозуміла відповідь сервера"
+        );
     }
-
 }

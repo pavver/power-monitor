@@ -47,7 +47,10 @@ mod tests {
 
     #[test]
     fn the_fifth_quick_start_up_resets() {
-        assert_eq!(on_boot(QUICK_BOOTS_FOR_RESET - 1, Start::PowerOn), BootAction::FactoryReset);
+        assert_eq!(
+            on_boot(QUICK_BOOTS_FOR_RESET - 1, Start::PowerOn),
+            BootAction::FactoryReset
+        );
     }
 
     #[test]
@@ -60,7 +63,10 @@ mod tests {
         // A weak supply resets the chip when the radio starts (brownout); a
         // loop of those must not wipe the settings. Neither do crashes or
         // restarts the firmware asks for.
-        assert_eq!(on_boot(QUICK_BOOTS_FOR_RESET - 1, Start::Other), BootAction::Keep);
+        assert_eq!(
+            on_boot(QUICK_BOOTS_FOR_RESET - 1, Start::Other),
+            BootAction::Keep
+        );
         assert_eq!(on_boot(0, Start::Other), BootAction::Keep);
     }
 }

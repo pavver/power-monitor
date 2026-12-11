@@ -73,8 +73,15 @@ impl Parts {
     /// Both divider fields or neither, and a preset the firmware's build
     /// takes: checked as that build does.
     fn from_form(form: &AddForm) -> Result<Self, String> {
-        let field = |value: &str| Some(value.trim()).filter(|value| !value.is_empty()).map(str::to_string);
-        let (top, bottom) = (field(&form.divider_top_ohm), field(&form.divider_bottom_ohm));
+        let field = |value: &str| {
+            Some(value.trim())
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        };
+        let (top, bottom) = (
+            field(&form.divider_top_ohm),
+            field(&form.divider_bottom_ohm),
+        );
         let divider = match (&top, &bottom) {
             (None, None) => None,
             _ => {
@@ -82,17 +89,37 @@ impl Parts {
                 Some((divider.top_ohm(), divider.bottom_ohm()))
             }
         };
-        let pins = Pins::built_in(field(&form.pin_mains1).as_deref(), field(&form.pin_mains2).as_deref(), field(&form.pin_battery).as_deref())?;
-        let pins = (pins != Pins::BREADBOARD).then(|| (pins.mains1(), pins.mains2(), pins.battery()));
-        let given = |name: &str| form.rest.get(&name.to_lowercase()).map(String::as_str).filter(|v| !v.trim().is_empty());
+        let pins = Pins::built_in(
+            field(&form.pin_mains1).as_deref(),
+            field(&form.pin_mains2).as_deref(),
+            field(&form.pin_battery).as_deref(),
+        )?;
+        let pins =
+            (pins != Pins::BREADBOARD).then(|| (pins.mains1(), pins.mains2(), pins.battery()));
+        let given = |name: &str| {
+            form.rest
+                .get(&name.to_lowercase())
+                .map(String::as_str)
+                .filter(|v| !v.trim().is_empty())
+        };
         Preset::from_vars(given)?;
-        let preset = preset::VARIABLES.iter().filter_map(|&name| Some((name.to_string(), given(name)?.to_string()))).collect();
-        Ok(Self { divider, mains2: form.mains2 == "1", pins, preset })
+        let preset = preset::VARIABLES
+            .iter()
+            .filter_map(|&name| Some((name.to_string(), given(name)?.to_string())))
+            .collect();
+        Ok(Self {
+            divider,
+            mains2: form.mains2 == "1",
+            pins,
+            preset,
+        })
     }
 
     /// Kept checked, so they stay valid.
     fn pins(&self) -> Pins {
-        self.pins.and_then(|(mains1, mains2, battery)| Pins::new(mains1, mains2, battery).ok()).unwrap_or_default()
+        self.pins
+            .and_then(|(mains1, mains2, battery)| Pins::new(mains1, mains2, battery).ok())
+            .unwrap_or_default()
     }
 
     fn preset(&self) -> Preset {
@@ -102,13 +129,19 @@ impl Parts {
 
 /// The build of a device the admin added; `None` for one that registered itself.
 pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Build> {
-    let (secret, parts) = (device.secret.as_ref()?, device.build.clone().unwrap_or_default());
-    let divider = parts
-        .divider
-        .and_then(|(top, bottom)| Divider::built_in(Some(&top.to_string()), Some(&bottom.to_string())).ok());
+    let (secret, parts) = (
+        device.secret.as_ref()?,
+        device.build.clone().unwrap_or_default(),
+    );
+    let divider = parts.divider.and_then(|(top, bottom)| {
+        Divider::built_in(Some(&top.to_string()), Some(&bottom.to_string())).ok()
+    });
     Some(Build {
         server: server.clone(),
-        identity: Identity { id: id.to_string(), secret: secret.clone() },
+        identity: Identity {
+            id: id.to_string(),
+            secret: secret.clone(),
+        },
         divider,
         mains2: parts.mains2,
         pins: parts.pins(),
@@ -119,7 +152,11 @@ pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Bui
 /// The address devices call: the one this request came to (behind
 /// Cloudflare, always https).
 pub(crate) fn public_server(headers: &HeaderMap) -> Option<Server> {
-    let host = headers.get("x-forwarded-host").or_else(|| headers.get(header::HOST))?.to_str().ok()?;
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))?
+        .to_str()
+        .ok()?;
     Server::parse(&format!("https://{host}")).ok()
 }
 
@@ -130,7 +167,11 @@ pub(crate) fn token(data: Option<&std::path::Path>) -> String {
         return random_hex(24);
     };
     let path = dir.join("build-token");
-    if let Some(token) = std::fs::read_to_string(&path).ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 32) {
+    if let Some(token) = std::fs::read_to_string(&path)
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| t.len() >= 32)
+    {
         return token;
     }
     let token = random_hex(24);
@@ -165,7 +206,13 @@ async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddFor
     }
     let parts = match Parts::from_form(&form) {
         Ok(parts) => parts,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": error }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": error })),
+            )
+                .into_response()
+        }
     };
     let id = random_hex(8);
     let device = Device {
@@ -184,17 +231,41 @@ async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddFor
 
 /// The admin changes what an added device is built with; its identity
 /// stays. The next image built for it carries the change.
-async fn change(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Form(form): Form<AddForm>) -> Response {
+async fn change(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Form(form): Form<AddForm>,
+) -> Response {
     if !app.is_admin(&headers) {
         return crate::admin::login_first();
     }
     let parts = match Parts::from_form(&form) {
         Ok(parts) => parts,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": error }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": error })),
+            )
+                .into_response()
+        }
     };
-    match app.0.devices.lock().unwrap().get_mut(&id).filter(|device| device.secret.is_some()) {
+    match app
+        .0
+        .devices
+        .lock()
+        .unwrap()
+        .get_mut(&id)
+        .filter(|device| device.secret.is_some())
+    {
         Some(device) => device.build = Some(parts),
-        None => return (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "Немає такого доданого пристрою" }))).into_response(),
+        None => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": "Немає такого доданого пристрою" })),
+            )
+                .into_response()
+        }
     }
     app.save();
     Json(serde_json::json!({ "id": id })).into_response()
@@ -206,15 +277,40 @@ async fn env_file(State(app): State<App>, headers: HeaderMap, Path(id): Path<Str
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Some(server) = public_server(&headers) else {
-        return (StatusCode::BAD_REQUEST, "no Host to build the server address from\n").into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            "no Host to build the server address from\n",
+        )
+            .into_response();
     };
-    let build = app.0.devices.lock().unwrap().get(&id).and_then(|device| build_of(&id, device, &server));
+    let build = app
+        .0
+        .devices
+        .lock()
+        .unwrap()
+        .get(&id)
+        .and_then(|device| build_of(&id, device, &server));
     match build {
         Some(build) => {
-            let lines: String = build.env().into_iter().map(|(name, value)| format!("{name}={value}\n")).collect();
-            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], lines).into_response()
+            let lines: String = build
+                .env()
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}\n"))
+                .collect();
+            (
+                [
+                    (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                lines,
+            )
+                .into_response()
         }
-        None => (StatusCode::NOT_FOUND, "no such device, or it registered itself (no build)\n").into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            "no such device, or it registered itself (no build)\n",
+        )
+            .into_response(),
     }
 }
 
@@ -223,13 +319,34 @@ mod tests {
     use super::*;
 
     fn form(top: &str, bottom: &str, mains2: &str) -> AddForm {
-        AddForm { divider_top_ohm: top.into(), divider_bottom_ohm: bottom.into(), mains2: mains2.into(), ..AddForm::default() }
+        AddForm {
+            divider_top_ohm: top.into(),
+            divider_bottom_ohm: bottom.into(),
+            mains2: mains2.into(),
+            ..AddForm::default()
+        }
     }
 
     #[test]
     fn parts_take_both_divider_fields_or_neither() {
-        assert_eq!(Parts::from_form(&form("", "", "")), Ok(Parts { divider: None, mains2: false, pins: None, preset: BTreeMap::new() }));
-        assert_eq!(Parts::from_form(&form(" 268600 ", "10000", "1")), Ok(Parts { divider: Some((268_600, 10_000)), mains2: true, pins: None, preset: BTreeMap::new() }));
+        assert_eq!(
+            Parts::from_form(&form("", "", "")),
+            Ok(Parts {
+                divider: None,
+                mains2: false,
+                pins: None,
+                preset: BTreeMap::new()
+            })
+        );
+        assert_eq!(
+            Parts::from_form(&form(" 268600 ", "10000", "1")),
+            Ok(Parts {
+                divider: Some((268_600, 10_000)),
+                mains2: true,
+                pins: None,
+                preset: BTreeMap::new()
+            })
+        );
         assert!(Parts::from_form(&form("268600", "", "")).is_err());
         assert!(Parts::from_form(&form("0", "10000", "")).is_err());
     }
@@ -237,9 +354,28 @@ mod tests {
     #[test]
     fn a_self_registered_device_has_no_build() {
         let server = Server::parse("https://iot.example.com").unwrap();
-        assert_eq!(build_of("0123456789abcdef", &Device::default(), &server), None);
-        let added = Device { secret: Some("a".repeat(32)), build: Some(Parts { divider: Some((268_600, 10_000)), mains2: true, pins: None, preset: BTreeMap::new() }), ..Device::default() };
+        assert_eq!(
+            build_of("0123456789abcdef", &Device::default(), &server),
+            None
+        );
+        let added = Device {
+            secret: Some("a".repeat(32)),
+            build: Some(Parts {
+                divider: Some((268_600, 10_000)),
+                mains2: true,
+                pins: None,
+                preset: BTreeMap::new(),
+            }),
+            ..Device::default()
+        };
         let build = build_of("0123456789abcdef", &added, &server).unwrap();
-        assert_eq!((build.identity.secret.len(), build.mains2, build.divider.map(|d| d.top_ohm())), (32, true, Some(268_600)));
+        assert_eq!(
+            (
+                build.identity.secret.len(),
+                build.mains2,
+                build.divider.map(|d| d.top_ohm())
+            ),
+            (32, true, Some(268_600))
+        );
     }
 }

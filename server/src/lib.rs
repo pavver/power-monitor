@@ -13,13 +13,13 @@
 
 mod admin;
 mod assets;
-mod build;
-mod label;
-pub mod captcha;
-pub mod sessions;
 pub mod bans;
+mod build;
+pub mod captcha;
 mod device;
+mod label;
 pub mod relay;
+pub mod sessions;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -133,9 +133,11 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        label::routes(build::routes(admin::routes(device::routes(assets::routes(Router::new())))))
-            .fallback(relay)
-            .with_state(self)
+        label::routes(build::routes(admin::routes(device::routes(
+            assets::routes(Router::new()),
+        ))))
+        .fallback(relay)
+        .with_state(self)
     }
 
     pub(crate) fn link(&self, id: &str) -> Arc<Link> {
@@ -163,8 +165,17 @@ impl App {
 
     /// The device making this call; only a known one.
     fn device(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
-        let field = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
-        let identity = format!("id={}&secret={}", field("x-device-id"), field("x-device-secret"));
+        let field = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+        };
+        let identity = format!(
+            "id={}&secret={}",
+            field("x-device-id"),
+            field("x-device-secret")
+        );
         let identity = remote::Identity::from_form(&identity).ok_or(StatusCode::FORBIDDEN)?;
         let mut devices = self.0.devices.lock().unwrap();
         let device = devices.get_mut(&identity.id).ok_or(StatusCode::FORBIDDEN)?;
@@ -187,12 +198,16 @@ impl App {
         }
     }
 
-
     pub(crate) fn is_admin(&self, headers: &HeaderMap) -> bool {
         let Some(token) = cookie(headers, ADMIN_COOKIE) else {
             return false;
         };
-        let checked = self.0.admins.lock().unwrap().check(&sha256(token), unix_now());
+        let checked = self
+            .0
+            .admins
+            .lock()
+            .unwrap()
+            .check(&sha256(token), unix_now());
         if checked.changed {
             self.save_sessions();
         }
@@ -202,7 +217,11 @@ impl App {
     /// A new login: its token for the cookie.
     pub(crate) fn open_admin_session(&self) -> String {
         let token = random_hex(16);
-        self.0.admins.lock().unwrap().open(sha256(&token), unix_now());
+        self.0
+            .admins
+            .lock()
+            .unwrap()
+            .open(sha256(&token), unix_now());
         self.save_sessions();
         token
     }
@@ -213,7 +232,9 @@ impl App {
         };
         let json = serde_json::to_vec(&*self.0.admins.lock().unwrap()).unwrap_or_default();
         let temp = dir.join("admin-sessions.json.tmp");
-        if let Err(error) = std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, dir.join(SESSIONS_FILE))) {
+        if let Err(error) = std::fs::write(&temp, json)
+            .and_then(|()| std::fs::rename(&temp, dir.join(SESSIONS_FILE)))
+        {
             eprintln!("saving admin sessions: {error}");
         }
     }

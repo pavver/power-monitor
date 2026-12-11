@@ -19,7 +19,9 @@ fn check_template_bad_name() {
     );
     assert_eq!(
         check_template("way_too_long_template_name", "{mains1}", &NoTemplates),
-        Err(TextsError::BadTemplateName("way_too_long_template_name".to_string()))
+        Err(TextsError::BadTemplateName(
+            "way_too_long_template_name".to_string()
+        ))
     );
 }
 
@@ -58,7 +60,9 @@ fn automation_form_round_trip() {
 #[test]
 fn automation_form_at_trigger() {
     let auto = Automation {
-        trigger: Trigger::At { minute: 8 * 60 + 30 },
+        trigger: Trigger::At {
+            minute: 8 * 60 + 30,
+        },
         conditions: Vec::new(),
         action: Action::UpdateStatus,
         text: "оновлення".to_string(),

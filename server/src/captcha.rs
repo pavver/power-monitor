@@ -6,7 +6,10 @@
 
 use std::collections::HashMap;
 
-use altcha::{create_challenge, verify_solution, Challenge, CreateChallengeOptions, Payload, VerifySolutionOptions};
+use altcha::{
+    create_challenge, verify_solution, Challenge, CreateChallengeOptions, Payload,
+    VerifySolutionOptions,
+};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rand::Rng;
 
@@ -25,9 +28,15 @@ pub struct Work {
 impl Work {
     /// About a second on one thread of a laptop (0.6 ms an attempt, 1750
     /// on average); the widget spreads the attempts over its workers.
-    pub const LOGIN: Self = Self { cost: 1_000, counter: (1_000, 2_500) };
+    pub const LOGIN: Self = Self {
+        cost: 1_000,
+        counter: (1_000, 2_500),
+    };
     /// For tests: solved at once.
-    pub const TRIVIAL: Self = Self { cost: 1, counter: (1, 20) };
+    pub const TRIVIAL: Self = Self {
+        cost: 1,
+        counter: (1, 20),
+    };
 }
 
 /// The challenges' secrets and the solutions already used.
@@ -42,8 +51,17 @@ pub struct Gate {
 impl Gate {
     /// The secrets are made at start: an open challenge does not outlive a restart.
     pub fn new(work: Work, rng: &mut impl Rng) -> Self {
-        let mut secret = || (0..32).map(|_| format!("{:02x}", rng.random::<u8>())).collect::<String>();
-        Self { work, secret: secret(), key_secret: secret(), used: HashMap::new() }
+        let mut secret = || {
+            (0..32)
+                .map(|_| format!("{:02x}", rng.random::<u8>()))
+                .collect::<String>()
+        };
+        Self {
+            work,
+            secret: secret(),
+            key_secret: secret(),
+            used: HashMap::new(),
+        }
     }
 
     pub fn challenge(&self, rng: &mut impl Rng, now: i64) -> Challenge {
@@ -63,7 +81,10 @@ impl Gate {
     /// this server not used before; it is used up either way.
     pub fn redeem(&mut self, payload: &str, now: i64) -> bool {
         self.used.retain(|_, expires| *expires >= now);
-        let Some(payload) = BASE64.decode(payload.trim()).ok().and_then(|bytes| serde_json::from_slice::<Payload>(&bytes).ok())
+        let Some(payload) = BASE64
+            .decode(payload.trim())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Payload>(&bytes).ok())
         else {
             return false;
         };
@@ -88,7 +109,10 @@ pub fn solve(challenge: &Challenge) -> String {
         .ok()
         .flatten()
         .expect("a challenge this server made is solvable");
-    let payload = Payload { challenge: challenge.clone(), solution };
+    let payload = Payload {
+        challenge: challenge.clone(),
+        solution,
+    };
     BASE64.encode(serde_json::to_vec(&payload).unwrap())
 }
 
@@ -101,7 +125,10 @@ mod tests {
     }
 
     fn now() -> i64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
     }
 
     #[test]

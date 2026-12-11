@@ -24,12 +24,23 @@ pub struct Voltmeter {
 }
 
 impl Voltmeter {
-    pub fn new(adc: ADC1<'static>, pin: crate::pins::Battery, settings: Arc<Settings>) -> anyhow::Result<Self> {
+    pub fn new(
+        adc: ADC1<'static>,
+        pin: crate::pins::Battery,
+        settings: Arc<Settings>,
+    ) -> anyhow::Result<Self> {
         // 12 dB reads up to ~2.45 V accurately; the factory calibration
         // in eFuse straightens the line.
-        let config = AdcChannelConfig { attenuation: DB_12, calibration: Calibration::Line, ..Default::default() };
+        let config = AdcChannelConfig {
+            attenuation: DB_12,
+            calibration: Calibration::Line,
+            ..Default::default()
+        };
         let channel = AdcChannelDriver::new(AdcDriver::new(adc)?, pin, &config)?;
-        Ok(Self { channel: Arc::new(Mutex::new(channel)), settings })
+        Ok(Self {
+            channel: Arc::new(Mutex::new(channel)),
+            settings,
+        })
     }
 
     /// The battery voltage, or `None` without a divider set, when the pin

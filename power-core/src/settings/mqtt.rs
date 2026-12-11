@@ -29,7 +29,13 @@ pub struct Mqtt {
 
 impl Default for Mqtt {
     fn default() -> Self {
-        Self { enabled: false, host: DEFAULT_HOST.into(), port: DEFAULT_PORT, user: DEFAULT_USER.into(), password: DEFAULT_PASSWORD.into() }
+        Self {
+            enabled: false,
+            host: DEFAULT_HOST.into(),
+            port: DEFAULT_PORT,
+            user: DEFAULT_USER.into(),
+            password: DEFAULT_PASSWORD.into(),
+        }
     }
 }
 
@@ -44,7 +50,13 @@ impl Mqtt {
         if user.len() > MAX_LEN || password.len() > MAX_LEN {
             return Err(SettingsError::MqttLogin);
         }
-        Ok(Self { enabled: field("enabled") == "1", host: host.into(), port, user: user.into(), password: password.into() })
+        Ok(Self {
+            enabled: field("enabled") == "1",
+            host: host.into(),
+            port,
+            user: user.into(),
+            password: password.into(),
+        })
     }
 
     /// As `from_form`, but a form without a `password` field keeps the one
@@ -60,7 +72,13 @@ impl Mqtt {
     pub fn to_form(&self) -> String {
         let port = self.port.to_string();
         let enabled = if self.enabled { "1" } else { "" };
-        form::encode(&[("enabled", enabled), ("host", &self.host), ("port", &port), ("user", &self.user), ("password", &self.password)])
+        form::encode(&[
+            ("enabled", enabled),
+            ("host", &self.host),
+            ("port", &port),
+            ("user", &self.user),
+            ("password", &self.password),
+        ])
     }
 
     pub fn url(&self) -> String {
@@ -95,7 +113,11 @@ fn host(typed: &str) -> Result<&str, SettingsError> {
 fn port(typed: &str) -> Result<u16, SettingsError> {
     match typed.trim() {
         "" => Ok(DEFAULT_PORT),
-        port => port.parse().ok().filter(|&port| port != 0).ok_or(SettingsError::MqttPort),
+        port => port
+            .parse()
+            .ok()
+            .filter(|&port| port != 0)
+            .ok_or(SettingsError::MqttPort),
     }
 }
 
@@ -124,22 +146,35 @@ mod tests {
     fn mqtt_starts_switched_off_towards_home_assistant() {
         let mqtt = Mqtt::default();
         assert!(!mqtt.enabled);
-        assert_eq!((mqtt.host(), mqtt.port(), mqtt.user(), mqtt.password()), ("homeassistant.local", 1883, "mqttuser", "passwdpasswd"));
+        assert_eq!(
+            (mqtt.host(), mqtt.port(), mqtt.user(), mqtt.password()),
+            ("homeassistant.local", 1883, "mqttuser", "passwdpasswd")
+        );
         assert_eq!(mqtt.url(), "mqtt://homeassistant.local:1883");
     }
 
     #[test]
     fn mqtt_keeps_what_was_typed_across_storage() {
-        let typed = mqtt_form(&[("enabled", "1"), ("host", " 192.168.88.19 "), ("port", "1884"), ("user", "monitor"), ("password", "p@ss word")]);
+        let typed = mqtt_form(&[
+            ("enabled", "1"),
+            ("host", " 192.168.88.19 "),
+            ("port", "1884"),
+            ("user", "monitor"),
+            ("password", "p@ss word"),
+        ]);
         let mqtt = Mqtt::from_form(&typed).unwrap();
         assert!(mqtt.enabled);
-        assert_eq!((mqtt.host(), mqtt.port(), mqtt.user(), mqtt.password()), ("192.168.88.19", 1884, "monitor", "p@ss word"));
+        assert_eq!(
+            (mqtt.host(), mqtt.port(), mqtt.user(), mqtt.password()),
+            ("192.168.88.19", 1884, "monitor", "p@ss word")
+        );
         assert_eq!(Mqtt::from_form(&mqtt.to_form()), Ok(mqtt));
     }
 
     #[test]
     fn mqtt_fills_an_empty_host_or_port_with_the_defaults() {
-        let mqtt = Mqtt::from_form(&mqtt_form(&[("enabled", "1"), ("host", ""), ("port", "")])).unwrap();
+        let mqtt =
+            Mqtt::from_form(&mqtt_form(&[("enabled", "1"), ("host", ""), ("port", "")])).unwrap();
         assert_eq!((mqtt.host(), mqtt.port()), ("homeassistant.local", 1883));
     }
 
@@ -154,7 +189,11 @@ mod tests {
             ("user", &"u".repeat(65), SettingsError::MqttLogin),
             ("password", &"p".repeat(65), SettingsError::MqttLogin),
         ] {
-            assert_eq!(Mqtt::from_form(&mqtt_form(&[(field, value)])), Err(error), "{field}={value}");
+            assert_eq!(
+                Mqtt::from_form(&mqtt_form(&[(field, value)])),
+                Err(error),
+                "{field}={value}"
+            );
         }
     }
 
@@ -162,15 +201,21 @@ mod tests {
     fn mqtt_shown_on_the_page_hides_the_password() {
         let mqtt = Mqtt::from_form(&mqtt_form(&[("user", "u"), ("password", "secret")])).unwrap();
         let shown = serde_json::to_value(&mqtt).unwrap();
-        assert_eq!(shown, serde_json::json!({"enabled": false, "host": "homeassistant.local", "port": 1883, "user": "u", "password_set": true}));
+        assert_eq!(
+            shown,
+            serde_json::json!({"enabled": false, "host": "homeassistant.local", "port": 1883, "user": "u", "password_set": true})
+        );
     }
 
     #[test]
     fn a_form_without_a_password_keeps_the_saved_one() {
         let saved = Mqtt::from_form(&mqtt_form(&[("user", "u"), ("password", "secret")])).unwrap();
-        let kept = Mqtt::from_form_keeping(&mqtt_form(&[("enabled", "1"), ("user", "u")]), &saved).unwrap();
+        let kept = Mqtt::from_form_keeping(&mqtt_form(&[("enabled", "1"), ("user", "u")]), &saved)
+            .unwrap();
         assert_eq!(kept.password(), "secret");
-        let cleared = Mqtt::from_form_keeping(&mqtt_form(&[("user", "u"), ("password", "")]), &saved).unwrap();
+        let cleared =
+            Mqtt::from_form_keeping(&mqtt_form(&[("user", "u"), ("password", "")]), &saved)
+                .unwrap();
         assert_eq!(cleared.password(), "");
     }
 }

@@ -54,7 +54,10 @@ pub struct Values {
 impl Values {
     /// Borrows values as a vector of pairs for autotext APIs.
     pub fn as_slice(&self) -> Vec<(&str, Option<&str>)> {
-        self.entries.iter().map(|&(k, ref v)| (k, v.as_deref())).collect()
+        self.entries
+            .iter()
+            .map(|&(k, ref v)| (k, v.as_deref()))
+            .collect()
     }
 
     /// Looks up a variable value by name.
@@ -95,8 +98,16 @@ pub fn values(s: &Snapshot) -> Values {
             ("bms_energy", energy),
             ("bms_current", curr),
             ("bms_power", power),
-            ("bms_runtime", s.bms.and_then(jk::Reading::runtime_ms).map(format_duration)),
-            ("bms_charge_time", s.bms.and_then(jk::Reading::charge_time_ms).map(format_duration)),
+            (
+                "bms_runtime",
+                s.bms.and_then(jk::Reading::runtime_ms).map(format_duration),
+            ),
+            (
+                "bms_charge_time",
+                s.bms
+                    .and_then(jk::Reading::charge_time_ms)
+                    .map(format_duration),
+            ),
             ("time", time_str),
             ("date", date_str),
         ],
@@ -137,7 +148,8 @@ mod tests {
         let reading = jk::Reading {
             voltage_mv: 52_400,
             soc: 85,
-            remaining_mah: 100_000, capacity_mah: 200_000,
+            remaining_mah: 100_000,
+            capacity_mah: 200_000,
             current_ma: 15_000,
             power_mw: 786_000,
         };
@@ -165,7 +177,11 @@ mod tests {
         assert_eq!(v.get("bms_current"), Some("15.0"));
         assert_eq!(v.get("bms_power"), Some("786"));
         assert_eq!(v.get("bms_runtime"), None, "charging: no runtime");
-        assert_eq!(v.get("bms_charge_time"), Some("6 год 40 хв"), "100 Ah missing at 15 A");
+        assert_eq!(
+            v.get("bms_charge_time"),
+            Some("6 год 40 хв"),
+            "100 Ah missing at 15 A"
+        );
         assert_eq!(v.get("time"), Some("14:30"));
         assert_eq!(v.get("date"), Some("20.11.2026"));
 
@@ -234,11 +250,31 @@ mod tests {
     #[test]
     fn the_charge_comes_from_the_bms_else_from_the_voltage_by_the_pack() {
         let lfp = Pack::new(crate::pack::Chemistry::LiFePo4, 16).ok();
-        let reading = jk::Reading { voltage_mv: 52_160, soc: 47, remaining_mah: 0, capacity_mah: 0, current_ma: 0, power_mw: 0 };
-        let snap = |voltage_mv, bms, pack| Snapshot { device: "Д", mains: None, mains2: None, ip: None, voltage_mv, bms, pack, local: None };
+        let reading = jk::Reading {
+            voltage_mv: 52_160,
+            soc: 47,
+            remaining_mah: 0,
+            capacity_mah: 0,
+            current_ma: 0,
+            power_mw: 0,
+        };
+        let snap = |voltage_mv, bms, pack| Snapshot {
+            device: "Д",
+            mains: None,
+            mains2: None,
+            ip: None,
+            voltage_mv,
+            bms,
+            pack,
+            local: None,
+        };
         let soc = |s: Snapshot| values(&s).get("battery_soc").map(str::to_string);
         assert_eq!(soc(snap(Some(52_160), None, lfp)), Some("50".into()));
-        assert_eq!(soc(snap(Some(52_160), Some(&reading), lfp)), Some("47".into()), "the BMS knows better");
+        assert_eq!(
+            soc(snap(Some(52_160), Some(&reading), lfp)),
+            Some("47".into()),
+            "the BMS knows better"
+        );
         assert_eq!(soc(snap(None, Some(&reading), None)), Some("47".into()));
         assert_eq!(soc(snap(Some(52_160), None, None)), None, "no pack set");
         assert_eq!(soc(snap(None, None, lfp)), None, "no voltage");
@@ -246,7 +282,14 @@ mod tests {
 
     #[test]
     fn runtime_while_the_bms_reports_a_discharge() {
-        let reading = jk::Reading { voltage_mv: 50_800, soc: 45, remaining_mah: 60_000, capacity_mah: 200_000, current_ma: -6_000, power_mw: -305_000 };
+        let reading = jk::Reading {
+            voltage_mv: 50_800,
+            soc: 45,
+            remaining_mah: 60_000,
+            capacity_mah: 200_000,
+            current_ma: -6_000,
+            power_mw: -305_000,
+        };
         let snap = Snapshot {
             device: "Д",
             mains: Some(PowerState::Absent),

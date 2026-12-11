@@ -77,7 +77,13 @@ struct Notifier {
 }
 
 impl Notifier {
-    fn new(settings: Arc<Settings>, status: Arc<Status>, bms: Bms, voltmeter: Voltmeter, kept: Kept) -> Self {
+    fn new(
+        settings: Arc<Settings>,
+        status: Arc<Status>,
+        bms: Bms,
+        voltmeter: Voltmeter,
+        kept: Kept,
+    ) -> Self {
         Self {
             live: LiveStatus::new(settings.live()),
             ip: settings.last_ip(),
@@ -129,7 +135,13 @@ impl Notifier {
                     Line::Mains => &mut self.mains,
                     Line::Mains2 => &mut self.mains2,
                 } = Some(state);
-                if self.settings.status_config().important.iter().any(|name| name == line.name()) {
+                if self
+                    .settings
+                    .status_config()
+                    .important
+                    .iter()
+                    .any(|name| name == line.name())
+                {
                     self.live.important_changed();
                 }
             }
@@ -141,8 +153,13 @@ impl Notifier {
     /// request later in the tick may take seconds) and turned into the
     /// templates' values.
     fn measure(&mut self) -> Values {
-        let device = self.settings.with_messages(|messages| messages.device_name().to_string());
-        let reading = self.settings.battery().and_then(|_| self.bms.recent_reading(BMS_MAX_AGE));
+        let device = self
+            .settings
+            .with_messages(|messages| messages.device_name().to_string());
+        let reading = self
+            .settings
+            .battery()
+            .and_then(|_| self.bms.recent_reading(BMS_MAX_AGE));
         let ip = self.ip.clone();
         let snap = texts::Snapshot {
             device: &device,
@@ -165,8 +182,18 @@ impl Notifier {
             self.engine = Engine::new(automations.len());
             self.generation = Some(generation);
         }
-        let local = crate::clock::local().map(|l| LocalTime { day: l.days, minute: l.minute_of_day() });
-        for index in self.engine.tick(&automations, Now { ms: now_ms(), local }, values) {
+        let local = crate::clock::local().map(|l| LocalTime {
+            day: l.days,
+            minute: l.minute_of_day(),
+        });
+        for index in self.engine.tick(
+            &automations,
+            Now {
+                ms: now_ms(),
+                local,
+            },
+            values,
+        ) {
             self.act(&automations[index], values);
         }
     }
@@ -185,7 +212,8 @@ impl Notifier {
     /// The bot, when there is one, Wi-Fi is up and no retry is waited for.
     fn ready(&mut self) -> Option<Bot> {
         let Some(bot) = self.settings.bot() else {
-            self.status.set_telegram("бот не налаштовано, повідомлення чекають");
+            self.status
+                .set_telegram("бот не налаштовано, повідомлення чекають");
             return None;
         };
         if !matches!(self.status.link(), Link::Connected { .. }) {
@@ -215,7 +243,10 @@ impl Notifier {
             return Ok(());
         }
         // Read only now: most ticks wait, and NVS is not read every second.
-        let template = self.settings.template(texts::STATUS_TEMPLATE).unwrap_or_default();
+        let template = self
+            .settings
+            .template(texts::STATUS_TEMPLATE)
+            .unwrap_or_default();
         let settings = self.settings.clone();
         let render = |out: &mut dyn fmt::Write| render_with(&template, values, &*settings, out);
         match step {
@@ -241,6 +272,8 @@ impl Notifier {
         self.live.sent(id, now_ms(), &config, values);
         self.seen_sent = telegram::sent_count();
         self.status.set_telegram("останнє повідомлення доставлено");
-        self.settings.save_live(self.live.live()).map_err(|e| e.to_string())
+        self.settings
+            .save_live(self.live.live())
+            .map_err(|e| e.to_string())
     }
 }

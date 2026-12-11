@@ -11,7 +11,9 @@ use embedded_svc::http::Method as HttpMethod;
 use embedded_svc::io::{Read, Write};
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use power_core::api::Link;
-use power_core::remote::{self, Due, Identity, Method, Next, Phase, Schedule, Server, TunnelRequest};
+use power_core::remote::{
+    self, Due, Identity, Method, Next, Phase, Schedule, Server, TunnelRequest,
+};
 use serde_json::json;
 
 use crate::settings::Settings;
@@ -49,8 +51,16 @@ pub struct Remote {
 impl Remote {
     pub fn start(settings: Arc<Settings>, status: Arc<Status>) -> anyhow::Result<Self> {
         let schedule = Schedule::new(settings.remote().enabled, now_ms());
-        let state = State { schedule, error: None, last_contact_ms: None };
-        let remote = Self { shared: Arc::new((Mutex::new(state), Condvar::new())), settings, status };
+        let state = State {
+            schedule,
+            error: None,
+            last_contact_ms: None,
+        };
+        let remote = Self {
+            shared: Arc::new((Mutex::new(state), Condvar::new())),
+            settings,
+            status,
+        };
         let worker = remote.clone();
         // TLS handshakes need a large stack.
         crate::tasks::spawn("remote", 8 * 1024, move || worker.run())?;
@@ -108,7 +118,12 @@ impl Remote {
     fn sleep(&self, ms: Option<u64>) {
         let state = self.lock();
         match ms {
-            Some(ms) => drop(self.shared.1.wait_timeout(state, Duration::from_millis(ms)).unwrap()),
+            Some(ms) => drop(
+                self.shared
+                    .1
+                    .wait_timeout(state, Duration::from_millis(ms))
+                    .unwrap(),
+            ),
             None => drop(self.shared.1.wait(state).unwrap()),
         }
     }
@@ -154,7 +169,11 @@ impl Remote {
             if due == Due::CheckIn {
                 let answer = self.check_in(&server, &identity);
                 self.record(&answer.as_ref().map(|_| ()).map_err(Clone::clone));
-                self.update(|state| state.schedule.checked_in(answer.map_err(|_| remote::RemoteError::BadAnswer), now_ms()));
+                self.update(|state| {
+                    state
+                        .schedule
+                        .checked_in(answer.map_err(|_| remote::RemoteError::BadAnswer), now_ms())
+                });
                 continue;
             }
             let client = match &mut session {
@@ -207,10 +226,15 @@ impl Remote {
         let mut client = new_client(true)?;
         let version = crate::ota::running().version;
         let start = self.lock().schedule.starting();
-        let body = self.settings.with_messages(|messages| remote::checkin_form(messages.device_name(), &version, start));
+        let body = self.settings.with_messages(|messages| {
+            remote::checkin_form(messages.device_name(), &version, start)
+        });
         let length = body.len().to_string();
         let mut headers = identity.headers().to_vec();
-        headers.extend([("content-type", "application/x-www-form-urlencoded"), ("content-length", length.as_str())]);
+        headers.extend([
+            ("content-type", "application/x-www-form-urlencoded"),
+            ("content-length", length.as_str()),
+        ]);
         let url = server.url("/device/checkin");
         let (status, answer) = (|| {
             let mut request = client.post(&url, &headers)?;
@@ -248,7 +272,12 @@ fn poll(client: &mut HttpClient, server: &Server, identity: &Identity) -> Result
 /// Runs `request` against this panel and streams the answer back. A panel
 /// that fails before answering is still answered (502), so the browser is
 /// not left hanging.
-fn serve(client: &mut HttpClient, server: &Server, identity: &Identity, request: &TunnelRequest) -> Result<(), String> {
+fn serve(
+    client: &mut HttpClient,
+    server: &Server,
+    identity: &Identity,
+    request: &TunnelRequest,
+) -> Result<(), String> {
     let url = format!("http://127.0.0.1{}", request.path);
     let length = request.body_len.to_string();
     let mut headers = vec![("content-length", length.as_str())];
@@ -259,16 +288,34 @@ fn serve(client: &mut HttpClient, server: &Server, identity: &Identity, request:
         headers.push(("content-type", content_type));
     }
     let answer = new_client(false).and_then(|mut panel| {
-        let mut response = ask_panel(&mut panel, &url, &headers, client, server, identity, request)
-            .map_err(|e| format!("панель не відповіла ({e})"))?;
+        let mut response = ask_panel(
+            &mut panel, &url, &headers, client, server, identity, request,
+        )
+        .map_err(|e| format!("панель не відповіла ({e})"))?;
         let status = response.status();
         let head = remote::reply_headers(|name| response.header(name).map(str::to_string));
-        Ok(send_reply(client, server, identity, &request.rid, status, &head, &mut response))
+        Ok(send_reply(
+            client,
+            server,
+            identity,
+            &request.rid,
+            status,
+            &head,
+            &mut response,
+        ))
     });
     answer.unwrap_or_else(|error| {
         log::warn!("remote {}: {error}", request.path);
         let head = "content-type: text/plain; charset=utf-8\n";
-        send_reply(client, server, identity, &request.rid, 502, head, &mut error.as_bytes())
+        send_reply(
+            client,
+            server,
+            identity,
+            &request.rid,
+            502,
+            head,
+            &mut error.as_bytes(),
+        )
     })
 }
 
@@ -290,8 +337,14 @@ fn ask_panel<'a>(
     if request.body_len > 0 {
         let body_url = server.url(&format!("/device/body/{}", request.rid));
         let identity_headers = identity.headers();
-        let mut incoming = client.request(HttpMethod::Get, &body_url, &identity_headers)?.submit()?;
-        anyhow::ensure!(incoming.status() == 200, "тіло запиту недоступне ({})", incoming.status());
+        let mut incoming = client
+            .request(HttpMethod::Get, &body_url, &identity_headers)?
+            .submit()?;
+        anyhow::ensure!(
+            incoming.status() == 200,
+            "тіло запиту недоступне ({})",
+            incoming.status()
+        );
         let mut chunk = vec![0u8; CHUNK];
         let mut left = request.body_len;
         while left > 0 {
@@ -329,7 +382,9 @@ where
         post.write_all(b"\n")?;
         let mut chunk = vec![0u8; CHUNK];
         loop {
-            let read = body.read(&mut chunk).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            let read = body
+                .read(&mut chunk)
+                .map_err(|e| anyhow::anyhow!("{e:?}"))?;
             if read == 0 {
                 break;
             }
@@ -342,11 +397,16 @@ where
     .map_err(|e| format!("відповідь не надіслано ({e})"))
 }
 
-fn read_all(reader: &mut impl Read<Error = impl std::fmt::Debug>, limit: usize) -> anyhow::Result<Vec<u8>> {
+fn read_all(
+    reader: &mut impl Read<Error = impl std::fmt::Debug>,
+    limit: usize,
+) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 1024];
     loop {
-        let read = reader.read(&mut chunk).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let read = reader
+            .read(&mut chunk)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         if read == 0 {
             return Ok(bytes);
         }

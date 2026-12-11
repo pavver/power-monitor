@@ -33,7 +33,9 @@ async fn build_token(app: &App, cookies: &str) -> String {
 /// A request as it reaches the server through the tunnel.
 fn from_outside(request: Request<Body>) -> Request<Body> {
     let (mut parts, body) = request.into_parts();
-    parts.headers.insert(header::HOST, "iot.example.com".parse().unwrap());
+    parts
+        .headers
+        .insert(header::HOST, "iot.example.com".parse().unwrap());
     Request::from_parts(parts, body)
 }
 
@@ -42,9 +44,16 @@ fn from_outside(request: Request<Body>) -> Request<Body> {
 /// kept. Devices from before the admin added them still work like this.
 fn data_dir() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("flow-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "flow-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
     std::fs::create_dir_all(&dir).unwrap();
-    let hash: String = Sha256::digest(SECRET.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let hash: String = Sha256::digest(SECRET.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let devices = serde_json::json!({ ID: { "name": "", "version": "", "secret_hash": hash, "last_seen": 0, "waiting": false, "want_session": false } });
     std::fs::write(dir.join("devices.json"), devices.to_string()).unwrap();
     dir
@@ -99,15 +108,28 @@ fn login(form: &str) -> Request<Body> {
 
 /// A solved login challenge, as the widget sends it, ready for a form.
 async fn captcha(app: &App) -> String {
-    let (_, _, body) = call(app, Request::get("/admin/api/captcha").body(Body::empty()).unwrap()).await;
+    let (_, _, body) = call(
+        app,
+        Request::get("/admin/api/captcha")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
     let challenge = serde_json::from_slice(&body).unwrap();
-    remote_server::captcha::solve(&challenge).replace('+', "%2B").replace('/', "%2F").replace('=', "%3D")
+    remote_server::captcha::solve(&challenge)
+        .replace('+', "%2B")
+        .replace('/', "%2F")
+        .replace('=', "%3D")
 }
 
 /// Logs in and returns the cookie header for a browser that picked the device.
 async fn admin(app: &App) -> String {
     let solved = captcha(app).await;
-    let (_, headers, _) = call(app, login(&format!("password=correct+horse+battery&altcha={solved}"))).await;
+    let (_, headers, _) = call(
+        app,
+        login(&format!("password=correct+horse+battery&altcha={solved}")),
+    )
+    .await;
     let set = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
     let token = set.split(';').next().unwrap().to_string();
     format!("{token}; svitlo_device={ID}; session=panel-token")
@@ -300,7 +322,8 @@ async fn the_relay_needs_the_admin() {
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(headers[header::LOCATION], "/admin");
     let solved = captcha(&app).await;
-    let (status, headers, body) = call(&app, login(&format!("password=guess&altcha={solved}"))).await;
+    let (status, headers, body) =
+        call(&app, login(&format!("password=guess&altcha={solved}"))).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(headers.get(header::SET_COOKIE).is_none());
     assert_eq!(json(&body)["field"], "password");
@@ -310,7 +333,10 @@ async fn the_relay_needs_the_admin() {
 #[tokio::test(start_paused = true)]
 async fn the_password_alone_does_not_log_in() {
     let app = app();
-    for form in ["password=correct+horse+battery", "password=correct+horse+battery&altcha=e30%3D"] {
+    for form in [
+        "password=correct+horse+battery",
+        "password=correct+horse+battery&altcha=e30%3D",
+    ] {
         let (status, headers, body) = call(&app, login(form)).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert!(headers.get(header::SET_COOKIE).is_none());
@@ -319,14 +345,20 @@ async fn the_password_alone_does_not_log_in() {
     // A wrong password uses the solution up.
     let solved = captcha(&app).await;
     call(&app, login(&format!("password=guess&altcha={solved}"))).await;
-    let (_, headers, _) = call(&app, login(&format!("password=correct+horse+battery&altcha={solved}"))).await;
+    let (_, headers, _) = call(
+        &app,
+        login(&format!("password=correct+horse+battery&altcha={solved}")),
+    )
+    .await;
     assert!(headers.get(header::SET_COOKIE).is_none());
 }
 
 /// A login from `ip` as Cloudflare passes it on.
 fn login_from(ip: &str, form: &str) -> Request<Body> {
     let mut request = login(form);
-    request.headers_mut().insert("cf-connecting-ip", ip.parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cf-connecting-ip", ip.parse().unwrap());
     request
 }
 
@@ -336,18 +368,30 @@ async fn three_failures_shadow_ban_the_address_whatever_the_password() {
     let (guesser, admin) = ("203.0.113.7", "198.51.100.1");
     for _ in 0..3 {
         let form = format!("password=guess&altcha={}", captcha(&app).await);
-        assert_eq!(call(&app, login_from(guesser, &form)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            call(&app, login_from(guesser, &form)).await.0,
+            StatusCode::FORBIDDEN
+        );
     }
-    let right = format!("password=correct+horse+battery&altcha={}", captcha(&app).await);
+    let right = format!(
+        "password=correct+horse+battery&altcha={}",
+        captcha(&app).await
+    );
     let (status, headers, body) = call(&app, login_from(guesser, &right)).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(headers.get(header::SET_COOKIE).is_none());
-    assert_eq!((json(&body)["field"].as_str(), json(&body)["error"].as_str()), (Some("password"), Some("Невірний пароль.")));
+    assert_eq!(
+        (json(&body)["field"].as_str(), json(&body)["error"].as_str()),
+        (Some("password"), Some("Невірний пароль."))
+    );
     // An unsolved challenge reads as it always does: nothing tells the ban.
     let (_, _, body) = call(&app, login_from(guesser, "password=correct+horse+battery")).await;
     assert_eq!(json(&body)["field"], "captcha");
 
-    let right = format!("password=correct+horse+battery&altcha={}", captcha(&app).await);
+    let right = format!(
+        "password=correct+horse+battery&altcha={}",
+        captcha(&app).await
+    );
     let (status, headers, _) = call(&app, login_from(admin, &right)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(headers.get(header::SET_COOKIE).is_some());
@@ -356,7 +400,10 @@ async fn three_failures_shadow_ban_the_address_whatever_the_password() {
 #[tokio::test(start_paused = true)]
 async fn a_solved_captcha_logs_in_once() {
     let app = app();
-    let form = format!("password=correct+horse+battery&altcha={}", captcha(&app).await);
+    let form = format!(
+        "password=correct+horse+battery&altcha={}",
+        captcha(&app).await
+    );
     let (status, headers, _) = call(&app, login(&form)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(headers.get(header::SET_COOKIE).is_some());
@@ -368,8 +415,20 @@ async fn a_solved_captcha_logs_in_once() {
 async fn the_challenge_is_signed_fresh_each_time_for_the_widget() {
     let app = app();
     let fetch = || async {
-        let (status, headers, body) = call(&app, Request::get("/admin/api/captcha").body(Body::empty()).unwrap()).await;
-        assert_eq!((status, &headers[header::CACHE_CONTROL]), (StatusCode::OK, &"no-store".parse::<header::HeaderValue>().unwrap()));
+        let (status, headers, body) = call(
+            &app,
+            Request::get("/admin/api/captcha")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            (status, &headers[header::CACHE_CONTROL]),
+            (
+                StatusCode::OK,
+                &"no-store".parse::<header::HeaderValue>().unwrap()
+            )
+        );
         json(&body)
     };
     let (one, two) = (fetch().await, fetch().await);
@@ -1434,24 +1493,47 @@ fn device_as(method: &str, uri: &str, id: &str, secret: &str) -> Request<Body> {
 
 /// Adds a device as the admin; its id.
 async fn add_device(app: &App, cookies: &str, form: &str) -> String {
-    let (status, _, body) = call(app, browser("POST", "/admin/devices", cookies, form.to_string())).await;
+    let (status, _, body) = call(
+        app,
+        browser("POST", "/admin/devices", cookies, form.to_string()),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     json(&body)["id"].as_str().unwrap().to_string()
 }
 
 async fn listed(app: &App, cookies: &str, id: &str) -> Value {
-    let (_, _, body) = call(app, from_outside(browser("GET", "/admin/api/devices", cookies, ""))).await;
-    json(&body).as_array().unwrap().iter().find(|d| d["id"] == id).cloned().unwrap()
+    let (_, _, body) = call(
+        app,
+        from_outside(browser("GET", "/admin/api/devices", cookies, "")),
+    )
+    .await;
+    json(&body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == id)
+        .cloned()
+        .unwrap()
 }
 
 #[tokio::test]
 async fn an_unknown_device_is_refused_and_not_listed() {
     let app = app();
-    let (status, _, _) = call(&app, device_as("POST", "/device/checkin", "fedcba9876543210", SECRET)).await;
+    let (status, _, _) = call(
+        &app,
+        device_as("POST", "/device/checkin", "fedcba9876543210", SECRET),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let cookies = admin(&app).await;
     let (_, _, body) = call(&app, browser("GET", "/admin/api/devices", &cookies, "")).await;
-    let ids: Vec<Value> = json(&body).as_array().unwrap().iter().map(|d| d["id"].clone()).collect();
+    let ids: Vec<Value> = json(&body)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].clone())
+        .collect();
     assert_eq!(ids, vec![Value::from(ID)]);
 }
 
@@ -1466,15 +1548,41 @@ async fn only_the_admin_adds_a_device() {
 async fn an_added_device_is_waited_for_and_its_build_carries_what_the_admin_gave() {
     let app = app();
     let cookies = admin(&app).await;
-    let id = add_device(&app, &cookies, "label=Дача&divider_top_ohm=268600&divider_bottom_ohm=10000&mains2=1").await;
+    let id = add_device(
+        &app,
+        &cookies,
+        "label=Дача&divider_top_ohm=268600&divider_bottom_ohm=10000&mains2=1",
+    )
+    .await;
     let device = listed(&app, &cookies, &id).await;
-    assert_eq!((device["label"].as_str(), device["waiting"].as_bool()), (Some("Дача"), Some(true)));
-    let env: Vec<(String, String)> = serde_json::from_value(device["build"]["env"].clone()).unwrap();
+    assert_eq!(
+        (device["label"].as_str(), device["waiting"].as_bool()),
+        (Some("Дача"), Some(true))
+    );
+    let env: Vec<(String, String)> =
+        serde_json::from_value(device["build"]["env"].clone()).unwrap();
     let names: Vec<&str> = env.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET", "DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2"]);
-    assert_eq!((env[0].1.as_str(), env[1].1.as_str(), env[3].1.as_str()), ("https://iot.example.com", id.as_str(), "268600"));
+    assert_eq!(
+        names,
+        [
+            "REMOTE_SERVER",
+            "DEVICE_ID",
+            "DEVICE_SECRET",
+            "DIVIDER_TOP_OHM",
+            "DIVIDER_BOTTOM_OHM",
+            "MAINS2"
+        ]
+    );
+    assert_eq!(
+        (env[0].1.as_str(), env[1].1.as_str(), env[3].1.as_str()),
+        ("https://iot.example.com", id.as_str(), "268600")
+    );
     let command = device["build"]["command"].as_str().unwrap();
-    assert!(command.starts_with("REMOTE_SERVER=https://iot.example.com DEVICE_ID=") && command.ends_with("MAINS2=1 ./flash.sh --image"), "{command}");
+    assert!(
+        command.starts_with("REMOTE_SERVER=https://iot.example.com DEVICE_ID=")
+            && command.ends_with("MAINS2=1 ./flash.sh --image"),
+        "{command}"
+    );
     // The device self-registered the old way has no build.
     assert_eq!(listed(&app, &cookies, ID).await["build"], Value::Null);
 }
@@ -1484,11 +1592,21 @@ async fn an_added_device_checks_in_with_its_built_in_secret_and_no_other() {
     let app = app();
     let cookies = admin(&app).await;
     let id = add_device(&app, &cookies, "label=Дача").await;
-    let env: Vec<(String, String)> = serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
-    let secret = env.iter().find(|(name, _)| name == "DEVICE_SECRET").unwrap().1.clone();
+    let env: Vec<(String, String)> =
+        serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    let secret = env
+        .iter()
+        .find(|(name, _)| name == "DEVICE_SECRET")
+        .unwrap()
+        .1
+        .clone();
     let (status, _, _) = call(&app, device_as("POST", "/device/checkin", &id, &secret)).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = call(&app, device_as("POST", "/device/checkin", &id, &"0".repeat(32))).await;
+    let (status, _, _) = call(
+        &app,
+        device_as("POST", "/device/checkin", &id, &"0".repeat(32)),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     // A wrong secret is just refused: there is no new key to accept.
     assert_eq!(listed(&app, &cookies, &id).await["pending_key"], false);
@@ -1498,9 +1616,16 @@ async fn an_added_device_checks_in_with_its_built_in_secret_and_no_other() {
 async fn a_bad_divider_is_refused_when_the_device_is_added() {
     let app = app();
     let cookies = admin(&app).await;
-    let (status, _, body) = call(&app, browser("POST", "/admin/devices", &cookies, "divider_top_ohm=268600")).await;
+    let (status, _, body) = call(
+        &app,
+        browser("POST", "/admin/devices", &cookies, "divider_top_ohm=268600"),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json(&body)["error"].as_str().unwrap().contains("DIVIDER_BOTTOM_OHM"));
+    assert!(json(&body)["error"]
+        .as_str()
+        .unwrap()
+        .contains("DIVIDER_BOTTOM_OHM"));
 }
 
 #[tokio::test]
@@ -1511,13 +1636,25 @@ async fn a_build_script_gets_the_build_with_the_token_the_server_made() {
     let token = build_token(&app, &cookies).await;
     assert!(token.len() >= 32, "{token}");
     let fetch = |id: &str, token: &str| {
-        from_outside(Request::builder().uri(format!("/build/{id}")).header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap())
+        from_outside(
+            Request::builder()
+                .uri(format!("/build/{id}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
     };
-    assert_eq!(call(&app, fetch(&id, "wrong")).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        call(&app, fetch(&id, "wrong")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
     let (status, _, body) = call(&app, fetch(&id, &token)).await;
     assert_eq!(status, StatusCode::OK);
     let text = String::from_utf8(body).unwrap();
-    assert!(text.starts_with("REMOTE_SERVER=https://iot.example.com\nDEVICE_ID="), "{text}");
+    assert!(
+        text.starts_with("REMOTE_SERVER=https://iot.example.com\nDEVICE_ID="),
+        "{text}"
+    );
     assert!(text.ends_with("MAINS2=1\n"), "{text}");
     assert_eq!(call(&app, fetch(ID, &token)).await.0, StatusCode::NOT_FOUND);
 }
@@ -1539,7 +1676,12 @@ async fn a_build_script_adds_a_device_with_the_build_token_and_gets_its_build() 
         )
     };
     let form = "label=b8%3Ad6&divider_top_ohm=302100&divider_bottom_ohm=10010";
-    assert_eq!(call(&app, with("POST", "/admin/devices".into(), "wrong", form)).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        call(&app, with("POST", "/admin/devices".into(), "wrong", form))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
     let (status, _, body) = call(&app, with("POST", "/admin/devices".into(), &token, form)).await;
     assert_eq!(status, StatusCode::OK);
     let id = json(&body)["id"].as_str().unwrap().to_string();
@@ -1547,9 +1689,15 @@ async fn a_build_script_adds_a_device_with_the_build_token_and_gets_its_build() 
     let (status, _, body) = call(&app, with("GET", format!("/build/{id}"), &token, "")).await;
     assert_eq!(status, StatusCode::OK);
     let text = String::from_utf8(body).unwrap();
-    assert!(text.ends_with("DIVIDER_TOP_OHM=302100\nDIVIDER_BOTTOM_OHM=10010\n"), "{text}");
+    assert!(
+        text.ends_with("DIVIDER_TOP_OHM=302100\nDIVIDER_BOTTOM_OHM=10010\n"),
+        "{text}"
+    );
     let listed = listed(&app, &cookies, &id).await;
-    assert_eq!((listed["label"].as_str(), listed["waiting"].as_bool()), (Some("b8:d6"), Some(true)));
+    assert_eq!(
+        (listed["label"].as_str(), listed["waiting"].as_bool()),
+        (Some("b8:d6"), Some(true))
+    );
 }
 
 #[tokio::test]
@@ -1572,7 +1720,14 @@ async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
     let half = "wifi_ssid=home&bot_chat_id=-1005";
     let (status, _, body) = call(&app, with("POST", "/admin/devices".into(), half)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json(&body)["error"].as_str().unwrap().starts_with("BOT_TOKEN"), "{}", String::from_utf8_lossy(&body));
+    assert!(
+        json(&body)["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("BOT_TOKEN"),
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
 
     let form = "wifi_ssid=home+net&wifi_password=12312312&bot_token=123456789%3AAAHabcdefghijklmnopqrstuvwxyz0123\
         &bot_chat_id=-1005&page_password=open+sesame&time_zone=UTC0&mqtt_enabled=1&mqtt_host=";
@@ -1595,17 +1750,35 @@ async fn an_admin_stays_logged_in_across_browser_and_server_restarts() {
     let dir = data_dir();
     let app = App::new(config(dir.clone()));
     let solved = captcha(&app).await;
-    let (_, headers, _) = call(&app, login(&format!("password=correct+horse+battery&altcha={solved}"))).await;
+    let (_, headers, _) = call(
+        &app,
+        login(&format!("password=correct+horse+battery&altcha={solved}")),
+    )
+    .await;
     let set = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
-    assert!(set.contains("Max-Age=34560000"), "the browser keeps it after closing: {set}");
+    assert!(
+        set.contains("Max-Age=34560000"),
+        "the browser keeps it after closing: {set}"
+    );
     let cookies = set.split(';').next().unwrap().to_string();
     let stored = std::fs::read_to_string(dir.join("admin-sessions.json")).unwrap();
-    assert!(!stored.contains(cookies.split('=').nth(1).unwrap()), "only the token's hash is stored");
+    assert!(
+        !stored.contains(cookies.split('=').nth(1).unwrap()),
+        "only the token's hash is stored"
+    );
 
     let restarted = App::new(config(dir));
-    let (status, _, _) = call(&restarted, browser("GET", "/admin/api/devices", &cookies, "")).await;
+    let (status, _, _) = call(
+        &restarted,
+        browser("GET", "/admin/api/devices", &cookies, ""),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = call(&restarted, browser("GET", "/admin/api/devices", "svitlo_admin=forged", "")).await;
+    let (status, _, _) = call(
+        &restarted,
+        browser("GET", "/admin/api/devices", "svitlo_admin=forged", ""),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
@@ -1615,7 +1788,12 @@ async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
     let app = App::new(config(dir.clone()));
     let cookies = admin(&app).await;
     let token = build_token(&app, &cookies).await;
-    assert_eq!(call(&app, browser("GET", "/admin/api/build-token", "", "")).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        call(&app, browser("GET", "/admin/api/build-token", "", ""))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
     let restarted = App::new(config(dir));
     let cookies = admin(&restarted).await;
     assert_eq!(build_token(&restarted, &cookies).await, token);
@@ -1626,15 +1804,45 @@ async fn the_admin_labels_a_device_and_the_device_cannot_change_it() {
     let app = app();
     let cookies = admin(&app).await;
     let form = "label=%D0%94%D0%B0%D1%87%D0%B0&note=%D0%A9%D0%B8%D1%82%D0%BE%D0%BA%20%D1%83%20%D0%B3%D0%B0%D1%80%D0%B0%D0%B6%D1%96";
-    let (status, _, _) = call(&app, browser("POST", &format!("/admin/devices/{ID}/label"), &cookies, form.to_string())).await;
+    let (status, _, _) = call(
+        &app,
+        browser(
+            "POST",
+            &format!("/admin/devices/{ID}/label"),
+            &cookies,
+            form.to_string(),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     // The device's own check-in carries its own name; the label stays.
     checkin(&app).await;
     let device = listed(&app, &cookies, ID).await;
-    assert_eq!((device["label"].as_str(), device["note"].as_str()), (Some("Дача"), Some("Щиток у гаражі")));
-    let (status, _, _) = call(&app, browser("POST", &format!("/admin/devices/{ID}/label"), "", form.to_string())).await;
+    assert_eq!(
+        (device["label"].as_str(), device["note"].as_str()),
+        (Some("Дача"), Some("Щиток у гаражі"))
+    );
+    let (status, _, _) = call(
+        &app,
+        browser(
+            "POST",
+            &format!("/admin/devices/{ID}/label"),
+            "",
+            form.to_string(),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _, _) = call(&app, browser("POST", "/admin/devices/fedcba9876543210/label", &cookies, form.to_string())).await;
+    let (status, _, _) = call(
+        &app,
+        browser(
+            "POST",
+            "/admin/devices/fedcba9876543210/label",
+            &cookies,
+            form.to_string(),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
@@ -1644,44 +1852,100 @@ async fn a_device_added_with_a_name_and_a_note_is_labelled_with_them() {
     let cookies = admin(&app).await;
     let id = add_device(&app, &cookies, "label=%D0%94%D0%B0%D1%87%D0%B0&note=x").await;
     let device = listed(&app, &cookies, &id).await;
-    assert_eq!((device["label"].as_str(), device["note"].as_str(), device["name"].as_str()), (Some("Дача"), Some("x"), Some("")));
+    assert_eq!(
+        (
+            device["label"].as_str(),
+            device["note"].as_str(),
+            device["name"].as_str()
+        ),
+        (Some("Дача"), Some("x"), Some(""))
+    );
 }
 
 #[tokio::test]
 async fn the_admin_changes_an_added_devices_build_and_a_bad_change_keeps_the_old_one() {
     let app = app();
     let cookies = admin(&app).await;
-    let id = add_device(&app, &cookies, "label=Дача&divider_top_ohm=268600&divider_bottom_ohm=10000").await;
-    let env = |device: Value| -> Vec<(String, String)> { serde_json::from_value(device["build"]["env"].clone()).unwrap() };
+    let id = add_device(
+        &app,
+        &cookies,
+        "label=Дача&divider_top_ohm=268600&divider_bottom_ohm=10000",
+    )
+    .await;
+    let env = |device: Value| -> Vec<(String, String)> {
+        serde_json::from_value(device["build"]["env"].clone()).unwrap()
+    };
     let secret = env(listed(&app, &cookies, &id).await)[2].clone();
-    let change = |id: &str, cookies: &str, form: &str| browser("POST", &format!("/admin/devices/{id}/build"), cookies, form.to_string());
+    let change = |id: &str, cookies: &str, form: &str| {
+        browser(
+            "POST",
+            &format!("/admin/devices/{id}/build"),
+            cookies,
+            form.to_string(),
+        )
+    };
 
     let form = "divider_top_ohm=302700&divider_bottom_ohm=9938&mains2=1\
         &bot_token=123456789%3AAAHabcdefghijklmnopqrstuvwxyz0123&bot_chat_id=-5341119753&mqtt_enabled=1&mqtt_host=ha.lan";
     let (status, _, body) = call(&app, change(&id, &cookies, form)).await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let device = listed(&app, &cookies, &id).await;
-    assert_eq!(device["label"], "Дача", "the label is not part of the build");
+    assert_eq!(
+        device["label"], "Дача",
+        "the label is not part of the build"
+    );
     let changed = env(device);
     assert_eq!(changed[2], secret, "the identity stays");
     let names: Vec<&str> = changed.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names[3..9], ["DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2", "BOT_TOKEN", "BOT_CHAT_ID", "MQTT_ENABLED"]);
-    assert_eq!((changed[3].1.as_str(), changed[7].1.as_str()), ("302700", "-5341119753"));
+    assert_eq!(
+        names[3..9],
+        [
+            "DIVIDER_TOP_OHM",
+            "DIVIDER_BOTTOM_OHM",
+            "MAINS2",
+            "BOT_TOKEN",
+            "BOT_CHAT_ID",
+            "MQTT_ENABLED"
+        ]
+    );
+    assert_eq!(
+        (changed[3].1.as_str(), changed[7].1.as_str()),
+        ("302700", "-5341119753")
+    );
     assert!(changed.contains(&("MQTT_HOST".to_string(), "ha.lan".to_string())));
 
     let (status, _, body) = call(&app, change(&id, &cookies, "bot_chat_id=-5341119753")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json(&body)["error"].as_str().unwrap().starts_with("BOT_TOKEN"));
+    assert!(json(&body)["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("BOT_TOKEN"));
     assert_eq!(env(listed(&app, &cookies, &id).await), changed);
 
-    assert_eq!(call(&app, change(&id, "", "mains2=1")).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        call(&app, change(&id, "", "mains2=1")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
     // A device that registered itself has no build to change.
-    assert_eq!(call(&app, change(ID, &cookies, "mains2=1")).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(call(&app, change("0123456789abcdef", &cookies, "mains2=1")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(&app, change(ID, &cookies, "mains2=1")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, change("0123456789abcdef", &cookies, "mains2=1"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 async fn checkin_started(app: &App) -> Value {
-    let request = device("POST", "/device/checkin", SECRET, "name=x&version=0.1.0&start=1");
+    let request = device(
+        "POST",
+        "/device/checkin",
+        SECRET,
+        "name=x&version=0.1.0&start=1",
+    );
     let (status, _, body) = call(app, request).await;
     assert_eq!(status, StatusCode::OK);
     json(&body)
@@ -1695,14 +1959,26 @@ async fn a_device_that_restarts_in_a_session_goes_back_to_it_at_once() {
     let cookies = admin(&app).await;
     // Out of a session, a start does not open one.
     assert_eq!(checkin_started(&app).await["session"], false);
-    call(&app, browser("POST", &format!("/admin/devices/{ID}/open"), &cookies, "")).await;
+    call(
+        &app,
+        browser("POST", &format!("/admin/devices/{ID}/open"), &cookies, ""),
+    )
+    .await;
     assert_eq!(checkin(&app).await["session"], true);
     assert_eq!(poll(&app).await.0, StatusCode::NO_CONTENT);
     // A setting that restarts the device (input 2, a firmware update).
-    assert_eq!(checkin_started(&app).await["session"], true, "the panel is still open");
+    assert_eq!(
+        checkin_started(&app).await["session"],
+        true,
+        "the panel is still open"
+    );
     assert_eq!(poll(&app).await.0, StatusCode::NO_CONTENT);
     // Ended by the admin, the next start stays out.
-    call(&app, browser("POST", &format!("/admin/devices/{ID}/end"), &cookies, "")).await;
+    call(
+        &app,
+        browser("POST", &format!("/admin/devices/{ID}/end"), &cookies, ""),
+    )
+    .await;
     assert_eq!(checkin_started(&app).await["session"], false);
 }
 
@@ -1712,7 +1988,11 @@ async fn the_poll_of_a_device_that_restarted_takes_nothing_for_it() {
     let app = app();
     checkin(&app).await;
     let cookies = admin(&app).await;
-    call(&app, browser("POST", &format!("/admin/devices/{ID}/open"), &cookies, "")).await;
+    call(
+        &app,
+        browser("POST", &format!("/admin/devices/{ID}/open"), &cookies, ""),
+    )
+    .await;
     // The poll it left open when it restarted: nobody reads its answer.
     let gone = {
         let app = app.clone();
@@ -1726,11 +2006,18 @@ async fn the_poll_of_a_device_that_restarted_takes_nothing_for_it() {
     };
     tokio::time::sleep(Duration::from_millis(50)).await;
     let (status, job) = poll(&app).await;
-    assert_eq!((status, job["path"].as_str()), (StatusCode::OK, Some("/api/state")), "the restarted device gets the read");
+    assert_eq!(
+        (status, job["path"].as_str()),
+        (StatusCode::OK, Some("/api/state")),
+        "the restarted device gets the read"
+    );
     assert_ne!(gone.await.unwrap().0, StatusCode::OK);
     answer(&app, job["rid"].as_str().unwrap(), "fresh").await;
     let (status, _, body) = browser_side.await.unwrap();
-    assert_eq!((status, body.as_slice()), (StatusCode::OK, b"fresh".as_slice()));
+    assert_eq!(
+        (status, body.as_slice()),
+        (StatusCode::OK, b"fresh".as_slice())
+    );
 }
 
 #[tokio::test]
@@ -1738,16 +2025,47 @@ async fn the_boards_pins_go_into_the_build_and_a_wrong_one_is_refused() {
     let app = app();
     let cookies = admin(&app).await;
     let id = add_device(&app, &cookies, "pin_mains1=13&pin_mains2=35&pin_battery=36").await;
-    let env: Vec<(String, String)> = serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
-    assert_eq!(env[3..], [("PIN_MAINS1".to_string(), "13".to_string()), ("PIN_MAINS2".into(), "35".into()), ("PIN_BATTERY".into(), "36".into())]);
+    let env: Vec<(String, String)> =
+        serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    assert_eq!(
+        env[3..],
+        [
+            ("PIN_MAINS1".to_string(), "13".to_string()),
+            ("PIN_MAINS2".into(), "35".into()),
+            ("PIN_BATTERY".into(), "36".into())
+        ]
+    );
     // The breadboard's are what a build without pins has.
-    let change = |form: &str| browser("POST", &format!("/admin/devices/{id}/build"), &cookies, form.to_string());
-    assert_eq!(call(&app, change("pin_mains1=4&pin_mains2=27&pin_battery=34")).await.0, StatusCode::OK);
-    let env: Vec<(String, String)> = serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    let change = |form: &str| {
+        browser(
+            "POST",
+            &format!("/admin/devices/{id}/build"),
+            &cookies,
+            form.to_string(),
+        )
+    };
+    assert_eq!(
+        call(&app, change("pin_mains1=4&pin_mains2=27&pin_battery=34"))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let env: Vec<(String, String)> =
+        serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
     assert_eq!(env.len(), 3, "{env:?}");
-    for (form, error) in [("pin_mains1=13", "задайте всі три"), ("pin_mains1=12&pin_mains2=35&pin_battery=36", "PIN_MAINS1: GPIO12")] {
+    for (form, error) in [
+        ("pin_mains1=13", "задайте всі три"),
+        (
+            "pin_mains1=12&pin_mains2=35&pin_battery=36",
+            "PIN_MAINS1: GPIO12",
+        ),
+    ] {
         let (status, _, body) = call(&app, change(form)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert!(json(&body)["error"].as_str().unwrap().starts_with(error), "{}", String::from_utf8_lossy(&body));
+        assert!(
+            json(&body)["error"].as_str().unwrap().starts_with(error),
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
     }
 }

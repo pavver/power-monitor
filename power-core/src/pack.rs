@@ -127,14 +127,20 @@ impl Pack {
             return Ok(None);
         }
         let chemistry = Chemistry::of(chemistry).ok_or(PackError::Chemistry)?;
-        let cells = form::field(&fields, "cells").trim().parse().map_err(|_| PackError::Cells)?;
+        let cells = form::field(&fields, "cells")
+            .trim()
+            .parse()
+            .map_err(|_| PackError::Cells)?;
         Self::new(chemistry, cells).map(Some)
     }
 
     /// How it is kept; `None` is kept as "" (no pack).
     pub fn to_stored(pack: Option<Self>) -> String {
         pack.map_or_else(String::new, |pack| {
-            form::encode(&[("chemistry", pack.chemistry.id()), ("cells", &pack.cells.to_string())])
+            form::encode(&[
+                ("chemistry", pack.chemistry.id()),
+                ("cells", &pack.cells.to_string()),
+            ])
         })
     }
 
@@ -151,7 +157,8 @@ impl Pack {
             (None, _) => 0,
             (Some((_, soc)), None) => soc,
             (Some((low_mv, low)), Some(&(high_mv, high))) => {
-                let (span, into, rise) = (high_mv - low_mv, pack_mv - low_mv, u32::from(high - low));
+                let (span, into, rise) =
+                    (high_mv - low_mv, pack_mv - low_mv, u32::from(high - low));
                 low + u8::try_from((into * rise + span / 2) / span).unwrap_or(high - low)
             }
         }
@@ -159,7 +166,11 @@ impl Pack {
 
     /// The table for the whole pack: (pack mV, %), from empty to full.
     pub fn table(&self) -> Vec<(u32, u8)> {
-        self.chemistry.table().iter().map(|&(mv, soc)| (u32::from(mv) * u32::from(self.cells), soc)).collect()
+        self.chemistry
+            .table()
+            .iter()
+            .map(|&(mv, soc)| (u32::from(mv) * u32::from(self.cells), soc))
+            .collect()
     }
 }
 
@@ -196,29 +207,55 @@ mod tests {
     fn every_table_rises_from_empty_to_full() {
         for chemistry in Chemistry::ALL {
             let table = chemistry.table();
-            assert_eq!((table[0].1, table[table.len() - 1].1), (0, 100), "{chemistry:?}");
-            assert!(table.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1), "{chemistry:?}");
+            assert_eq!(
+                (table[0].1, table[table.len() - 1].1),
+                (0, 100),
+                "{chemistry:?}"
+            );
+            assert!(
+                table.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1),
+                "{chemistry:?}"
+            );
         }
     }
 
     #[test]
     fn the_pack_table_is_the_cell_table_times_the_cells() {
         let table = pack(Chemistry::LiFePo4, 16).table();
-        assert_eq!((table[0], table[table.len() - 1]), ((40_000, 0), (54_400, 100)));
+        assert_eq!(
+            (table[0], table[table.len() - 1]),
+            ((40_000, 0), (54_400, 100))
+        );
     }
 
     #[test]
     fn a_pack_is_read_from_the_page_and_kept() {
         let lfp = pack(Chemistry::LiFePo4, 16);
-        assert_eq!(Pack::from_form("chemistry=lifepo4&cells=+16+"), Ok(Some(lfp)));
+        assert_eq!(
+            Pack::from_form("chemistry=lifepo4&cells=+16+"),
+            Ok(Some(lfp))
+        );
         assert_eq!(Pack::from_form("chemistry=&cells=16"), Ok(None));
         assert_eq!(Pack::from_form(""), Ok(None));
-        assert_eq!(Pack::from_form("chemistry=nicd&cells=4"), Err(PackError::Chemistry));
+        assert_eq!(
+            Pack::from_form("chemistry=nicd&cells=4"),
+            Err(PackError::Chemistry)
+        );
         for cells in ["0", "33", "", "x"] {
-            assert_eq!(Pack::from_form(&format!("chemistry=lead&cells={cells}")), Err(PackError::Cells), "{cells}");
+            assert_eq!(
+                Pack::from_form(&format!("chemistry=lead&cells={cells}")),
+                Err(PackError::Cells),
+                "{cells}"
+            );
         }
-        assert_eq!(Pack::from_form("chemistry=lead&cells=32").map(|p| p.map(|p| p.cells())), Ok(Some(32)));
-        assert_eq!(Pack::from_stored(Some(&Pack::to_stored(Some(lfp)))), Some(lfp));
+        assert_eq!(
+            Pack::from_form("chemistry=lead&cells=32").map(|p| p.map(|p| p.cells())),
+            Ok(Some(32))
+        );
+        assert_eq!(
+            Pack::from_stored(Some(&Pack::to_stored(Some(lfp)))),
+            Some(lfp)
+        );
         assert_eq!(Pack::from_stored(Some(&Pack::to_stored(None))), None);
         assert_eq!(Pack::from_stored(None), None);
     }

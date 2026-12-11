@@ -52,7 +52,12 @@ pub(crate) fn unknown_device() -> Response {
 
 /// A challenge for the login's proof of work, as the ALTCHA widget takes it.
 async fn new_captcha(State(app): State<App>) -> Response {
-    let challenge = app.0.captchas.lock().unwrap().challenge(&mut rand::rng(), unix_now() as i64);
+    let challenge = app
+        .0
+        .captchas
+        .lock()
+        .unwrap()
+        .challenge(&mut rand::rng(), unix_now() as i64);
     ([(header::CACHE_CONTROL, "no-store")], Json(challenge)).into_response()
 }
 
@@ -67,17 +72,38 @@ struct LoginForm {
 /// The address a login comes from: Cloudflare's header (the server listens
 /// only for the tunnel), or one shared bucket without it.
 fn address(headers: &HeaderMap) -> String {
-    headers.get("cf-connecting-ip").and_then(|value| value.to_str().ok()).unwrap_or("").to_string()
+    headers
+        .get("cf-connecting-ip")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string()
 }
 
-async fn login(State(app): State<App>, headers: HeaderMap, Form(form): Form<LoginForm>) -> Response {
+async fn login(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(form): Form<LoginForm>,
+) -> Response {
     let (address, now) = (address(&headers), unix_now());
-    let solved = app.0.captchas.lock().unwrap().redeem(&form.altcha, now as i64);
+    let solved = app
+        .0
+        .captchas
+        .lock()
+        .unwrap()
+        .redeem(&form.altcha, now as i64);
     // Checked after the challenge, so a banned address hears what anyone would.
     let banned = app.0.bans.lock().unwrap().attempt(&address, now);
     let failure = if !solved {
-        Some(("captcha", "Перевірка браузера не пройшла. Спробуйте ще раз."))
-    } else if banned || !same(&sha256(&form.password), &sha256(&app.0.config.admin_password)) {
+        Some((
+            "captcha",
+            "Перевірка браузера не пройшла. Спробуйте ще раз.",
+        ))
+    } else if banned
+        || !same(
+            &sha256(&form.password),
+            &sha256(&app.0.config.admin_password),
+        )
+    {
         Some(("password", "Невірний пароль."))
     } else {
         None
@@ -99,7 +125,9 @@ async fn login(State(app): State<App>, headers: HeaderMap, Form(form): Form<Logi
     }
     let token = app.open_admin_session();
     let max_age = crate::sessions::COOKIE_MAX_AGE_S;
-    let cookie = format!("{ADMIN_COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax");
+    let cookie = format!(
+        "{ADMIN_COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+    );
     ([(header::SET_COOKIE, cookie)], ok()).into_response()
 }
 
@@ -168,7 +196,10 @@ async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
                 build: server
                     .as_ref()
                     .and_then(|server| crate::build::build_of(id, d, server))
-                    .map(|build| BuildView { env: build.env(), command: build.command() }),
+                    .map(|build| BuildView {
+                        env: build.env(),
+                        command: build.command(),
+                    }),
             }
         })
         .collect();
@@ -186,7 +217,9 @@ struct ViewForm {
 /// screen the page shows; the server knows no screens of its own.
 fn is_view(view: &str) -> bool {
     (1..=64).contains(&view.len())
-        && view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && view
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 async fn set_view(

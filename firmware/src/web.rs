@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use autotext::template;
 use embedded_svc::http::{Headers, Method};
 use embedded_svc::io::{Read, Write};
 use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer, Request};
 use power_core::auth::Sessions;
 use power_core::form;
-use autotext::template;
-use power_core::power::Line;
 use power_core::portal::redirect_target;
+use power_core::power::Line;
 use power_core::settings::BotToken;
 use serde::Serialize;
 
@@ -87,21 +87,37 @@ pub fn start(
         max_open_sockets: 7,
         ..Default::default()
     })?;
-    let auth = Arc::new(Auth { settings: settings.clone(), sessions: Mutex::new(Sessions::new(MAX_SESSIONS)) });
+    let auth = Arc::new(Auth {
+        settings: settings.clone(),
+        sessions: Mutex::new(Sessions::new(MAX_SESSIONS)),
+    });
 
     server.fn_handler::<anyhow::Error, _>("/", Method::Get, |req| {
-        let headers = [("Content-Type", "text/html; charset=utf-8"), ("Content-Encoding", "gzip")];
+        let headers = [
+            ("Content-Type", "text/html; charset=utf-8"),
+            ("Content-Encoding", "gzip"),
+        ];
         req.into_response(200, None, &headers)?.write_all(PAGE)?;
         Ok(())
     })?;
 
     server.fn_handler::<anyhow::Error, _>("/operator-mono.woff", Method::Get, |req| {
-        let headers = [("Content-Type", "font/woff"), ("Cache-Control", "public, max-age=31536000, immutable")];
+        let headers = [
+            ("Content-Type", "font/woff"),
+            ("Cache-Control", "public, max-age=31536000, immutable"),
+        ];
         req.into_response(200, None, &headers)?.write_all(FONT)?;
         Ok(())
     })?;
 
-    let device = Arc::new(routes::Device { settings, status, network, bms, voltmeter, remote });
+    let device = Arc::new(routes::Device {
+        settings,
+        status,
+        network,
+        bms,
+        voltmeter,
+        remote,
+    });
     routes::setup(&mut server, &auth, &device)?;
     routes::bot(&mut server, &auth, &device)?;
     routes::texts(&mut server, &auth, &device)?;
@@ -114,7 +130,10 @@ pub fn start(
     #[cfg(mock_mains)]
     post(&mut server, &auth, "/api/mock/mains", |body| {
         // "on", "off" for input 1; "mains2=on", "mains2=off" for input 2.
-        let (line, state) = body.trim().split_once('=').unwrap_or(("mains1", body.trim()));
+        let (line, state) = body
+            .trim()
+            .split_once('=')
+            .unwrap_or(("mains1", body.trim()));
         let present = match state {
             "on" => true,
             "off" => false,
@@ -132,7 +151,11 @@ pub fn start(
     // Connectivity probes (generate_204, hotspot-detect.html, …) land here.
     server.fn_handler::<anyhow::Error, _>("/*", Method::Get, |req| {
         let location = redirect_target(req.header("Host"));
-        req.into_response(302, None, &[("Location", &location), ("Cache-Control", "no-store")])?;
+        req.into_response(
+            302,
+            None,
+            &[("Location", &location), ("Cache-Control", "no-store")],
+        )?;
         Ok(())
     })?;
 
@@ -146,7 +169,10 @@ fn login(auth: &Auth, body: &str) -> Reply {
             thread::sleep(FAILED_LOGIN_DELAY);
             Err("Невірний пароль.".to_string())
         }
-        _ => Ok(Answer { body: json_text(&"ok"), cookie: Some(auth.open_session()) }),
+        _ => Ok(Answer {
+            body: json_text(&"ok"),
+            cookie: Some(auth.open_session()),
+        }),
     }
 }
 
@@ -170,14 +196,24 @@ fn plain(body: String) -> Reply {
 /// check, body, answer) is compiled once, not once per route.
 type Handler = Box<dyn Fn(&str, &str) -> Reply + Send + Sync>;
 
-fn get<F>(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri: &str, handler: F) -> anyhow::Result<()>
+fn get<F>(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    handler: F,
+) -> anyhow::Result<()>
 where
     F: Fn() -> Reply + Send + Sync + 'static,
 {
     serve_get(server, auth, uri, Box::new(move |_, _| handler()))
 }
 
-fn serve_get(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri: &str, handler: Handler) -> anyhow::Result<()> {
+fn serve_get(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    handler: Handler,
+) -> anyhow::Result<()> {
     let auth = auth.clone();
     server.fn_handler::<anyhow::Error, _>(uri, Method::Get, move |req| {
         if !auth.allows(req.header("Cookie")) {
@@ -188,30 +224,56 @@ fn serve_get(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri: &str, h
     Ok(())
 }
 
-fn post<F>(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri: &str, handler: F) -> anyhow::Result<()>
+fn post<F>(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    handler: F,
+) -> anyhow::Result<()>
 where
     F: Fn(&str) -> Reply + Send + Sync + 'static,
 {
-    accept(server, auth, uri, MAX_FORM, Box::new(move |_, body| handler(body)))
+    accept(
+        server,
+        auth,
+        uri,
+        MAX_FORM,
+        Box::new(move |_, body| handler(body)),
+    )
 }
 
 /// Like `post`, for a body that is plain text: the handler also gets the
 /// query string that names what the text is for.
 /// The text is a message text, so it is held to `template::MAX_BYTES`.
-fn post_text<F>(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri: &str, handler: F) -> anyhow::Result<()>
+fn post_text<F>(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    handler: F,
+) -> anyhow::Result<()>
 where
     F: Fn(&str, &str) -> Reply + Send + Sync + 'static,
 {
     accept(server, auth, uri, template::MAX_BYTES, Box::new(handler))
 }
 
-pub(super) fn accept(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri: &str, limit: usize, handler: Handler) -> anyhow::Result<()> {
+pub(super) fn accept(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    limit: usize,
+    handler: Handler,
+) -> anyhow::Result<()> {
     let auth = auth.clone();
     server.fn_handler::<anyhow::Error, _>(uri, Method::Post, move |mut req| {
         if !auth.allows(req.header("Cookie")) {
             return deny(req);
         }
-        let query = req.uri().split_once('?').map_or("", |(_, query)| query).to_string();
+        let query = req
+            .uri()
+            .split_once('?')
+            .map_or("", |(_, query)| query)
+            .to_string();
         let reply = read_body(&mut req, limit).and_then(|body| handler(&query, &body));
         respond(req, reply)
     })?;
@@ -221,21 +283,35 @@ pub(super) fn accept(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>, uri:
 /// 401 with a flag the page uses to show the login screen.
 fn deny(req: Req) -> anyhow::Result<()> {
     let body = serde_json::json!({ "error": "Потрібен пароль.", "login": true }).to_string();
-    let headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store")];
-    req.into_response(401, None, &headers)?.write_all(body.as_bytes())?;
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("Cache-Control", "no-store"),
+    ];
+    req.into_response(401, None, &headers)?
+        .write_all(body.as_bytes())?;
     Ok(())
 }
 
 fn respond(req: Req, reply: Reply) -> anyhow::Result<()> {
     let (code, answer) = match reply {
         Ok(answer) => (200, answer),
-        Err(message) => (400, Answer { body: serde_json::json!({ "error": message }).to_string(), cookie: None }),
+        Err(message) => (
+            400,
+            Answer {
+                body: serde_json::json!({ "error": message }).to_string(),
+                cookie: None,
+            },
+        ),
     };
-    let mut headers = vec![("Content-Type", "application/json"), ("Cache-Control", "no-store")];
+    let mut headers = vec![
+        ("Content-Type", "application/json"),
+        ("Cache-Control", "no-store"),
+    ];
     if let Some(cookie) = &answer.cookie {
         headers.push(("Set-Cookie", cookie));
     }
-    req.into_response(code, None, &headers)?.write_all(answer.body.as_bytes())?;
+    req.into_response(code, None, &headers)?
+        .write_all(answer.body.as_bytes())?;
     Ok(())
 }
 
@@ -246,14 +322,17 @@ fn read_body(req: &mut Req, limit: usize) -> Result<String, String> {
     }
     let mut body = vec![0; len];
     req.read_exact(&mut body).map_err(|e| format!("{e:?}"))?;
-    Ok(String::from_utf8(body).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+    Ok(String::from_utf8(body)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 /// A restart the owner asked for: the next start goes on from the power
 /// states seen now instead of announcing itself in Telegram.
 fn planned_restart(settings: &Settings, status: &Status) {
     for line in [Line::Mains, Line::Mains2] {
-        let Some(state) = status.power(line) else { continue };
+        let Some(state) = status.power(line) else {
+            continue;
+        };
         if let Err(error) = settings.keep_power_for_restart(line, state) {
             log::error!("keeping the {} state for the restart: {error}", line.name());
         }

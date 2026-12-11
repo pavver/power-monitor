@@ -34,7 +34,8 @@ impl Sessions {
     /// Logins past their limit go.
     pub fn check(&mut self, token_hash: &str, now: u64) -> Checked {
         let before = self.0.len();
-        self.0.retain(|_, used| now.saturating_sub(*used) < IDLE_LIMIT_S);
+        self.0
+            .retain(|_, used| now.saturating_sub(*used) < IDLE_LIMIT_S);
         let mut changed = self.0.len() != before;
         let valid = match self.0.get_mut(token_hash) {
             Some(used) => {
@@ -61,9 +62,15 @@ mod tests {
         let mut sessions = Sessions::default();
         sessions.open("a".into(), 1_000);
         assert!(sessions.check("a", 1_000 + 29 * DAY).valid);
-        assert!(sessions.check("a", 1_000 + 58 * DAY).valid, "used on day 29: good for 30 more");
+        assert!(
+            sessions.check("a", 1_000 + 58 * DAY).valid,
+            "used on day 29: good for 30 more"
+        );
         assert!(!sessions.check("a", 1_000 + 89 * DAY).valid);
-        assert!(!sessions.check("a", 1_000 + 58 * DAY).valid, "once over, it stays over");
+        assert!(
+            !sessions.check("a", 1_000 + 58 * DAY).valid,
+            "once over, it stays over"
+        );
         assert!(!sessions.check("b", 1_000).valid);
     }
 
@@ -71,9 +78,27 @@ mod tests {
     fn use_is_written_down_at_most_hourly() {
         let mut sessions = Sessions::default();
         sessions.open("a".into(), 0);
-        assert_eq!(sessions.check("a", 60), Checked { valid: true, changed: false });
-        assert_eq!(sessions.check("a", 3_600), Checked { valid: true, changed: true });
-        assert_eq!(sessions.check("a", 3_660), Checked { valid: true, changed: false });
+        assert_eq!(
+            sessions.check("a", 60),
+            Checked {
+                valid: true,
+                changed: false
+            }
+        );
+        assert_eq!(
+            sessions.check("a", 3_600),
+            Checked {
+                valid: true,
+                changed: true
+            }
+        );
+        assert_eq!(
+            sessions.check("a", 3_660),
+            Checked {
+                valid: true,
+                changed: false
+            }
+        );
     }
 
     #[test]
@@ -81,9 +106,19 @@ mod tests {
         let mut sessions = Sessions::default();
         sessions.open("old".into(), 0);
         sessions.open("new".into(), 40 * DAY);
-        assert_eq!(sessions.check("new", 40 * DAY), Checked { valid: true, changed: true });
-        let kept: Sessions = serde_json::from_str(&serde_json::to_string(&sessions).unwrap()).unwrap();
+        assert_eq!(
+            sessions.check("new", 40 * DAY),
+            Checked {
+                valid: true,
+                changed: true
+            }
+        );
+        let kept: Sessions =
+            serde_json::from_str(&serde_json::to_string(&sessions).unwrap()).unwrap();
         assert_eq!(kept, sessions);
-        assert_eq!(serde_json::to_value(&sessions).unwrap(), serde_json::json!({ "new": 40 * DAY }));
+        assert_eq!(
+            serde_json::to_value(&sessions).unwrap(),
+            serde_json::json!({ "new": 40 * DAY })
+        );
     }
 }

@@ -17,7 +17,9 @@ pub fn Note(note: String) -> impl IntoView {
 /// The button that opens the label form for `device`.
 #[component]
 pub fn LabelButton(admin: Admin, device: DeviceItem) -> impl IntoView {
-    let DeviceItem { id, label, note, .. } = device;
+    let DeviceItem {
+        id, label, note, ..
+    } = device;
     view! {
         <ActionButton
             text=Signal::stored("Підписати".to_string())
@@ -64,8 +66,16 @@ pub fn LabelForm(admin: Admin) -> impl IntoView {
 }
 
 async fn save(admin: Admin, id: String) -> ActionResult {
-    let (label, note) = (admin.label_draft.get_untracked(), admin.note_draft.get_untracked());
-    match api::post(&format!("/admin/devices/{id}/label"), &[("label", &label), ("note", &note)]).await {
+    let (label, note) = (
+        admin.label_draft.get_untracked(),
+        admin.note_draft.get_untracked(),
+    );
+    match api::post(
+        &format!("/admin/devices/{id}/label"),
+        &[("label", &label), ("note", &note)],
+    )
+    .await
+    {
         Reply::Ok(_) => {
             admin.labelling.set(None);
             spawn_local(admin.refresh());

@@ -83,7 +83,12 @@ fn build_updates_json(count: usize) -> String {
         };
         let forum_field = if is_forum { ",\"is_forum\":true" } else { "" };
         let entities = (0..50)
-            .map(|offset| format!("{{\"type\":\"bold\",\"offset\":{},\"length\":5}}", offset * 10))
+            .map(|offset| {
+                format!(
+                    "{{\"type\":\"bold\",\"offset\":{},\"length\":5}}",
+                    offset * 10
+                )
+            })
             .collect::<Vec<_>>()
             .join(",");
         let update = format!(
@@ -102,11 +107,17 @@ fn memory_benchmarks() {
     let json10 = build_updates_json(10);
 
     let (chats100, peak100) = peak_during(|| {
-        let mut reader = ChunkedReader { data: json100.as_bytes(), max_chunk: 256 };
+        let mut reader = ChunkedReader {
+            data: json100.as_bytes(),
+            max_chunk: 256,
+        };
         read_chats(200, &mut reader).unwrap()
     });
     let (chats10, peak10) = peak_during(|| {
-        let mut reader = ChunkedReader { data: json10.as_bytes(), max_chunk: 256 };
+        let mut reader = ChunkedReader {
+            data: json10.as_bytes(),
+            max_chunk: 256,
+        };
         read_chats(200, &mut reader).unwrap()
     });
 
@@ -115,12 +126,21 @@ fn memory_benchmarks() {
 
     assert_eq!(chats100.len(), 3);
     assert_eq!(chats10.len(), 3);
-    assert!(peak100 < 8 * 1024, "Peak for 100 updates was {peak100} B (expected < 8 KB)");
+    assert!(
+        peak100 < 8 * 1024,
+        "Peak for 100 updates was {peak100} B (expected < 8 KB)"
+    );
     let diff = (peak100 as isize - peak10 as isize).abs();
-    assert!(diff <= 1024, "Difference between 100 and 10 updates was {diff} B (expected <= 1 KB)");
+    assert!(
+        diff <= 1024,
+        "Difference between 100 and 10 updates was {diff} B (expected <= 1 KB)"
+    );
 
     // 2. write_send_message into Count and into pre-allocated String
-    let dest = Destination { chat_id: -1001234567890, thread_id: Some(42) };
+    let dest = Destination {
+        chat_id: -1001234567890,
+        thread_id: Some(42),
+    };
     let msg_text = "Привіт! Світло зникло. \n \"quoted\" \\ escaped";
 
     let mut count = Count(0);
@@ -128,17 +148,27 @@ fn memory_benchmarks() {
         write_send_message(dest, msg_text, &mut count).unwrap();
     });
     eprintln!("write_send_message into Count peak: {peak_count} B");
-    assert_eq!(peak_count, 0, "write_send_message into Count allocated {peak_count} B");
+    assert_eq!(
+        peak_count, 0,
+        "write_send_message into Count allocated {peak_count} B"
+    );
 
     let mut preallocated_str = String::with_capacity(1024);
     let (_, peak_str) = peak_during(|| {
         write_send_message(dest, msg_text, &mut preallocated_str).unwrap();
     });
     eprintln!("write_send_message into String peak: {peak_str} B");
-    assert_eq!(peak_str, 0, "write_send_message into String allocated {peak_str} B");
+    assert_eq!(
+        peak_str, 0,
+        "write_send_message into String allocated {peak_str} B"
+    );
 
     // 3. autotext::template::render_to of default template ("status")
-    let template = power_core::texts::default_templates().into_iter().find(|(k, _)| *k == "status").unwrap().1;
+    let template = power_core::texts::default_templates()
+        .into_iter()
+        .find(|(k, _)| *k == "status")
+        .unwrap()
+        .1;
     let values = [
         ("device", Some("Дім")),
         ("mains", Some("on")),
@@ -152,5 +182,8 @@ fn memory_benchmarks() {
         autotext::template::render_to(template, &values, &mut rendered).unwrap();
     });
     eprintln!("template::render_to peak: {peak_render} B");
-    assert_eq!(peak_render, 0, "template::render_to allocated {peak_render} B");
+    assert_eq!(
+        peak_render, 0,
+        "template::render_to allocated {peak_render} B"
+    );
 }

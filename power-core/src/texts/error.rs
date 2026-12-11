@@ -34,17 +34,20 @@ impl fmt::Display for TextsError {
             Self::Call(e) => write!(f, "{e}"),
             Self::Automation(e) => write!(f, "{e}"),
             Self::BadTemplateName(name) => {
-                write!(
-                    f,
-                    "неприпустима назва шаблону '{name}': латинські малі літери, цифри та _, до 15 символів"
-                )
+                write!(f, "неприпустима назва шаблону '{name}': латинські малі літери, цифри та _, до 15 символів")
             }
             Self::MissingField(field) => write!(f, "відсутнє обов'язкове поле: {field}"),
             Self::UnknownTrigger(trig) => write!(f, "невідомий тригер: {trig}"),
             Self::UnknownAction(act) => write!(f, "невідома дія: {act}"),
             Self::InvalidNumber(s) => write!(f, "некоректне число: {s}"),
-            Self::InvalidTime(s) => write!(f, "некоректний час '{s}', очікується ГГ:ХХ (наприклад 08:30)"),
-            Self::StatusEvery => write!(f, "інтервал оновлення статусу має бути від 10 до 86400 секунд"),
+            Self::InvalidTime(s) => write!(
+                f,
+                "некоректний час '{s}', очікується ГГ:ХХ (наприклад 08:30)"
+            ),
+            Self::StatusEvery => write!(
+                f,
+                "інтервал оновлення статусу має бути від 10 до 86400 секунд"
+            ),
             Self::UnknownSensor(s) => write!(f, "невідомий сенсор: {s}"),
             Self::InvalidLiveId => write!(f, "некоректний ідентифікатор повідомлення"),
             Self::InvalidLiveBottom => write!(f, "некоректне значення bottom (очікується 0 або 1)"),

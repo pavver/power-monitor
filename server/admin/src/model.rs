@@ -43,7 +43,10 @@ pub struct Build {
 impl DeviceItem {
     /// The admin's label, else the device's own name.
     pub fn display_name(&self) -> &str {
-        [self.label.trim(), self.name.trim()].into_iter().find(|name| !name.is_empty()).unwrap_or("без назви")
+        [self.label.trim(), self.name.trim()]
+            .into_iter()
+            .find(|name| !name.is_empty())
+            .unwrap_or("без назви")
     }
 
     pub fn display_meta(&self) -> String {

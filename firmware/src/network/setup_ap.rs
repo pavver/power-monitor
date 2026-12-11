@@ -9,9 +9,10 @@ use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::ipv4::{self, Ipv4Addr};
 use esp_idf_svc::netif::{EspNetif, NetifConfiguration};
 use esp_idf_svc::sys::{
-    esp, esp_netif_dhcp_option_id_t_ESP_NETIF_CAPTIVEPORTAL_URI, esp_netif_dhcp_option_mode_t_ESP_NETIF_OP_SET,
-    esp_netif_dhcps_option, esp_netif_dhcps_start, esp_netif_dhcps_stop, esp_wifi_get_config, esp_wifi_set_config,
-    wifi_config_t, wifi_interface_t_WIFI_IF_AP, ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED,
+    esp, esp_netif_dhcp_option_id_t_ESP_NETIF_CAPTIVEPORTAL_URI,
+    esp_netif_dhcp_option_mode_t_ESP_NETIF_OP_SET, esp_netif_dhcps_option, esp_netif_dhcps_start,
+    esp_netif_dhcps_stop, esp_wifi_get_config, esp_wifi_set_config, wifi_config_t,
+    wifi_interface_t_WIFI_IF_AP, ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED,
 };
 use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod};
 use power_core::dns;
@@ -43,7 +44,10 @@ pub(super) fn setup_ap_netif() -> anyhow::Result<EspNetif> {
     let ip = Ipv4Addr::from(SETUP_IP);
     let mut conf = NetifConfiguration::wifi_default_router();
     conf.ip_configuration = Some(ipv4::Configuration::Router(ipv4::RouterConfiguration {
-        subnet: ipv4::Subnet { gateway: ip, mask: ipv4::Mask(24) },
+        subnet: ipv4::Subnet {
+            gateway: ip,
+            mask: ipv4::Mask(24),
+        },
         dhcp_enabled: true,
         dns: Some(ip),
         secondary_dns: None,
@@ -63,7 +67,11 @@ pub(super) fn offer_portal_uri(netif: &EspNetif) -> anyhow::Result<()> {
     unsafe {
         esp!(esp_netif_dhcps_stop(handle)).or_else(|e| {
             // Already stopped is fine.
-            if e.code() == ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED { Ok(()) } else { Err(e) }
+            if e.code() == ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED {
+                Ok(())
+            } else {
+                Err(e)
+            }
         })?;
         esp!(esp_netif_dhcps_option(
             handle,
@@ -83,7 +91,9 @@ pub(super) fn spawn_dns(ip: [u8; 4]) -> anyhow::Result<()> {
     crate::tasks::spawn("dns", 4096, move || {
         let mut buf = [0u8; 512];
         loop {
-            let Ok((len, peer)) = socket.recv_from(&mut buf) else { continue };
+            let Ok((len, peer)) = socket.recv_from(&mut buf) else {
+                continue;
+            };
             if let Some(reply) = dns::answer(&buf[..len], ip) {
                 let _ = socket.send_to(&reply, peer);
             }

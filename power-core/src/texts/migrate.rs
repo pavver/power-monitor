@@ -21,11 +21,19 @@ const RETIRED_DEFAULTS: [(&str, &str); 1] = [
 
 /// The template `name` as it reads now; `None` when it needs no change.
 pub fn template(name: &str, text: &str) -> Option<String> {
-    let retired = RETIRED_DEFAULTS.iter().any(|&(old_name, old)| old_name == name && old == text);
-    let current = super::DEFAULT_TEMPLATES.iter().find(|&&(default, _)| default == name);
+    let retired = RETIRED_DEFAULTS
+        .iter()
+        .any(|&(old_name, old)| old_name == name && old == text);
+    let current = super::DEFAULT_TEMPLATES
+        .iter()
+        .find(|&&(default, _)| default == name);
     let migrated = match (retired, current) {
         (true, Some(&(_, default))) => default.to_string(),
-        _ => DROPPED.iter().fold(rename_in_text(text), |text, (placeholder, stand_in)| text.replace(placeholder, stand_in)),
+        _ => DROPPED
+            .iter()
+            .fold(rename_in_text(text), |text, (placeholder, stand_in)| {
+                text.replace(placeholder, stand_in)
+            }),
     };
     (migrated != text).then_some(migrated)
 }
@@ -44,7 +52,10 @@ pub fn automation(stored: &str) -> Option<String> {
             (field, value)
         })
         .collect();
-    let borrowed: Vec<(&str, &str)> = pairs.iter().map(|(field, value)| (field.as_str(), value.as_str())).collect();
+    let borrowed: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(field, value)| (field.as_str(), value.as_str()))
+        .collect();
     let migrated = form::encode(&borrowed);
     (form::parse(&migrated) != form::parse(stored)).then_some(migrated)
 }
@@ -61,13 +72,19 @@ pub fn status_config(stored: &str) -> Option<String> {
             _ => (field, value),
         })
         .collect();
-    let borrowed: Vec<(&str, &str)> = pairs.iter().map(|(field, value)| (field.as_str(), value.as_str())).collect();
+    let borrowed: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(field, value)| (field.as_str(), value.as_str()))
+        .collect();
     let migrated = form::encode(&borrowed);
     (form::parse(&migrated) != form::parse(stored)).then_some(migrated)
 }
 
 fn renamed(name: &str) -> &str {
-    RENAMED.iter().find(|&&(old, _)| old == name).map_or(name, |&(_, new)| new)
+    RENAMED
+        .iter()
+        .find(|&&(old, _)| old == name)
+        .map_or(name, |&(_, new)| new)
 }
 
 /// Every `{name…` and `{!name…` in a template; `{@call}` and text are kept.
@@ -115,14 +132,20 @@ mod tests {
     #[test]
     fn a_template_gets_the_new_names_everywhere_a_variable_is_read() {
         assert_eq!(
-            template("custom", "{mains}|{mains?a}|{!mains?b}|{mains=on?c}|{!mains=off?d}|{mains2=off?e}|{@mains}|mains"),
+            template(
+                "custom",
+                "{mains}|{mains?a}|{!mains?b}|{mains=on?c}|{!mains=off?d}|{mains2=off?e}|{@mains}|mains"
+            ),
             Some("{mains1}|{mains1?a}|{!mains1?b}|{mains1=on?c}|{!mains1=off?d}|{mains2=off?e}|{@mains}|mains".into())
         );
     }
 
     #[test]
     fn the_dropped_name_of_the_second_input_becomes_plain_text() {
-        assert_eq!(template("custom", "{mains2_name} вибило"), Some("Мережа 2 вибило".into()));
+        assert_eq!(
+            template("custom", "{mains2_name} вибило"),
+            Some("Мережа 2 вибило".into())
+        );
     }
 
     #[test]
@@ -130,32 +153,59 @@ mod tests {
         let (_, old) = RETIRED_DEFAULTS[0];
         let (_, new) = crate::texts::DEFAULT_TEMPLATES[0];
         assert_eq!(template("svitlo", old).as_deref(), Some(new));
-        assert_eq!(template("svitlo", "{mains=on?є}"), Some("{mains1=on?є}".into()));
+        assert_eq!(
+            template("svitlo", "{mains=on?є}"),
+            Some("{mains1=on?є}".into())
+        );
     }
 
     #[test]
     fn nothing_to_change_is_none_so_running_twice_writes_once() {
-        assert_eq!(template("custom", "{mains1=on?є} {mains2} {battery_soc}"), None);
+        assert_eq!(
+            template("custom", "{mains1=on?є} {mains2} {battery_soc}"),
+            None
+        );
         let once = template("custom", "{mains}").unwrap();
         assert_eq!(template("custom", &once), None);
     }
 
     #[test]
     fn an_automation_gets_the_new_names_in_its_sensor_conditions_and_text() {
-        let stored = form::encode(&[("on", "change"), ("sensor", "mains"), ("if", "!mains=off"), ("if", "mains2"), ("do", "send"), ("text", "{mains}")]);
+        let stored = form::encode(&[
+            ("on", "change"),
+            ("sensor", "mains"),
+            ("if", "!mains=off"),
+            ("if", "mains2"),
+            ("do", "send"),
+            ("text", "{mains}"),
+        ]);
         let migrated = automation(&stored).unwrap();
         assert_eq!(
             form::parse(&migrated),
-            form::parse(&form::encode(&[("on", "change"), ("sensor", "mains1"), ("if", "!mains1=off"), ("if", "mains2"), ("do", "send"), ("text", "{mains1}")]))
+            form::parse(&form::encode(&[
+                ("on", "change"),
+                ("sensor", "mains1"),
+                ("if", "!mains1=off"),
+                ("if", "mains2"),
+                ("do", "send"),
+                ("text", "{mains1}")
+            ]))
         );
         assert_eq!(automation(&migrated), None);
     }
 
     #[test]
     fn the_important_list_gets_the_new_names() {
-        let stored = form::encode(&[("every", "300"), ("important", "mains,mains2"), ("bottom", "1")]);
+        let stored = form::encode(&[
+            ("every", "300"),
+            ("important", "mains,mains2"),
+            ("bottom", "1"),
+        ]);
         let migrated = status_config(&stored).unwrap();
-        assert_eq!(form::field(&form::parse(&migrated), "important"), "mains1,mains2");
+        assert_eq!(
+            form::field(&form::parse(&migrated), "important"),
+            "mains1,mains2"
+        );
         assert_eq!(status_config(&migrated), None);
     }
 }

@@ -14,11 +14,13 @@ use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use power_core::api::{self, Stage};
 use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
-use power_core::power::{Line, PowerState};
 use power_core::pack::Pack;
+use power_core::power::{Line, PowerState};
 use power_core::preset::Preset;
 use power_core::remote::{Identity, RemoteSettings};
-use power_core::settings::{mains2, Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials};
+use power_core::settings::{
+    mains2, Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials,
+};
 use power_core::texts::Templates;
 
 const NAMESPACE: &str = "monitor";
@@ -49,17 +51,23 @@ const IDENTITY: &str = "remote_id";
 const BUILT_IN_SERVER: Option<&str> = option_env!("REMOTE_SERVER");
 /// `DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=… cargo build` gives new devices
 /// that divider instead of the one on sheet 1; build.rs has checked the values.
-const BUILT_IN_DIVIDER: [Option<&str>; 2] = [option_env!("DIVIDER_TOP_OHM"), option_env!("DIVIDER_BOTTOM_OHM")];
+const BUILT_IN_DIVIDER: [Option<&str>; 2] = [
+    option_env!("DIVIDER_TOP_OHM"),
+    option_env!("DIVIDER_BOTTOM_OHM"),
+];
 /// `DEVICE_ID=… DEVICE_SECRET=… cargo build`: the identity the support
 /// server gave this device; build.rs has checked the values.
-const BUILT_IN_IDENTITY: [Option<&str>; 2] = [option_env!("DEVICE_ID"), option_env!("DEVICE_SECRET")];
+const BUILT_IN_IDENTITY: [Option<&str>; 2] =
+    [option_env!("DEVICE_ID"), option_env!("DEVICE_SECRET")];
 /// `MAINS2=1 cargo build`: input 2 is wired on this board, watched until
 /// the owner says otherwise.
 const BUILT_IN_MAINS2: bool = cfg!(mains2);
 
 fn built_in_identity() -> Option<Identity> {
     let [id, secret] = BUILT_IN_IDENTITY;
-    power_core::build::built_in_identity(id, secret).ok().flatten()
+    power_core::build::built_in_identity(id, secret)
+        .ok()
+        .flatten()
 }
 
 pub struct Settings {
@@ -97,7 +105,8 @@ impl Settings {
         let preset = built_in_preset();
         let wifi = read(&nvs, WIFI, WifiCredentials::from_form).or(preset.wifi);
         let bot = read(&nvs, BOT, Bot::from_form).or(preset.bot);
-        let messages = Messages::from_stored(|key| read(&texts, key, |s| Ok::<_, ()>(s.to_string())));
+        let messages =
+            Messages::from_stored(|key| read(&texts, key, |s| Ok::<_, ()>(s.to_string())));
         let kept = read(&nvs, PASSWORD, |s| Ok::<_, ()>(s.to_string()));
         let password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
@@ -108,8 +117,12 @@ impl Settings {
         let _ = nvs.remove(RETIRED_MAINS2);
         let stored = read(&nvs, INPUT2, |s| Ok::<_, ()>(s.to_string()));
         let mains2 = mains2::from_stored(stored.as_deref(), BUILT_IN_MAINS2);
-        let mqtt = read(&nvs, MQTT, Mqtt::from_form).or(preset.mqtt).unwrap_or_default();
-        let time_zone = read(&nvs, TZ, TimeZone::parse).or(preset.time_zone).unwrap_or_default();
+        let mqtt = read(&nvs, MQTT, Mqtt::from_form)
+            .or(preset.mqtt)
+            .unwrap_or_default();
+        let time_zone = read(&nvs, TZ, TimeZone::parse)
+            .or(preset.time_zone)
+            .unwrap_or_default();
         let remote = read(&nvs, REMOTE, RemoteSettings::from_form).unwrap_or_else(built_in_remote);
         Ok(Self {
             nvs: Mutex::new(nvs),
@@ -162,7 +175,11 @@ impl Settings {
     }
 
     /// Changes one field of the texts (see Messages::set) and stores only it.
-    pub fn save_message_field(&self, query: &str, value: &str) -> anyhow::Result<Result<(), SettingsError>> {
+    pub fn save_message_field(
+        &self,
+        query: &str,
+        value: &str,
+    ) -> anyhow::Result<Result<(), SettingsError>> {
         let mut messages = self.messages.write().unwrap();
         let mut updated = messages.clone();
         let (key, value) = match updated.set(query, value) {
@@ -180,7 +197,12 @@ impl Settings {
 
     /// `None` opens the page to everyone again, a built-in password too.
     pub fn save_password(&self, password: Option<PasswordHash>) -> anyhow::Result<()> {
-        self.keep(PASSWORD, Some(PasswordHash::to_kept(password.as_ref())), &self.password, password)
+        self.keep(
+            PASSWORD,
+            Some(PasswordHash::to_kept(password.as_ref())),
+            &self.password,
+            password,
+        )
     }
 
     pub fn last_ip(&self) -> Option<String> {
@@ -199,7 +221,12 @@ impl Settings {
 
     /// `None` stops reading any BMS.
     pub fn save_battery(&self, battery: Option<Battery>) -> anyhow::Result<()> {
-        self.keep(BATTERY, battery.as_ref().map(Battery::to_form), &self.battery, battery)
+        self.keep(
+            BATTERY,
+            battery.as_ref().map(Battery::to_form),
+            &self.battery,
+            battery,
+        )
     }
 
     pub fn divider(&self) -> Option<Divider> {
@@ -208,7 +235,12 @@ impl Settings {
 
     /// `None`: no divider fitted, the battery voltage is not read.
     pub fn save_divider(&self, divider: Option<Divider>) -> anyhow::Result<()> {
-        self.keep(DIVIDER, Some(Divider::to_stored(divider)), &self.divider, divider)
+        self.keep(
+            DIVIDER,
+            Some(Divider::to_stored(divider)),
+            &self.divider,
+            divider,
+        )
     }
 
     /// The pack the charge is estimated for without a BMS.
@@ -218,7 +250,12 @@ impl Settings {
 
     /// `None`: the charge is not estimated.
     pub fn save_pack(&self, pack: Option<Pack>) -> anyhow::Result<()> {
-        self.keep(PACK, pack.map(|pack| Pack::to_stored(Some(pack))), &self.pack, pack)
+        self.keep(
+            PACK,
+            pack.map(|pack| Pack::to_stored(Some(pack))),
+            &self.pack,
+            pack,
+        )
     }
 
     /// Whether input 2 is watched in this run.
@@ -266,7 +303,9 @@ impl Settings {
         if let Some(identity) = built_in_identity() {
             return Ok(identity);
         }
-        let stored = read(&self.nvs.lock().unwrap(), IDENTITY, |s| Identity::from_form(s).ok_or(()));
+        let stored = read(&self.nvs.lock().unwrap(), IDENTITY, |s| {
+            Identity::from_form(s).ok_or(())
+        });
         let (identity, changed) = Identity::bound(crate::mac(), stored, &crate::random());
         if changed {
             self.write(IDENTITY, &identity.to_form())?;
@@ -276,7 +315,13 @@ impl Settings {
 
     /// Quick start-ups in a row before this one (see power_core::reset).
     pub fn quick_boots(&self) -> u32 {
-        self.nvs.lock().unwrap().get_u32(QUICK_BOOTS).ok().flatten().unwrap_or(0)
+        self.nvs
+            .lock()
+            .unwrap()
+            .get_u32(QUICK_BOOTS)
+            .ok()
+            .flatten()
+            .unwrap_or(0)
     }
 
     pub fn set_quick_boots(&self, count: u32) -> anyhow::Result<()> {
@@ -302,7 +347,10 @@ impl Settings {
 
     /// The state of `line` seen just before a planned restart, for the next start.
     pub fn keep_power_for_restart(&self, line: Line, state: PowerState) -> anyhow::Result<()> {
-        self.nvs.lock().unwrap().set_u8(resume_key(line), state.to_stored())?;
+        self.nvs
+            .lock()
+            .unwrap()
+            .set_u8(resume_key(line), state.to_stored())?;
         Ok(())
     }
 
@@ -332,7 +380,13 @@ impl Settings {
 
     /// Stores `stored` under `key` (`None` removes the key), then holds
     /// `value` in memory: what is held has always been stored first.
-    fn keep<T>(&self, key: &str, stored: Option<String>, slot: &RwLock<T>, value: T) -> anyhow::Result<()> {
+    fn keep<T>(
+        &self,
+        key: &str,
+        stored: Option<String>,
+        slot: &RwLock<T>,
+        value: T,
+    ) -> anyhow::Result<()> {
         match stored {
             Some(stored) => self.write(key, &stored)?,
             None => {
@@ -344,7 +398,11 @@ impl Settings {
     }
 }
 
-pub(super) fn read<T, E>(nvs: &EspNvs<NvsDefault>, key: &str, parse: fn(&str) -> Result<T, E>) -> Option<T> {
+pub(super) fn read<T, E>(
+    nvs: &EspNvs<NvsDefault>,
+    key: &str,
+    parse: fn(&str) -> Result<T, E>,
+) -> Option<T> {
     // Exactly as big as the value, with its terminating zero.
     let mut buf = vec![0u8; nvs.str_len(key).ok().flatten()?];
     let stored = nvs.get_str(key, &mut buf).ok().flatten()?;
@@ -374,12 +432,24 @@ macro_rules! built_in_vars {
     ($($name:literal),*) => { [$(($name, option_env!($name))),*] };
 }
 const BUILT_IN: [(&str, Option<&str>); 11] = built_in_vars!(
-    "WIFI_SSID", "WIFI_PASSWORD", "BOT_TOKEN", "BOT_CHAT_ID", "BOT_THREAD_ID", "TIME_ZONE",
-    "MQTT_ENABLED", "MQTT_HOST", "MQTT_PORT", "MQTT_USER", "MQTT_PASSWORD"
+    "WIFI_SSID",
+    "WIFI_PASSWORD",
+    "BOT_TOKEN",
+    "BOT_CHAT_ID",
+    "BOT_THREAD_ID",
+    "TIME_ZONE",
+    "MQTT_ENABLED",
+    "MQTT_HOST",
+    "MQTT_PORT",
+    "MQTT_USER",
+    "MQTT_PASSWORD"
 );
 
 fn built_in(name: &str) -> Option<&'static str> {
-    BUILT_IN.iter().find(|(built, _)| *built == name).and_then(|(_, value)| *value)
+    BUILT_IN
+        .iter()
+        .find(|(built, _)| *built == name)
+        .and_then(|(_, value)| *value)
 }
 
 /// The page password the build brings, hashed by the build script.

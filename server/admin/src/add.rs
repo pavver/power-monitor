@@ -15,17 +15,71 @@ use crate::state::Admin;
 /// case), its label, a hint, whether it is a secret, and the heading of the
 /// group it starts. MQTT_ENABLED is the switch.
 const PRESET: [(&str, &str, &str, bool, Option<&str>); 11] = [
-    ("wifi_ssid", "Назва мережі", "Назва мережі", false, Some("Wi-Fi")),
-    ("wifi_password", "Пароль Wi-Fi", "Пароль, порожньо — відкрита мережа", true, None),
-    ("bot_token", "Токен бота", "Токен бота, 123456789:AAH…", true, Some("Telegram")),
-    ("bot_chat_id", "Chat ID", "Chat ID, -1001234567890", false, None),
-    ("bot_thread_id", "Гілка форуму", "Гілка форуму, необов'язково", false, None),
-    ("page_password", "Пароль панелі", "Пароль панелі, 4–64 символи", true, Some("Панель")),
-    ("time_zone", "Часовий пояс (POSIX TZ)", "Часовий пояс POSIX TZ, порожньо — Київ", false, None),
-    ("mqtt_host", "Брокер", "Брокер, homeassistant.local", false, Some("Home Assistant (MQTT), порожні поля — типові")),
+    (
+        "wifi_ssid",
+        "Назва мережі",
+        "Назва мережі",
+        false,
+        Some("Wi-Fi"),
+    ),
+    (
+        "wifi_password",
+        "Пароль Wi-Fi",
+        "Пароль, порожньо — відкрита мережа",
+        true,
+        None,
+    ),
+    (
+        "bot_token",
+        "Токен бота",
+        "Токен бота, 123456789:AAH…",
+        true,
+        Some("Telegram"),
+    ),
+    (
+        "bot_chat_id",
+        "Chat ID",
+        "Chat ID, -1001234567890",
+        false,
+        None,
+    ),
+    (
+        "bot_thread_id",
+        "Гілка форуму",
+        "Гілка форуму, необов'язково",
+        false,
+        None,
+    ),
+    (
+        "page_password",
+        "Пароль панелі",
+        "Пароль панелі, 4–64 символи",
+        true,
+        Some("Панель"),
+    ),
+    (
+        "time_zone",
+        "Часовий пояс (POSIX TZ)",
+        "Часовий пояс POSIX TZ, порожньо — Київ",
+        false,
+        None,
+    ),
+    (
+        "mqtt_host",
+        "Брокер",
+        "Брокер, homeassistant.local",
+        false,
+        Some("Home Assistant (MQTT), порожні поля — типові"),
+    ),
     ("mqtt_port", "Порт", "Порт, 1883", false, None),
     ("mqtt_user", "Логін", "Логін, mqttuser", false, None),
-    ("mqtt_password", "Пароль MQTT", "Пароль MQTT, типовий", true, None),
+    (
+        "mqtt_password",
+        "Пароль MQTT",
+        "Пароль MQTT, типовий",
+        true,
+        None,
+    ),
 ];
 
 /// What the add form holds until it is sent: made by the screen, shared
@@ -62,21 +116,34 @@ impl Draft {
     /// The form filled with what `env` (a device's build variables) says.
     fn fill(self, env: &[(String, String)]) {
         self.clear();
-        let given = |name: &str| env.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+        let given = |name: &str| {
+            env.iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.clone())
+        };
         self.top.set(given("DIVIDER_TOP_OHM").unwrap_or_default());
-        self.bottom.set(given("DIVIDER_BOTTOM_OHM").unwrap_or_default());
+        self.bottom
+            .set(given("DIVIDER_BOTTOM_OHM").unwrap_or_default());
         self.mains2.set(given("MAINS2").as_deref() == Some("1"));
-        for (name, field) in ["PIN_MAINS1", "PIN_MAINS2", "PIN_BATTERY"].into_iter().zip(self.pins) {
+        for (name, field) in ["PIN_MAINS1", "PIN_MAINS2", "PIN_BATTERY"]
+            .into_iter()
+            .zip(self.pins)
+        {
             field.set(given(name).unwrap_or_default());
         }
-        self.mqtt_enabled.set(given("MQTT_ENABLED").as_deref() == Some("1"));
+        self.mqtt_enabled
+            .set(given("MQTT_ENABLED").as_deref() == Some("1"));
         for ((name, ..), field) in PRESET.iter().zip(self.preset) {
             field.set(given(name).unwrap_or_default());
         }
     }
 
     fn clear(self) {
-        for field in [self.label, self.note, self.top, self.bottom].into_iter().chain(self.pins).chain(self.preset) {
+        for field in [self.label, self.note, self.top, self.bottom]
+            .into_iter()
+            .chain(self.pins)
+            .chain(self.preset)
+        {
             field.set(String::new());
         }
         self.mains2.set(false);
@@ -90,8 +157,16 @@ impl Draft {
         let (label, note) = (self.label.get_untracked(), self.note.get_untracked());
         let (top, bottom) = (self.top.get_untracked(), self.bottom.get_untracked());
         let mains2 = if self.mains2.get_untracked() { "1" } else { "" };
-        let preset: Vec<String> = self.preset.iter().map(|field| field.get_untracked()).collect();
-        let mqtt_enabled = if self.mqtt_enabled.get_untracked() { "1" } else { "" };
+        let preset: Vec<String> = self
+            .preset
+            .iter()
+            .map(|field| field.get_untracked())
+            .collect();
+        let mqtt_enabled = if self.mqtt_enabled.get_untracked() {
+            "1"
+        } else {
+            ""
+        };
         let [pin_mains1, pin_mains2, pin_battery] = self.pins.map(|field| field.get_untracked());
         let mut params = vec![
             ("divider_top_ohm", top.as_str()),
@@ -105,8 +180,17 @@ impl Draft {
         if rebuilding.is_none() {
             params.extend([("label", label.as_str()), ("note", note.as_str())]);
         }
-        params.extend(PRESET.iter().zip(&preset).map(|((name, ..), value)| (*name, value.as_str())));
-        let url = rebuilding.as_ref().map_or("/admin/devices".to_string(), |id| format!("/admin/devices/{id}/build"));
+        params.extend(
+            PRESET
+                .iter()
+                .zip(&preset)
+                .map(|((name, ..), value)| (*name, value.as_str())),
+        );
+        let url = rebuilding
+            .as_ref()
+            .map_or("/admin/devices".to_string(), |id| {
+                format!("/admin/devices/{id}/build")
+            });
         match api::post(&url, &params).await {
             Reply::Ok(body) => {
                 self.clear();
@@ -157,8 +241,16 @@ pub fn AddButton(admin: Admin, draft: Draft) -> impl IntoView {
 pub fn BuildForm(admin: Admin, draft: Draft) -> impl IntoView {
     // "Змінити збірку" on a card: the form, filled with that device's build.
     Effect::new(move |_| {
-        let Some(id) = admin.rebuilding.get() else { return };
-        let env = admin.devices.with_untracked(|devices| devices.iter().find(|d| d.id == id).and_then(|d| d.build.clone()).map(|b| b.env));
+        let Some(id) = admin.rebuilding.get() else {
+            return;
+        };
+        let env = admin.devices.with_untracked(|devices| {
+            devices
+                .iter()
+                .find(|d| d.id == id)
+                .and_then(|d| d.build.clone())
+                .map(|b| b.env)
+        });
         draft.fill(&env.unwrap_or_default());
         admin.building.set(true);
         admin.collapse_if_narrow();
@@ -238,16 +330,18 @@ const BOARDS: [(&str, [&str; 3]); 1] = [("Макетка і плата KiCad", [
 fn PinFields(draft: Draft) -> impl IntoView {
     let boards = BOARDS
         .iter()
-        .map(|&(name, pins)| view! {
-            <ActionButton
-                text=Signal::stored(name.to_string())
-                on_click=AsyncAction::new(move |()| {
-                    for (field, pin) in draft.pins.iter().zip(pins) {
-                        field.set(pin.to_string());
-                    }
-                    async move { ActionResult::Success }
-                })
-            />
+        .map(|&(name, pins)| {
+            view! {
+                <ActionButton
+                    text=Signal::stored(name.to_string())
+                    on_click=AsyncAction::new(move |()| {
+                        for (field, pin) in draft.pins.iter().zip(pins) {
+                            field.set(pin.to_string());
+                        }
+                        async move { ActionResult::Success }
+                    })
+                />
+            }
         })
         .collect_view();
     let [mains1, mains2, battery] = draft.pins;
@@ -326,7 +420,11 @@ pub fn BuildInfo(admin: Admin, of: Build) -> impl IntoView {
     if admin.build_token.get_untracked().is_none() {
         spawn_local(async move {
             if let Reply::Ok(body) = api::get("/admin/api/build-token").await {
-                admin.build_token.set(body.get("token").and_then(|t| t.as_str()).map(str::to_string));
+                admin.build_token.set(
+                    body.get("token")
+                        .and_then(|t| t.as_str())
+                        .map(str::to_string),
+                );
             }
         });
     }

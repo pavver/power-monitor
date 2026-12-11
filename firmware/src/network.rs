@@ -21,8 +21,8 @@ use esp_idf_svc::netif::{EspNetif, NetifStack};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys::{
     esp, esp_wifi_ap_get_sta_list, esp_wifi_get_config, esp_wifi_set_config, esp_wifi_set_mode,
-    wifi_auth_mode_t_WIFI_AUTH_OPEN, wifi_auth_mode_t_WIFI_AUTH_WPA2_PSK, wifi_config_t, wifi_interface_t_WIFI_IF_STA,
-    wifi_mode_t_WIFI_MODE_STA, wifi_sta_list_t, EspError,
+    wifi_auth_mode_t_WIFI_AUTH_OPEN, wifi_auth_mode_t_WIFI_AUTH_WPA2_PSK, wifi_config_t,
+    wifi_interface_t_WIFI_IF_STA, wifi_mode_t_WIFI_MODE_STA, wifi_sta_list_t, EspError,
 };
 use esp_idf_svc::wifi::{
     AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiDriver,
@@ -87,7 +87,17 @@ pub fn start(
     let driver = WifiDriver::new(modem, sys_loop.clone(), Some(nvs))?;
     let esp_wifi = EspWifi::wrap_all(driver, EspNetif::new(NetifStack::Sta)?, setup_ap_netif()?)?;
     let wifi = BlockingWifi::wrap(esp_wifi, sys_loop)?;
-    let mut network = Radio { wifi, setup_ap: false, dns_running: false, hold_until: None, last_scan: None, seen: Vec::new(), settings, status, notices };
+    let mut network = Radio {
+        wifi,
+        setup_ap: false,
+        dns_running: false,
+        hold_until: None,
+        last_scan: None,
+        seen: Vec::new(),
+        settings,
+        status,
+        notices,
+    };
     network.boot()?;
     let (commands, inbox) = command_channel();
     crate::tasks::spawn("network", 5 * 1024, move || network.run(inbox))?;
@@ -107,7 +117,8 @@ fn command_channel() -> (Sender<Command>, Receiver<Command>) {
 impl Radio {
     fn boot(&mut self) -> anyhow::Result<()> {
         let saved = self.settings.wifi();
-        self.wifi.set_configuration(&Configuration::Client(station(saved.as_ref())?))?;
+        self.wifi
+            .set_configuration(&Configuration::Client(station(saved.as_ref())?))?;
         self.wifi.start()?;
         if let Some(saved) = &saved {
             if self.connect(saved).is_ok() {
@@ -175,7 +186,10 @@ impl Radio {
     }
 
     fn scan(&mut self) {
-        if self.last_scan.is_some_and(|at| at.elapsed() < SCAN_AT_MOST_EVERY) {
+        if self
+            .last_scan
+            .is_some_and(|at| at.elapsed() < SCAN_AT_MOST_EVERY)
+        {
             return;
         }
         self.last_scan = Some(Instant::now());
@@ -244,7 +258,9 @@ impl Radio {
     /// the setup network, only when the saved network was heard, so the radio
     /// does not sweep every channel each time; now and then it listens again.
     fn keep_connected(&mut self) {
-        let Some(saved) = self.settings.wifi() else { return };
+        let Some(saved) = self.settings.wifi() else {
+            return;
+        };
         if self.wifi.is_connected().unwrap_or(false) {
             return;
         }
@@ -259,7 +275,9 @@ impl Radio {
     /// Whether `ssid` is on the air, scanning again when the last scan that
     /// missed it is old.
     fn heard(&mut self, ssid: &str) -> bool {
-        if radio::strongest(&self.seen, ssid).is_none() && radio::rescan_due(self.last_scan.map(|at| at.elapsed())) {
+        if radio::strongest(&self.seen, ssid).is_none()
+            && radio::rescan_due(self.last_scan.map(|at| at.elapsed()))
+        {
             self.scan();
         }
         radio::strongest(&self.seen, ssid).is_some()
@@ -275,8 +293,10 @@ impl Radio {
         unsafe {
             esp!(esp_wifi_get_config(wifi_interface_t_WIFI_IF_STA, &mut conf))?;
             let sta = &mut conf.sta;
-            sta.ssid = padded(credentials.ssid()).ok_or_else(|| anyhow::anyhow!("ssid too long"))?;
-            sta.password = padded(credentials.password()).ok_or_else(|| anyhow::anyhow!("password too long"))?;
+            sta.ssid =
+                padded(credentials.ssid()).ok_or_else(|| anyhow::anyhow!("ssid too long"))?;
+            sta.password = padded(credentials.password())
+                .ok_or_else(|| anyhow::anyhow!("password too long"))?;
             sta.threshold.authmode = if credentials.password().is_empty() {
                 wifi_auth_mode_t_WIFI_AUTH_OPEN
             } else {
@@ -292,7 +312,8 @@ impl Radio {
 
     fn connect(&mut self, credentials: &WifiCredentials) -> anyhow::Result<()> {
         let ssid = credentials.ssid().to_string();
-        self.status.set_link(Link::Connecting { ssid: ssid.clone() });
+        self.status
+            .set_link(Link::Connecting { ssid: ssid.clone() });
         let result = self.join().and_then(|()| self.wifi.wait_netif_up());
         if let Err(error) = result {
             log::warn!("wifi connect {ssid}: {error}");
@@ -318,7 +339,9 @@ impl Radio {
         let mut result = Ok(());
         for attempt in 1..=JOIN_ATTEMPTS {
             self.wifi.wifi_mut().connect()?;
-            result = self.wifi.wifi_wait_while(|| self.wifi.is_connected().map(|c| !c), Some(JOIN_WAIT));
+            result = self
+                .wifi
+                .wifi_wait_while(|| self.wifi.is_connected().map(|c| !c), Some(JOIN_WAIT));
             if result.is_ok() {
                 return result;
             }
@@ -356,11 +379,17 @@ impl Radio {
         let channel = radio::setup_channel(&self.seen, preferred.as_ref().map(|w| w.ssid()));
         self.wifi.stop()?;
         self.setup_ap = true;
-        self.wifi.set_configuration(&Configuration::Mixed(station(preferred.as_ref())?, setup_ap(channel)))?;
+        self.wifi.set_configuration(&Configuration::Mixed(
+            station(preferred.as_ref())?,
+            setup_ap(channel),
+        ))?;
         announce_channel_switches()?;
         self.wifi.start()?;
         offer_portal_uri(self.wifi.wifi().ap_netif())?;
-        log::info!("setup access point {SETUP_SSID} on channel {channel} at {}", portal_url());
+        log::info!(
+            "setup access point {SETUP_SSID} on channel {channel} at {}",
+            portal_url()
+        );
         self.status.set_setup_ap(Some(SetupAp::new(SETUP_SSID)));
         if !self.dns_running {
             spawn_dns(SETUP_IP)?;
@@ -374,7 +403,10 @@ impl Radio {
 /// credentials the station only scans; an open threshold keeps the driver
 /// from warning about the empty password.
 fn station(saved: Option<&WifiCredentials>) -> anyhow::Result<ClientConfiguration> {
-    let idle = || ClientConfiguration { auth_method: AuthMethod::None, ..Default::default() };
+    let idle = || ClientConfiguration {
+        auth_method: AuthMethod::None,
+        ..Default::default()
+    };
     Ok(saved.map(client).transpose()?.unwrap_or_else(idle))
 }
 
@@ -385,8 +417,14 @@ fn client(credentials: &WifiCredentials) -> anyhow::Result<ClientConfiguration> 
         AuthMethod::WPA2Personal
     };
     Ok(ClientConfiguration {
-        ssid: credentials.ssid().try_into().map_err(|_| anyhow::anyhow!("ssid too long"))?,
-        password: credentials.password().try_into().map_err(|_| anyhow::anyhow!("password too long"))?,
+        ssid: credentials
+            .ssid()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("ssid too long"))?,
+        password: credentials
+            .password()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("password too long"))?,
         auth_method,
         ..Default::default()
     })
@@ -395,6 +433,8 @@ fn client(credentials: &WifiCredentials) -> anyhow::Result<ClientConfiguration> 
 /// `text` in a zero-padded driver field, or `None` when it does not fit.
 fn padded<const N: usize>(text: &str) -> Option<[u8; N]> {
     let mut field = [0u8; N];
-    field.get_mut(..text.len())?.copy_from_slice(text.as_bytes());
+    field
+        .get_mut(..text.len())?
+        .copy_from_slice(text.as_bytes());
     Some(field)
 }

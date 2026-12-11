@@ -16,7 +16,13 @@ pub fn check_template(name: &str, text: &str, library: &dyn Library) -> Result<(
     }
     template::validate(
         text,
-        &|var| if values::known(var) { None } else { Some(TemplateError::Unknown) },
+        &|var| {
+            if values::known(var) {
+                None
+            } else {
+                Some(TemplateError::Unknown)
+            }
+        },
         &|tmpl| tmpl == name || library.read(tmpl, &mut |_| {}),
     )
     .map_err(TextsError::Template)?;
@@ -46,13 +52,21 @@ pub fn automation_to_form(a: &Automation) -> String {
             pairs.push(("sensor", sensor.clone()));
             pairs.push(("step", step.to_string()));
         }
-        Trigger::Below { sensor, threshold, hysteresis } => {
+        Trigger::Below {
+            sensor,
+            threshold,
+            hysteresis,
+        } => {
             pairs.push(("on", "below".to_string()));
             pairs.push(("sensor", sensor.clone()));
             pairs.push(("threshold", threshold.to_string()));
             pairs.push(("hysteresis", hysteresis.to_string()));
         }
-        Trigger::Above { sensor, threshold, hysteresis } => {
+        Trigger::Above {
+            sensor,
+            threshold,
+            hysteresis,
+        } => {
             pairs.push(("on", "above".to_string()));
             pairs.push(("sensor", sensor.clone()));
             pairs.push(("threshold", threshold.to_string()));
@@ -96,7 +110,8 @@ pub fn automation_from_form(
 
     let parse_num = |field_name: &'static str| -> Result<f64, TextsError> {
         let val = form::field(&pairs, field_name);
-        val.parse::<f64>().map_err(|_| TextsError::InvalidNumber(val.to_string()))
+        val.parse::<f64>()
+            .map_err(|_| TextsError::InvalidNumber(val.to_string()))
     };
 
     let trigger = match on {
@@ -105,36 +120,61 @@ pub fn automation_from_form(
             if sensor.is_empty() {
                 return Err(TextsError::MissingField("sensor"));
             }
-            Trigger::Change { sensor: sensor.to_string() }
+            Trigger::Change {
+                sensor: sensor.to_string(),
+            }
         }
         "becomes" => {
             if sensor.is_empty() {
                 return Err(TextsError::MissingField("sensor"));
             }
             let value = form::field(&pairs, "value").to_string();
-            Trigger::Becomes { sensor: sensor.to_string(), value }
+            Trigger::Becomes {
+                sensor: sensor.to_string(),
+                value,
+            }
         }
         "step" => {
             if sensor.is_empty() {
                 return Err(TextsError::MissingField("sensor"));
             }
             let step = parse_num("step")?;
-            Trigger::Step { sensor: sensor.to_string(), step }
+            Trigger::Step {
+                sensor: sensor.to_string(),
+                step,
+            }
         }
         "below" => {
-            if sensor.is_empty() { return Err(TextsError::MissingField("sensor")); }
-            Trigger::Below { sensor: sensor.to_string(), threshold: parse_num("threshold")?, hysteresis: parse_num("hysteresis")? }
+            if sensor.is_empty() {
+                return Err(TextsError::MissingField("sensor"));
+            }
+            Trigger::Below {
+                sensor: sensor.to_string(),
+                threshold: parse_num("threshold")?,
+                hysteresis: parse_num("hysteresis")?,
+            }
         }
         "above" => {
-            if sensor.is_empty() { return Err(TextsError::MissingField("sensor")); }
-            Trigger::Above { sensor: sensor.to_string(), threshold: parse_num("threshold")?, hysteresis: parse_num("hysteresis")? }
+            if sensor.is_empty() {
+                return Err(TextsError::MissingField("sensor"));
+            }
+            Trigger::Above {
+                sensor: sensor.to_string(),
+                threshold: parse_num("threshold")?,
+                hysteresis: parse_num("hysteresis")?,
+            }
         }
         "at" => {
             let at_str = form::field(&pairs, "at");
-            let (h_str, m_str) =
-                at_str.split_once(':').ok_or_else(|| TextsError::InvalidTime(at_str.to_string()))?;
-            let h: u16 = h_str.parse().map_err(|_| TextsError::InvalidTime(at_str.to_string()))?;
-            let m: u16 = m_str.parse().map_err(|_| TextsError::InvalidTime(at_str.to_string()))?;
+            let (h_str, m_str) = at_str
+                .split_once(':')
+                .ok_or_else(|| TextsError::InvalidTime(at_str.to_string()))?;
+            let h: u16 = h_str
+                .parse()
+                .map_err(|_| TextsError::InvalidTime(at_str.to_string()))?;
+            let m: u16 = m_str
+                .parse()
+                .map_err(|_| TextsError::InvalidTime(at_str.to_string()))?;
             if h >= 24 || m >= 60 {
                 return Err(TextsError::InvalidTime(at_str.to_string()));
             }
@@ -142,8 +182,9 @@ pub fn automation_from_form(
         }
         "every" => {
             let ev_str = form::field(&pairs, "every");
-            let seconds: u32 =
-                ev_str.parse().map_err(|_| TextsError::InvalidNumber(ev_str.to_string()))?;
+            let seconds: u32 = ev_str
+                .parse()
+                .map_err(|_| TextsError::InvalidNumber(ev_str.to_string()))?;
             Trigger::Every { seconds }
         }
         other => return Err(TextsError::UnknownTrigger(other.to_string())),
@@ -163,13 +204,24 @@ pub fn automation_from_form(
     };
 
     let text = form::field(&pairs, "text").to_string();
-    let automation = Automation { trigger, conditions, action, text };
+    let automation = Automation {
+        trigger,
+        conditions,
+        action,
+        text,
+    };
 
     autotext::automation::validate(&automation, &values::known).map_err(TextsError::Automation)?;
 
     template::validate(
         &automation.text,
-        &|var| if values::known(var) { None } else { Some(TemplateError::Unknown) },
+        &|var| {
+            if values::known(var) {
+                None
+            } else {
+                Some(TemplateError::Unknown)
+            }
+        },
         has_template,
     )
     .map_err(TextsError::Template)?;
@@ -204,8 +256,11 @@ pub fn status_config_from_form(body: &str) -> Result<StatusConfig, TextsError> {
     let important: Vec<String> = if important_str.is_empty() {
         Vec::new()
     } else {
-        let list: Vec<String> =
-            important_str.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        let list: Vec<String> = important_str
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
         for item in &list {
             if !values::known(item) {
                 return Err(TextsError::UnknownSensor(item.clone()));
@@ -221,7 +276,11 @@ pub fn status_config_from_form(body: &str) -> Result<StatusConfig, TextsError> {
         _ => return Err(TextsError::InvalidLiveBottom),
     };
 
-    Ok(StatusConfig { every_ms, important, keep_at_bottom })
+    Ok(StatusConfig {
+        every_ms,
+        important,
+        keep_at_bottom,
+    })
 }
 
 /// Encodes `Live` status state into form-urlencoded format.
@@ -248,7 +307,12 @@ pub fn live_from_form(body: &str) -> Result<Live, TextsError> {
         _ => return Err(TextsError::InvalidLiveBottom),
     };
 
-    Ok(Live { message_id, snapshot, updated_ms: 0, at_bottom })
+    Ok(Live {
+        message_id,
+        snapshot,
+        updated_ms: 0,
+        at_bottom,
+    })
 }
 
 fn snapshot_to_str(snap: &[Option<String>]) -> String {
@@ -291,7 +355,9 @@ fn parse_snap_item(s: &str) -> Result<Option<String>, TextsError> {
     } else if let Some(val) = s.strip_prefix('+') {
         Ok(Some(val.to_string()))
     } else {
-        Err(TextsError::InvalidNumber(format!("некоректний елемент знімку: {s}")))
+        Err(TextsError::InvalidNumber(format!(
+            "некоректний елемент знімку: {s}"
+        )))
     }
 }
 

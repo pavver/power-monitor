@@ -35,7 +35,12 @@ impl fmt::Display for ImageError {
             ),
             ImageError::WrongChip => f.write_str("Прошивка зібрана для іншого чипа, не для ESP32."),
             ImageError::TooLarge { size, max } => {
-                write!(f, "Прошивка завелика: {} КБ, а слот вміщує {} КБ.", size / 1024, max / 1024)
+                write!(
+                    f,
+                    "Прошивка завелика: {} КБ, а слот вміщує {} КБ.",
+                    size / 1024,
+                    max / 1024
+                )
             }
         }
     }
@@ -47,7 +52,11 @@ pub fn check_image(header: &[u8], size: usize, slot_size: usize) -> Result<Image
     if header.len() < HEADER_LEN || header[0] != IMAGE_MAGIC {
         return Err(ImageError::NotAnImage);
     }
-    let desc_magic = u32::from_le_bytes(header[APP_DESC_OFFSET..APP_DESC_OFFSET + 4].try_into().unwrap());
+    let desc_magic = u32::from_le_bytes(
+        header[APP_DESC_OFFSET..APP_DESC_OFFSET + 4]
+            .try_into()
+            .unwrap(),
+    );
     if desc_magic != APP_DESC_MAGIC {
         return Err(ImageError::NotAnImage);
     }
@@ -55,7 +64,10 @@ pub fn check_image(header: &[u8], size: usize, slot_size: usize) -> Result<Image
         return Err(ImageError::WrongChip);
     }
     if size > slot_size {
-        return Err(ImageError::TooLarge { size, max: slot_size });
+        return Err(ImageError::TooLarge {
+            size,
+            max: slot_size,
+        });
     }
     // esp_app_desc_t: version at +16, time at +80, date at +96 (32/16/16 bytes).
     let text = |at: usize, len: usize| {
@@ -64,7 +76,10 @@ pub fn check_image(header: &[u8], size: usize, slot_size: usize) -> Result<Image
         let end = field.iter().position(|&b| b == 0).unwrap_or(len);
         String::from_utf8_lossy(&field[..end]).into_owned()
     };
-    Ok(ImageInfo { version: text(16, 32), built: format!("{} {}", text(96, 16), text(80, 16)) })
+    Ok(ImageInfo {
+        version: text(16, 32),
+        built: format!("{} {}", text(96, 16), text(80, 16)),
+    })
 }
 
 #[cfg(test)]
@@ -96,43 +111,64 @@ mod tests {
             check_image(&valid(), 1_357_440, SLOT),
             Ok(ImageInfo {
                 version: "2f50dc8-dirty".to_string(),
-                built: "Oct 29 2026 17:37:32".to_string(),
+                built: "Oct 29 2026 17:37:32".to_string()
             })
         );
     }
 
     #[test]
     fn rejects_files_that_are_not_images() {
-        assert_eq!(check_image(&valid()[..HEADER_LEN - 1], 1_000, SLOT), Err(ImageError::NotAnImage));
+        assert_eq!(
+            check_image(&valid()[..HEADER_LEN - 1], 1_000, SLOT),
+            Err(ImageError::NotAnImage)
+        );
         assert_eq!(check_image(b"<html>", 6, SLOT), Err(ImageError::NotAnImage));
         let header = header(0x00, CHIP_ESP32, APP_DESC_MAGIC);
-        assert_eq!(check_image(&header, 1_000, SLOT), Err(ImageError::NotAnImage));
+        assert_eq!(
+            check_image(&header, 1_000, SLOT),
+            Err(ImageError::NotAnImage)
+        );
     }
 
     #[test]
     fn rejects_bootloader_and_merged_images_without_an_app_description() {
         let header = header(IMAGE_MAGIC, CHIP_ESP32, 0);
-        assert_eq!(check_image(&header, 1_000, SLOT), Err(ImageError::NotAnImage));
+        assert_eq!(
+            check_image(&header, 1_000, SLOT),
+            Err(ImageError::NotAnImage)
+        );
     }
 
     #[test]
     fn rejects_images_for_other_chips() {
         let esp32c3 = header(IMAGE_MAGIC, 0x0005, APP_DESC_MAGIC);
-        assert_eq!(check_image(&esp32c3, 1_000, SLOT), Err(ImageError::WrongChip));
+        assert_eq!(
+            check_image(&esp32c3, 1_000, SLOT),
+            Err(ImageError::WrongChip)
+        );
     }
 
     #[test]
     fn rejects_images_larger_than_the_slot() {
         assert_eq!(
             check_image(&valid(), SLOT + 1, SLOT),
-            Err(ImageError::TooLarge { size: SLOT + 1, max: SLOT })
+            Err(ImageError::TooLarge {
+                size: SLOT + 1,
+                max: SLOT
+            })
         );
         assert!(check_image(&valid(), SLOT, SLOT).is_ok());
     }
 
     #[test]
     fn explains_size_in_kilobytes() {
-        let error = ImageError::TooLarge { size: 2_048_000, max: SLOT };
-        assert_eq!(error.to_string(), "Прошивка завелика: 2000 КБ, а слот вміщує 1920 КБ.");
+        let error = ImageError::TooLarge {
+            size: 2_048_000,
+            max: SLOT,
+        };
+        assert_eq!(
+            error.to_string(),
+            "Прошивка завелика: 2000 КБ, а слот вміщує 1920 КБ."
+        );
     }
 }

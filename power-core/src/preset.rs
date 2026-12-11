@@ -48,7 +48,9 @@ impl Preset {
             page_password: get("PAGE_PASSWORD")
                 .map(|text| NewPassword::parse(text).map_err(|e| named("PAGE_PASSWORD", e)))
                 .transpose()?,
-            time_zone: get("TIME_ZONE").map(|text| TimeZone::parse(text).map_err(|e| named("TIME_ZONE", e))).transpose()?,
+            time_zone: get("TIME_ZONE")
+                .map(|text| TimeZone::parse(text).map_err(|e| named("TIME_ZONE", e)))
+                .transpose()?,
             mqtt: mqtt(&get)?,
         })
     }
@@ -70,7 +72,10 @@ impl Preset {
             let to = bot.destination();
             put("BOT_TOKEN", bot.token().as_str());
             put("BOT_CHAT_ID", &to.chat_id.to_string());
-            put("BOT_THREAD_ID", &to.thread_id.map(|id| id.to_string()).unwrap_or_default());
+            put(
+                "BOT_THREAD_ID",
+                &to.thread_id.map(|id| id.to_string()).unwrap_or_default(),
+            );
         }
         if let Some(password) = &self.page_password {
             put("PAGE_PASSWORD", password.as_str());
@@ -115,27 +120,54 @@ fn settings(error: SettingsError) -> String {
 fn wifi(ssid: Option<&str>, password: Option<&str>) -> Result<Option<WifiCredentials>, String> {
     match (ssid, password) {
         (None, None) => Ok(None),
-        (None, Some(_)) => Err(named("WIFI_SSID", "задайте назву мережі разом з WIFI_PASSWORD.")),
-        (Some(ssid), password) => WifiCredentials::parse(ssid, password.unwrap_or("")).map(Some).map_err(settings),
+        (None, Some(_)) => Err(named(
+            "WIFI_SSID",
+            "задайте назву мережі разом з WIFI_PASSWORD.",
+        )),
+        (Some(ssid), password) => WifiCredentials::parse(ssid, password.unwrap_or(""))
+            .map(Some)
+            .map_err(settings),
     }
 }
 
 /// The token and the chat together, the topic only with them.
-fn bot(token: Option<&str>, chat: Option<&str>, thread: Option<&str>) -> Result<Option<Bot>, String> {
+fn bot(
+    token: Option<&str>,
+    chat: Option<&str>,
+    thread: Option<&str>,
+) -> Result<Option<Bot>, String> {
     match (token, chat) {
         (None, None) if thread.is_none() => Ok(None),
-        (None, _) => Err(named("BOT_TOKEN", "задайте токен бота разом з BOT_CHAT_ID.")),
+        (None, _) => Err(named(
+            "BOT_TOKEN",
+            "задайте токен бота разом з BOT_CHAT_ID.",
+        )),
         (Some(_), None) => Err(named("BOT_CHAT_ID", "задайте чат разом з BOT_TOKEN.")),
         (Some(token), Some(chat)) => {
-            let fields = [("token", token), ("chat_id", chat), ("thread_id", thread.unwrap_or(""))];
-            Bot::from_form(&form::encode(&fields)).map(Some).map_err(settings)
+            let fields = [
+                ("token", token),
+                ("chat_id", chat),
+                ("thread_id", thread.unwrap_or("")),
+            ];
+            Bot::from_form(&form::encode(&fields))
+                .map(Some)
+                .map_err(settings)
         }
     }
 }
 
 /// Any MQTT variable brings the broker; what is not given is the default.
 fn mqtt<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<Option<Mqtt>, String> {
-    if ["MQTT_ENABLED", "MQTT_HOST", "MQTT_PORT", "MQTT_USER", "MQTT_PASSWORD"].iter().all(|name| get(name).is_none()) {
+    if [
+        "MQTT_ENABLED",
+        "MQTT_HOST",
+        "MQTT_PORT",
+        "MQTT_USER",
+        "MQTT_PASSWORD",
+    ]
+    .iter()
+    .all(|name| get(name).is_none())
+    {
         return Ok(None);
     }
     let enabled = match get("MQTT_ENABLED").map(str::trim) {
@@ -149,9 +181,14 @@ fn mqtt<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<Option<Mqtt>, Stri
         ("host", get("MQTT_HOST").unwrap_or("")),
         ("port", get("MQTT_PORT").unwrap_or("")),
         ("user", get("MQTT_USER").unwrap_or(default.user())),
-        ("password", get("MQTT_PASSWORD").unwrap_or(default.password())),
+        (
+            "password",
+            get("MQTT_PASSWORD").unwrap_or(default.password()),
+        ),
     ];
-    Mqtt::from_form(&form::encode(&fields)).map(Some).map_err(settings)
+    Mqtt::from_form(&form::encode(&fields))
+        .map(Some)
+        .map_err(settings)
 }
 
 #[cfg(test)]
@@ -169,7 +206,10 @@ mod tests {
     #[test]
     fn no_variables_is_the_bare_firmware() {
         assert_eq!(read(&[]), Ok(Preset::default()));
-        assert_eq!(read(&[("WIFI_SSID", ""), ("BOT_TOKEN", " ")]), Ok(Preset::default()));
+        assert_eq!(
+            read(&[("WIFI_SSID", ""), ("BOT_TOKEN", " ")]),
+            Ok(Preset::default())
+        );
         assert!(Preset::default().env().is_empty());
     }
 
@@ -190,20 +230,48 @@ mod tests {
             ("MQTT_PASSWORD", "secret"),
         ];
         let preset = read(&pairs).unwrap();
-        assert_eq!(preset.wifi.as_ref().map(|w| (w.ssid(), w.password())), Some(("home net", "12312312")));
+        assert_eq!(
+            preset.wifi.as_ref().map(|w| (w.ssid(), w.password())),
+            Some(("home net", "12312312"))
+        );
         let bot = preset.bot.as_ref().unwrap();
-        assert_eq!((bot.token().as_str(), bot.destination().chat_id, bot.destination().thread_id), (TOKEN, -1_001_234_567_890, Some(7)));
-        assert_eq!(preset.page_password.as_ref().map(NewPassword::as_str), Some("open sesame"));
+        assert_eq!(
+            (
+                bot.token().as_str(),
+                bot.destination().chat_id,
+                bot.destination().thread_id
+            ),
+            (TOKEN, -1_001_234_567_890, Some(7))
+        );
+        assert_eq!(
+            preset.page_password.as_ref().map(NewPassword::as_str),
+            Some("open sesame")
+        );
         let mqtt = preset.mqtt.as_ref().unwrap();
-        assert_eq!((mqtt.enabled, mqtt.host(), mqtt.port(), mqtt.user(), mqtt.password()), (true, "10.0.0.5", 1884, "ha", "secret"));
-        let env: Vec<(&str, String)> = pairs.iter().map(|(name, value)| (*name, value.to_string())).collect();
+        assert_eq!(
+            (
+                mqtt.enabled,
+                mqtt.host(),
+                mqtt.port(),
+                mqtt.user(),
+                mqtt.password()
+            ),
+            (true, "10.0.0.5", 1884, "ha", "secret")
+        );
+        let env: Vec<(&str, String)> = pairs
+            .iter()
+            .map(|(name, value)| (*name, value.to_string()))
+            .collect();
         assert_eq!(preset.env(), env);
     }
 
     #[test]
     fn an_open_network_needs_only_its_name() {
         let preset = read(&[("WIFI_SSID", "cafe")]).unwrap();
-        assert_eq!(preset.wifi.as_ref().map(WifiCredentials::password), Some(""));
+        assert_eq!(
+            preset.wifi.as_ref().map(WifiCredentials::password),
+            Some("")
+        );
         assert_eq!(preset.env(), [("WIFI_SSID", "cafe".to_string())]);
     }
 
@@ -215,7 +283,10 @@ mod tests {
         assert_eq!(preset.mqtt, Some(expected));
         // Off, but aimed at another broker: the owner only switches it on.
         let mqtt = read(&[("MQTT_HOST", "broker.lan")]).unwrap().mqtt.unwrap();
-        assert_eq!((mqtt.enabled, mqtt.host(), mqtt.user()), (false, "broker.lan", Mqtt::default().user()));
+        assert_eq!(
+            (mqtt.enabled, mqtt.host(), mqtt.user()),
+            (false, "broker.lan", Mqtt::default().user())
+        );
     }
 
     #[test]
@@ -225,13 +296,23 @@ mod tests {
             assert!(error.starts_with(name), "{error:?} should name {name}");
         };
         refused(&[("WIFI_PASSWORD", "12312312")], "WIFI_SSID");
-        refused(&[("WIFI_SSID", "home"), ("WIFI_PASSWORD", "short")], "WIFI_PASSWORD");
+        refused(
+            &[("WIFI_SSID", "home"), ("WIFI_PASSWORD", "short")],
+            "WIFI_PASSWORD",
+        );
         refused(&[("BOT_TOKEN", TOKEN)], "BOT_CHAT_ID");
         refused(&[("BOT_CHAT_ID", "5")], "BOT_TOKEN");
         refused(&[("BOT_THREAD_ID", "5")], "BOT_TOKEN");
         refused(&[("BOT_TOKEN", "nope"), ("BOT_CHAT_ID", "5")], "BOT_TOKEN");
         refused(&[("BOT_TOKEN", TOKEN), ("BOT_CHAT_ID", "x")], "BOT_CHAT_ID");
-        refused(&[("BOT_TOKEN", TOKEN), ("BOT_CHAT_ID", "5"), ("BOT_THREAD_ID", "-1")], "BOT_THREAD_ID");
+        refused(
+            &[
+                ("BOT_TOKEN", TOKEN),
+                ("BOT_CHAT_ID", "5"),
+                ("BOT_THREAD_ID", "-1"),
+            ],
+            "BOT_THREAD_ID",
+        );
         refused(&[("PAGE_PASSWORD", "abc")], "PAGE_PASSWORD");
         refused(&[("TIME_ZONE", "not a zone")], "TIME_ZONE");
         refused(&[("MQTT_ENABLED", "yes")], "MQTT_ENABLED");

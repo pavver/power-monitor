@@ -61,13 +61,20 @@ pub struct PasswordHash {
 
 impl PasswordHash {
     pub fn new(password: &NewPassword, salt: [u8; 16]) -> Self {
-        Self { salt, hash: digest(&salt, &password.0) }
+        Self {
+            salt,
+            hash: digest(&salt, &password.0),
+        }
     }
 
     pub fn verify(&self, attempt: &str) -> bool {
         let candidate = digest(&self.salt, attempt);
         // Compare every byte so timing does not reveal how much matched.
-        candidate.iter().zip(&self.hash).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
+        candidate
+            .iter()
+            .zip(&self.hash)
+            .fold(0, |diff, (a, b)| diff | (a ^ b))
+            == 0
     }
 
     /// `salt$hash` in hex.
@@ -77,7 +84,10 @@ impl PasswordHash {
 
     pub fn from_stored(stored: &str) -> Option<Self> {
         let (salt, hash) = stored.split_once('$')?;
-        Some(Self { salt: unhex(salt)?, hash: unhex(hash)? })
+        Some(Self {
+            salt: unhex(salt)?,
+            hash: unhex(hash)?,
+        })
     }
 
     /// What keeps the owner's choice: the password, or "" once removed. A
@@ -104,7 +114,10 @@ pub struct Sessions {
 
 impl Sessions {
     pub fn new(capacity: usize) -> Self {
-        Self { tokens: VecDeque::with_capacity(capacity), capacity }
+        Self {
+            tokens: VecDeque::with_capacity(capacity),
+            capacity,
+        }
     }
 
     /// Opens a session and returns its `Set-Cookie` value.
@@ -148,9 +161,17 @@ fn session_token(cookie_header: Option<&str>) -> Option<&str> {
 
 /// Iterated SHA-256 of salt and password; slows down guessing a stolen hash.
 fn digest(salt: &[u8; 16], password: &str) -> [u8; 32] {
-    let mut hash: [u8; 32] = Sha256::new().chain_update(salt).chain_update(password).finalize().into();
+    let mut hash: [u8; 32] = Sha256::new()
+        .chain_update(salt)
+        .chain_update(password)
+        .finalize()
+        .into();
     for _ in 1..HASH_ROUNDS {
-        hash = Sha256::new().chain_update(salt).chain_update(hash).finalize().into();
+        hash = Sha256::new()
+            .chain_update(salt)
+            .chain_update(hash)
+            .finalize()
+            .into();
     }
     hash
 }
@@ -177,7 +198,11 @@ mod tests {
     const SALT: [u8; 16] = [7; 16];
 
     fn new_password(password: &str) -> NewPassword {
-        NewPassword::from_form(&form::encode(&[("password", password), ("confirm", password)])).unwrap()
+        NewPassword::from_form(&form::encode(&[
+            ("password", password),
+            ("confirm", password),
+        ]))
+        .unwrap()
     }
 
     fn cookie_of(set_cookie: &str) -> String {
@@ -194,9 +219,17 @@ mod tests {
     fn new_password_length_is_checked() {
         for bad in ["", "abc", &"я".repeat(65)] {
             let body = form::encode(&[("password", bad), ("confirm", bad)]);
-            assert_eq!(NewPassword::from_form(&body), Err(AuthError::Length), "{bad}");
+            assert_eq!(
+                NewPassword::from_form(&body),
+                Err(AuthError::Length),
+                "{bad}"
+            );
         }
-        assert!(NewPassword::from_form(&form::encode(&[("password", "abcd"), ("confirm", "abcd")])).is_ok());
+        assert!(NewPassword::from_form(&form::encode(&[
+            ("password", "abcd"),
+            ("confirm", "abcd")
+        ]))
+        .is_ok());
     }
 
     #[test]
@@ -227,17 +260,31 @@ mod tests {
     fn a_built_in_password_holds_until_the_owner_sets_or_removes_one() {
         let built_in = PasswordHash::new(&new_password("installer"), SALT);
         let own = PasswordHash::new(&new_password("owner"), [8; 16]);
-        assert_eq!(PasswordHash::from_kept(None, Some(built_in.clone())), Some(built_in.clone()));
+        assert_eq!(
+            PasswordHash::from_kept(None, Some(built_in.clone())),
+            Some(built_in.clone())
+        );
         let kept = PasswordHash::to_kept(Some(&own));
-        assert_eq!(PasswordHash::from_kept(Some(&kept), Some(built_in.clone())), Some(own));
+        assert_eq!(
+            PasswordHash::from_kept(Some(&kept), Some(built_in.clone())),
+            Some(own)
+        );
         let removed = PasswordHash::to_kept(None);
-        assert_eq!(PasswordHash::from_kept(Some(&removed), Some(built_in)), None);
+        assert_eq!(
+            PasswordHash::from_kept(Some(&removed), Some(built_in)),
+            None
+        );
         assert_eq!(PasswordHash::from_kept(None, None), None);
     }
 
     #[test]
     fn broken_stored_value_is_rejected() {
-        for bad in ["", "abc", "zz$zz", &format!("{}${}", "0".repeat(32), "0".repeat(63))] {
+        for bad in [
+            "",
+            "abc",
+            "zz$zz",
+            &format!("{}${}", "0".repeat(32), "0".repeat(63)),
+        ] {
             assert_eq!(PasswordHash::from_stored(bad), None, "{bad}");
         }
     }
@@ -279,8 +326,10 @@ mod tests {
 
     #[test]
     fn errors_read_as_the_page_shows_them() {
-        assert_eq!(AuthError::Length.to_string(), "Пароль має бути від 4 до 64 символів.");
+        assert_eq!(
+            AuthError::Length.to_string(),
+            "Пароль має бути від 4 до 64 символів."
+        );
         assert_eq!(AuthError::Mismatch.to_string(), "Паролі не збігаються.");
     }
-
 }

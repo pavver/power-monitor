@@ -78,7 +78,13 @@ mod tests {
         for (name, text) in DEFAULT_TEMPLATES {
             autotext::template::validate(
                 text,
-                &|v| if values::known(v) { None } else { Some(autotext::template::TemplateError::Unknown) },
+                &|v| {
+                    if values::known(v) {
+                        None
+                    } else {
+                        Some(autotext::template::TemplateError::Unknown)
+                    }
+                },
                 &has_tmpl,
             )
             .unwrap_or_else(|e| panic!("template '{name}' failed validation: {e}"));
@@ -101,7 +107,13 @@ mod tests {
 
             autotext::template::validate(
                 &auto.text,
-                &|v| if values::known(v) { None } else { Some(autotext::template::TemplateError::Unknown) },
+                &|v| {
+                    if values::known(v) {
+                        None
+                    } else {
+                        Some(autotext::template::TemplateError::Unknown)
+                    }
+                },
                 &has_tmpl,
             )
             .unwrap_or_else(|e| panic!("default automation text failed template validation: {e}"));
@@ -126,7 +138,8 @@ mod tests {
         let bms = jk::Reading {
             voltage_mv: 53_200,
             soc: 92,
-            remaining_mah: 120_000, capacity_mah: 200_000,
+            remaining_mah: 120_000,
+            capacity_mah: 200_000,
             current_ma: 12_500,
             power_mw: 665_000,
         };
@@ -154,7 +167,8 @@ mod tests {
         let bms = jk::Reading {
             voltage_mv: 50_800,
             soc: 45,
-            remaining_mah: 60_000, capacity_mah: 200_000,
+            remaining_mah: 60_000,
+            capacity_mah: 200_000,
             current_ma: -6_200,
             power_mw: -315_000,
         };
@@ -219,7 +233,13 @@ mod tests {
     #[test]
     fn render_default_status_case5_divider_and_pack_without_bms() {
         let lead = crate::pack::Pack::new(crate::pack::Chemistry::Lead, 6).ok();
-        let at = |mv| render_status(&Snapshot { voltage_mv: Some(mv), pack: lead, ..divider_snapshot(PowerState::Absent, None) });
+        let at = |mv| {
+            render_status(&Snapshot {
+                voltage_mv: Some(mv),
+                pack: lead,
+                ..divider_snapshot(PowerState::Absent, None)
+            })
+        };
         assert_eq!(at(12_450), "Дім: Мережа вимкнена ❌\n🔋 84% (12.45 В)");
         assert_eq!(at(12_100), "Дім: Мережа вимкнена ❌\n🔋½ 53% (12.10 В)");
         assert_eq!(at(11_700), "Дім: Мережа вимкнена ❌\n🪫 27% (11.70 В)");
@@ -245,20 +265,29 @@ mod tests {
 
     #[test]
     fn status_tells_the_second_input_tripped_while_mains_is_on() {
-        let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Absent)));
+        let rendered = render_status(&divider_snapshot(
+            PowerState::Present,
+            uzo(PowerState::Absent),
+        ));
         assert_eq!(rendered, "Дім: Мережа 2 вимкнена ❗\n🔋 12.45 В");
     }
 
     #[test]
     fn mains_is_on_only_with_the_second_input_on_too() {
-        let rendered = render_status(&divider_snapshot(PowerState::Present, uzo(PowerState::Present)));
+        let rendered = render_status(&divider_snapshot(
+            PowerState::Present,
+            uzo(PowerState::Present),
+        ));
         assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
     }
 
     #[test]
     fn an_outage_is_an_outage_whatever_the_second_input_says() {
         // Without mains the second input has no voltage either: that is the outage itself.
-        let rendered = render_status(&divider_snapshot(PowerState::Absent, uzo(PowerState::Absent)));
+        let rendered = render_status(&divider_snapshot(
+            PowerState::Absent,
+            uzo(PowerState::Absent),
+        ));
         assert_eq!(rendered, "Дім: Мережа вимкнена ❌\n🔋 12.45 В");
     }
 
@@ -270,7 +299,10 @@ mod tests {
 
     #[test]
     fn a_change_of_either_input_is_important() {
-        assert_eq!(default_status_config().important, vec!["mains1".to_string(), "mains2".to_string()]);
+        assert_eq!(
+            default_status_config().important,
+            vec!["mains1".to_string(), "mains2".to_string()]
+        );
     }
 
     fn discharging_snapshot<'a>(
@@ -278,30 +310,63 @@ mod tests {
         mains: PowerState,
         mains2: Option<PowerState>,
     ) -> Snapshot<'a> {
-        Snapshot { device: "Дім", mains: Some(mains), mains2, ip: None, voltage_mv: None, bms: Some(bms), pack: None, local: None }
+        Snapshot {
+            device: "Дім",
+            mains: Some(mains),
+            mains2,
+            ip: None,
+            voltage_mv: None,
+            bms: Some(bms),
+            pack: None,
+            local: None,
+        }
     }
 
-    const DISCHARGING: jk::Reading =
-        jk::Reading { voltage_mv: 50_800, soc: 45, remaining_mah: 60_000, capacity_mah: 200_000, current_ma: -6_000, power_mw: -305_000 };
+    const DISCHARGING: jk::Reading = jk::Reading {
+        voltage_mv: 50_800,
+        soc: 45,
+        remaining_mah: 60_000,
+        capacity_mah: 200_000,
+        current_ma: -6_000,
+        power_mw: -305_000,
+    };
 
     #[test]
     fn runtime_shows_while_the_breaker_is_tripped() {
-        let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, uzo(PowerState::Absent)));
-        assert!(rendered.ends_with("📉 Розряджається: -6.0 А (-305 Вт)\n⏳ Вистачить на ~10 год"), "{rendered}");
+        let rendered = render_status(&discharging_snapshot(
+            &DISCHARGING,
+            PowerState::Present,
+            uzo(PowerState::Absent),
+        ));
+        assert!(
+            rendered.ends_with("📉 Розряджається: -6.0 А (-305 Вт)\n⏳ Вистачить на ~10 год"),
+            "{rendered}"
+        );
     }
 
     #[test]
     fn runtime_follows_the_current_not_the_mains() {
         // An inverter may draw from the battery with mains on: the forecast still matters.
         for mains2 in [None, uzo(PowerState::Present)] {
-            let rendered = render_status(&discharging_snapshot(&DISCHARGING, PowerState::Present, mains2));
-            assert!(rendered.ends_with("📉 Розряджається: -6.0 А (-305 Вт)\n⏳ Вистачить на ~10 год"), "{rendered}");
+            let rendered = render_status(&discharging_snapshot(
+                &DISCHARGING,
+                PowerState::Present,
+                mains2,
+            ));
+            assert!(
+                rendered.ends_with("📉 Розряджається: -6.0 А (-305 Вт)\n⏳ Вистачить на ~10 год"),
+                "{rendered}"
+            );
         }
     }
 
     #[test]
     fn no_forecast_for_a_current_too_small_to_tell_from_noise() {
-        let idle = jk::Reading { current_ma: -50, power_mw: -2_500, ..DISCHARGING };
+        let idle = jk::Reading {
+            current_ma: -50,
+            power_mw: -2_500,
+            ..DISCHARGING
+        };
         let rendered = render_status(&discharging_snapshot(&idle, PowerState::Absent, None));
         assert!(!rendered.contains('⏳'), "{rendered}");
     }
@@ -309,8 +374,16 @@ mod tests {
     #[test]
     fn charge_time_shows_in_an_outage() {
         // Solar panels charge the battery while the grid is down.
-        let solar = jk::Reading { capacity_mah: 100_000, current_ma: 5_000, power_mw: 260_000, ..DISCHARGING };
+        let solar = jk::Reading {
+            capacity_mah: 100_000,
+            current_ma: 5_000,
+            power_mw: 260_000,
+            ..DISCHARGING
+        };
         let rendered = render_status(&discharging_snapshot(&solar, PowerState::Absent, None));
-        assert!(rendered.ends_with("📈 Заряджається: 5.0 А (260 Вт)\n⏳ До повного ~8 год"), "{rendered}");
+        assert!(
+            rendered.ends_with("📈 Заряджається: 5.0 А (260 Вт)\n⏳ До повного ~8 год"),
+            "{rendered}"
+        );
     }
 }

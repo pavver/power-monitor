@@ -256,7 +256,10 @@ mod tests {
         let autos = [auto1, auto2];
 
         let found = callers(target, templates, &autos);
-        assert_eq!(found, vec!["battery".to_string(), "автоматизація #1".to_string()]);
+        assert_eq!(
+            found,
+            vec!["battery".to_string(), "автоматизація #1".to_string()]
+        );
 
         let err = check_delete_template(target, templates, &autos);
         assert!(matches!(err, Err(TextsError::TemplateInUse { .. })));
@@ -272,9 +275,14 @@ mod tests {
     #[test]
     fn the_status_template_is_used_by_the_status() {
         let templates = [(STATUS_TEMPLATE, "{device}"), ("svitlo", "Мережа є")];
-        assert_eq!(callers(STATUS_TEMPLATE, templates, &[]), vec!["статус".to_string()]);
         assert_eq!(
-            check_delete_template(STATUS_TEMPLATE, templates, &[]).unwrap_err().to_string(),
+            callers(STATUS_TEMPLATE, templates, &[]),
+            vec!["статус".to_string()]
+        );
+        assert_eq!(
+            check_delete_template(STATUS_TEMPLATE, templates, &[])
+                .unwrap_err()
+                .to_string(),
             "неможливо видалити шаблон 'status', його використовують: статус"
         );
         assert!(check_delete_template("svitlo", templates, &[]).is_ok());

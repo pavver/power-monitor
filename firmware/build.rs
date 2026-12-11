@@ -60,9 +60,16 @@ fn check_preset() {
             (name, env::var(name).ok())
         })
         .collect();
-    let preset = Preset::from_vars(|name| vars.iter().find(|(n, _)| *n == name).and_then(|(_, v)| v.as_deref()))
-        .unwrap_or_else(|error| panic!("{error}"));
-    let hash = preset.page_password.map(|password| PasswordHash::new(&password, salt()).to_stored()).unwrap_or_default();
+    let preset = Preset::from_vars(|name| {
+        vars.iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, v)| v.as_deref())
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
+    let hash = preset
+        .page_password
+        .map(|password| PasswordHash::new(&password, salt()).to_stored())
+        .unwrap_or_default();
     println!("cargo:rustc-env=PAGE_PASSWORD_HASH={hash}");
 }
 
@@ -70,7 +77,11 @@ fn check_preset() {
 fn salt() -> [u8; 16] {
     use std::collections::hash_map::RandomState;
     use std::hash::BuildHasher;
-    let half = || RandomState::new().hash_one(std::time::SystemTime::now()).to_le_bytes();
+    let half = || {
+        RandomState::new()
+            .hash_one(std::time::SystemTime::now())
+            .to_le_bytes()
+    };
     let mut salt = [0; 16];
     salt[..8].copy_from_slice(&half());
     salt[8..].copy_from_slice(&half());
@@ -108,8 +119,9 @@ fn board_pins() {
         println!("cargo:rerun-if-env-changed={name}");
         env::var(name).ok()
     });
-    let pins = power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
-        .unwrap_or_else(|error| panic!("{error}"));
+    let pins =
+        power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
+            .unwrap_or_else(|error| panic!("{error}"));
     let channel = power_core::pins::adc1_channel(pins.battery()).expect("checked");
     let code = format!(
         "pub type Mains1 = gpio::Gpio{m1}<'static>;\n\
@@ -124,7 +136,11 @@ fn board_pins() {
         m2 = pins.mains2(),
         b = pins.battery(),
     );
-    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("pins.rs"), code).expect("write pins.rs");
+    fs::write(
+        Path::new(&env::var("OUT_DIR").unwrap()).join("pins.rs"),
+        code,
+    )
+    .expect("write pins.rs");
 }
 
 /// A wrong built-in divider stops the build, not the device.
@@ -147,16 +163,23 @@ fn gzip_page() {
     println!("cargo:rerun-if-changed={}", page.display());
     let source = fs::read(page).expect("read ui/index.html");
     let out_dir = env::var("OUT_DIR").unwrap();
-    let (out, mark) = (Path::new(&out_dir).join("index.html.gz"), Path::new(&out_dir).join("index.html.hash"));
+    let (out, mark) = (
+        Path::new(&out_dir).join("index.html.gz"),
+        Path::new(&out_dir).join("index.html.hash"),
+    );
     let mut hasher = DefaultHasher::new();
     source.hash(&mut hasher);
     let hash = hasher.finish().to_string();
     if out.exists() && fs::read_to_string(&mark).ok().as_deref() == Some(hash.as_str()) {
         return;
     }
-    let options = zopfli::Options { iteration_count: NonZeroU64::new(100).unwrap(), ..Default::default() };
+    let options = zopfli::Options {
+        iteration_count: NonZeroU64::new(100).unwrap(),
+        ..Default::default()
+    };
     let mut packed = Vec::new();
-    zopfli::compress(options, zopfli::Format::Gzip, &source[..], &mut packed).expect("gzip ui/index.html");
+    zopfli::compress(options, zopfli::Format::Gzip, &source[..], &mut packed)
+        .expect("gzip ui/index.html");
     fs::write(out, packed).expect("write index.html.gz");
     fs::write(mark, hash).expect("write index.html.hash");
 }
@@ -166,10 +189,21 @@ fn gzip_page() {
 /// Reruns on a new commit and on any change to the code, so the stamp never
 /// lags behind what was built.
 fn stamp_version() {
-    for path in ["../.git/HEAD", "../.git/index", "src", "ui", "Cargo.toml", "sdkconfig.defaults", "../power-core/src", "../power-core/Cargo.toml"] {
+    for path in [
+        "../.git/HEAD",
+        "../.git/index",
+        "src",
+        "ui",
+        "Cargo.toml",
+        "sdkconfig.defaults",
+        "../power-core/src",
+        "../power-core/Cargo.toml",
+    ] {
         println!("cargo:rerun-if-changed={path}");
     }
-    let described = Command::new("git").args(["describe", "--always", "--dirty"]).output();
+    let described = Command::new("git")
+        .args(["describe", "--always", "--dirty"])
+        .output();
     let version = match described {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_string(),
         _ => "unknown".to_string(),

@@ -7,10 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use esp_idf_svc::mqtt::client::{EspMqttClient, EventPayload, LwtConfiguration, MqttClientConfiguration, QoS};
-use power_core::ha::{self, Device, Fitted, Pacer};
+use esp_idf_svc::mqtt::client::{
+    EspMqttClient, EventPayload, LwtConfiguration, MqttClientConfiguration, QoS,
+};
 use esp_idf_svc::sys::{esp_wifi_sta_get_ap_info, wifi_ap_record_t, ESP_OK};
 use power_core::api;
+use power_core::ha::{self, Device, Fitted, Pacer};
 use power_core::settings::Mqtt;
 use power_core::texts::Snapshot;
 
@@ -52,10 +54,12 @@ struct Events {
 impl Ha {
     pub fn tick(&mut self, settings: &Settings, status: &Status, snap: &Snapshot, now_ms: u64) {
         let id = hex(&crate::mac());
-        let shown = self.run(&settings.mqtt(), status, &id, now_ms).and_then(|host| {
-            self.publish(settings, status, snap, &id, now_ms)?;
-            Ok(host)
-        });
+        let shown = self
+            .run(&settings.mqtt(), status, &id, now_ms)
+            .and_then(|host| {
+                self.publish(settings, status, snap, &id, now_ms)?;
+                Ok(host)
+            });
         status.set_mqtt(match shown {
             Ok(host) => format!("підключено до {host}"),
             Err(state) => state,
@@ -64,7 +68,13 @@ impl Ha {
 
     /// Keeps the client to what is wanted; the broker's host once it may
     /// publish, or what it is waiting for.
-    fn run(&mut self, wanted: &Mqtt, status: &Status, id: &str, now_ms: u64) -> Result<String, String> {
+    fn run(
+        &mut self,
+        wanted: &Mqtt,
+        status: &Status,
+        id: &str,
+        now_ms: u64,
+    ) -> Result<String, String> {
         if !wanted.enabled {
             self.stop(Farewell::Say);
             return Err("вимкнено".into());
@@ -75,7 +85,11 @@ impl Ha {
             self.stop(Farewell::Skip);
             return Err("чекає Wi-Fi".into());
         }
-        if self.link.as_ref().is_some_and(|link| link.settings != *wanted) {
+        if self
+            .link
+            .as_ref()
+            .is_some_and(|link| link.settings != *wanted)
+        {
             self.stop(Farewell::Say);
         }
         self.open(wanted, id, now_ms)?;
@@ -100,8 +114,17 @@ impl Ha {
     }
 
     /// Queues what changed: after a (re)connect "online" and everything again.
-    fn publish(&mut self, settings: &Settings, status: &Status, snap: &Snapshot, id: &str, now_ms: u64) -> Result<(), String> {
-        let Some(link) = self.link.as_mut() else { return Ok(()) };
+    fn publish(
+        &mut self,
+        settings: &Settings,
+        status: &Status,
+        snap: &Snapshot,
+        id: &str,
+        now_ms: u64,
+    ) -> Result<(), String> {
+        let Some(link) = self.link.as_mut() else {
+            return Ok(());
+        };
         if !link.events.connected.load(Ordering::Relaxed) {
             return Err(format!("підключається до {}…", link.settings.host()));
         }
@@ -132,7 +155,12 @@ impl Ha {
             if farewell == Farewell::Say && link.events.connected.load(Ordering::Relaxed) {
                 let id = hex(&crate::mac());
                 // Blocking: the client is dropped right after.
-                let _ = link.client.publish(&ha::availability_topic(&id), QoS::AtLeastOnce, true, ha::OFFLINE.as_bytes());
+                let _ = link.client.publish(
+                    &ha::availability_topic(&id),
+                    QoS::AtLeastOnce,
+                    true,
+                    ha::OFFLINE.as_bytes(),
+                );
             }
         }
         self.announced = None;
@@ -169,7 +197,12 @@ fn connect(settings: &Mqtt, id: &str) -> Result<Link, String> {
         client_id: Some(&client_id),
         username: user.as_deref(),
         password: password.as_deref(),
-        lwt: Some(LwtConfiguration { topic: &availability, payload: ha::OFFLINE.as_bytes(), qos: QoS::AtLeastOnce, retain: true }),
+        lwt: Some(LwtConfiguration {
+            topic: &availability,
+            payload: ha::OFFLINE.as_bytes(),
+            qos: QoS::AtLeastOnce,
+            retain: true,
+        }),
         keep_alive_interval: Some(Duration::from_secs(30)),
         reconnect_timeout: Some(Duration::from_secs(10)),
         task_stack: STACK,
@@ -178,20 +211,31 @@ fn connect(settings: &Mqtt, id: &str) -> Result<Link, String> {
     };
     let events = Arc::new(Events::default());
     let seen = events.clone();
-    let client = EspMqttClient::new_cb(&settings.url(), &config, move |event| match event.payload() {
-        EventPayload::Connected(_) => {
-            seen.connected.store(true, Ordering::Relaxed);
-            seen.fresh.store(true, Ordering::Relaxed);
+    let client = EspMqttClient::new_cb(&settings.url(), &config, move |event| {
+        match event.payload() {
+            EventPayload::Connected(_) => {
+                seen.connected.store(true, Ordering::Relaxed);
+                seen.fresh.store(true, Ordering::Relaxed);
+            }
+            EventPayload::Disconnected => seen.connected.store(false, Ordering::Relaxed),
+            _ => {}
         }
-        EventPayload::Disconnected => seen.connected.store(false, Ordering::Relaxed),
-        _ => {}
     })
     .map_err(|error| error.to_string())?;
-    Ok(Link { settings: settings.clone(), client, events })
+    Ok(Link {
+        settings: settings.clone(),
+        client,
+        events,
+    })
 }
 
 /// What the announcements are made from.
-fn announced<'a>(settings: &Settings, status: &'a Status, snap: &Snapshot<'a>, id: &'a str) -> (Device<'a>, Fitted) {
+fn announced<'a>(
+    settings: &Settings,
+    status: &'a Status,
+    snap: &Snapshot<'a>,
+    id: &'a str,
+) -> (Device<'a>, Fitted) {
     let device = Device {
         id,
         name: snap.device,
@@ -200,7 +244,11 @@ fn announced<'a>(settings: &Settings, status: &'a Status, snap: &Snapshot<'a>, i
     };
     let divider = settings.divider().is_some();
     let charge = settings.battery().is_some() || (divider && settings.pack().is_some());
-    let fitted = Fitted { mains2: settings.mains2(), divider, charge };
+    let fitted = Fitted {
+        mains2: settings.mains2(),
+        divider,
+        charge,
+    };
     (device, fitted)
 }
 

@@ -28,10 +28,19 @@ struct LabelForm {
 
 /// `text` trimmed, without control characters other than line breaks, at most `max` characters.
 pub(crate) fn clean(text: &str, max: usize) -> String {
-    text.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect()
+    text.trim()
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .take(max)
+        .collect()
 }
 
-async fn set(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, Form(form): Form<LabelForm>) -> Response {
+async fn set(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Form(form): Form<LabelForm>,
+) -> Response {
     if !app.is_admin(&headers) {
         return login_first();
     }

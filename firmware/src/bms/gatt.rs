@@ -19,10 +19,20 @@ use super::ANSWER;
 const SCAN_MS: i32 = 5_000;
 
 /// Connects, subscribes and asks who the BMS is.
-pub(super) async fn open(client: &mut BLEClient, battery: &Battery) -> Result<(Receiver<Frame>, DeviceInfo), String> {
-    let kind = if battery.random { BLEAddressType::Random } else { BLEAddressType::Public };
+pub(super) async fn open(
+    client: &mut BLEClient,
+    battery: &Battery,
+) -> Result<(Receiver<Frame>, DeviceInfo), String> {
+    let kind = if battery.random {
+        BLEAddressType::Random
+    } else {
+        BLEAddressType::Public
+    };
     let address = BLEAddress::from_be_bytes(battery.address, kind);
-    client.connect(&address).await.map_err(|e| format!("не вдалося з'єднатися ({e:?})"))?;
+    client
+        .connect(&address)
+        .await
+        .map_err(|e| format!("не вдалося з'єднатися ({e:?})"))?;
     let frames = subscribe(client).await?;
     command(client, Request::DeviceInfo).await?;
     let device = wait_for(&frames, |frame| match frame {
@@ -35,7 +45,9 @@ pub(super) async fn open(client: &mut BLEClient, battery: &Battery) -> Result<(R
 
 /// `work`, unless `limit` runs out first.
 pub(super) async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> Option<T> {
-    let mut timer = EspTaskTimerService::new().and_then(|service| service.timer_async()).ok()?;
+    let mut timer = EspTaskTimerService::new()
+        .and_then(|service| service.timer_async())
+        .ok()?;
     let mut work = pin!(work);
     let mut alarm = pin!(timer.after(limit));
     poll_fn(|cx| match work.as_mut().poll(cx) {
@@ -58,7 +70,9 @@ pub(super) fn disconnect(client: &mut BLEClient) {
     }
     let deadline = Instant::now() + ANSWER;
     // SAFETY: only reads whether a connect procedure is under way.
-    while (client.connected() || unsafe { esp_idf_svc::sys::ble_gap_conn_active() } != 0) && Instant::now() < deadline {
+    while (client.connected() || unsafe { esp_idf_svc::sys::ble_gap_conn_active() } != 0)
+        && Instant::now() < deadline
+    {
         thread::sleep(Duration::from_millis(50));
     }
 }
@@ -72,11 +86,19 @@ pub(super) async fn subscribe(client: &mut BLEClient) -> Result<Receiver<Frame>,
     let (sender, frames) = mpsc::channel();
     let mut assembler = Assembler::default();
     // A BMS still holding its last link (just after a restart) lists nothing.
-    let listed = client.get_services().await.map_err(|e| format!("сервіси не прочитано ({e:?})"))?.next().is_some();
+    let listed = client
+        .get_services()
+        .await
+        .map_err(|e| format!("сервіси не прочитано ({e:?})"))?
+        .next()
+        .is_some();
     if !listed {
         return Err("BMS ще не готова: не дала список сервісів".into());
     }
-    let service = client.get_service(uuid16(jk::SERVICE)).await.map_err(|_| "це не JK BMS: немає сервісу FFE0")?;
+    let service = client
+        .get_service(uuid16(jk::SERVICE))
+        .await
+        .map_err(|_| "це не JK BMS: немає сервісу FFE0")?;
     // Newer modules split FFE1 in two: one to write to, one that notifies.
     let notifier = service
         .get_characteristics()
@@ -99,20 +121,31 @@ pub(super) async fn subscribe(client: &mut BLEClient) -> Result<Receiver<Frame>,
 }
 
 pub(super) async fn command(client: &mut BLEClient, request: Request) -> Result<(), String> {
-    let service = client.get_service(uuid16(jk::SERVICE)).await.map_err(|e| format!("{e:?}"))?;
+    let service = client
+        .get_service(uuid16(jk::SERVICE))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
     let writer = service
         .get_characteristics()
         .await
         .map_err(|e| format!("{e:?}"))?
-        .find(|c| c.uuid() == uuid16(jk::CHARACTERISTIC) && (c.can_write_no_response() || c.can_write()))
+        .find(|c| {
+            c.uuid() == uuid16(jk::CHARACTERISTIC) && (c.can_write_no_response() || c.can_write())
+        })
         .ok_or("BMS не приймає запитів")?;
     // Without a reply, as ESPHome sends them: a BD6A20S10P (19.20) never
     // answers a write request, which would leave the worker waiting.
-    writer.write_value(&jk::command(request), false).await.map_err(|e| format!("запит не надіслано ({e:?})"))
+    writer
+        .write_value(&jk::command(request), false)
+        .await
+        .map_err(|e| format!("запит не надіслано ({e:?})"))
 }
 
 /// The first frame `pick` takes, skipping others, within `ANSWER`.
-pub(super) fn wait_for<T>(frames: &Receiver<Frame>, mut pick: impl FnMut(Frame) -> Option<T>) -> Option<T> {
+pub(super) fn wait_for<T>(
+    frames: &Receiver<Frame>,
+    mut pick: impl FnMut(Frame) -> Option<T>,
+) -> Option<T> {
     let deadline = Instant::now() + ANSWER;
     loop {
         let left = deadline.checked_duration_since(Instant::now())?;
@@ -137,7 +170,10 @@ pub(super) async fn scan() -> Vec<Found> {
             heard.push(Found {
                 name: data.name().map(|n| n.to_string()).unwrap_or_default(),
                 address: address.to_string().to_uppercase(),
-                random: matches!(address.addr_type(), BLEAddressType::Random | BLEAddressType::RandomID),
+                random: matches!(
+                    address.addr_type(),
+                    BLEAddressType::Random | BLEAddressType::RandomID
+                ),
                 rssi: seen.rssi(),
                 service: data.is_advertising_service(&uuid16(jk::SERVICE)),
             });

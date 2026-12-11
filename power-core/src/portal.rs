@@ -33,8 +33,16 @@ mod tests {
 
     #[test]
     fn connectivity_checks_go_to_the_portal() {
-        for host in ["connectivitycheck.gstatic.com", "captive.apple.com", "www.msftconnecttest.com:80"] {
-            assert_eq!(redirect_target(Some(host)), "http://192.168.71.1/", "{host}");
+        for host in [
+            "connectivitycheck.gstatic.com",
+            "captive.apple.com",
+            "www.msftconnecttest.com:80",
+        ] {
+            assert_eq!(
+                redirect_target(Some(host)),
+                "http://192.168.71.1/",
+                "{host}"
+            );
         }
     }
 

@@ -56,7 +56,12 @@ pub fn write_send_message_with(
 }
 
 /// The `editMessageText` body as JSON: `{"chat_id":…,"message_id":…,"text":"…"}`.
-pub fn write_edit_message(to: Destination, message_id: i64, text: &str, out: &mut impl fmt::Write) -> fmt::Result {
+pub fn write_edit_message(
+    to: Destination,
+    message_id: i64,
+    text: &str,
+    out: &mut impl fmt::Write,
+) -> fmt::Result {
     write_edit_message_with(to, message_id, |w| w.write_str(text), out)
 }
 
@@ -77,7 +82,11 @@ pub fn write_edit_message_with(
 }
 
 /// The `deleteMessage` body as JSON: `{"chat_id":…,"message_id":…}`.
-pub fn write_delete_message(to: Destination, message_id: i64, out: &mut impl fmt::Write) -> fmt::Result {
+pub fn write_delete_message(
+    to: Destination,
+    message_id: i64,
+    out: &mut impl fmt::Write,
+) -> fmt::Result {
     out.write_str("{\"chat_id\":")?;
     write!(out, "{}", to.chat_id)?;
     out.write_str(",\"message_id\":")?;
@@ -119,9 +128,27 @@ fn method_url(token: &BotToken, method: &str) -> String {
 /// Everything else — message texts, entities, photos — is skipped as it
 /// is read and never held in memory.
 const KEPT: [&str; 22] = [
-    "ok", "description", "result", "username", "message", "edited_message", "channel_post", "my_chat_member",
-    "chat_member", "chat", "id", "title", "first_name", "last_name", "is_forum", "is_topic_message",
-    "message_thread_id", "forum_topic_created", "forum_topic_edited", "name", "reply_to_message",
+    "ok",
+    "description",
+    "result",
+    "username",
+    "message",
+    "edited_message",
+    "channel_post",
+    "my_chat_member",
+    "chat_member",
+    "chat",
+    "id",
+    "title",
+    "first_name",
+    "last_name",
+    "is_forum",
+    "is_topic_message",
+    "message_thread_id",
+    "forum_topic_created",
+    "forum_topic_edited",
+    "name",
+    "reply_to_message",
     "message_id",
 ];
 
@@ -160,7 +187,8 @@ fn is_gone(err: &str) -> bool {
 
 /// Another program polls the same bot and takes its updates first, so the
 /// device never sees the messages written to the bot.
-pub const BOT_BUSY: &str = "Цього бота вже читає інша програма чи пристрій і забирає повідомлення першою. \
+pub const BOT_BUSY: &str =
+    "Цього бота вже читає інша програма чи пристрій і забирає повідомлення першою. \
      Вимкніть її, поки налаштовуєте, або створіть для пристрою окремого бота";
 
 /// Longer strings are dropped: no kept value is near it (names and titles
@@ -171,7 +199,9 @@ const MAX_KEPT_STRING: usize = 1024;
 /// the kept keys, or a message for the user.
 pub fn read_reply(status: u16, reader: &mut dyn Read) -> Result<Value, String> {
     let mut value = Value::Null;
-    read_with(status, reader, &mut |r| r.value(&kept, MAX_KEPT_STRING).map(|result| value = result))?;
+    read_with(status, reader, &mut |r| {
+        r.value(&kept, MAX_KEPT_STRING).map(|result| value = result)
+    })?;
     Ok(value)
 }
 
@@ -180,13 +210,21 @@ pub fn read_reply(status: u16, reader: &mut dyn Read) -> Result<Value, String> {
 /// destination of its own.
 pub fn read_chats(status: u16, reader: &mut dyn Read) -> Result<Vec<Chat>, String> {
     let mut found = Found::default();
-    read_with(status, reader, &mut |r| r.array(&mut |r| r.value(&kept, MAX_KEPT_STRING).map(|update| found.add(&update))))?;
+    read_with(status, reader, &mut |r| {
+        r.array(&mut |r| {
+            r.value(&kept, MAX_KEPT_STRING)
+                .map(|update| found.add(&update))
+        })
+    })?;
     Ok(found.chats())
 }
 
 /// The bot's `@username` from a `getMe` result.
 pub fn bot_username(me: &Value) -> Result<String, String> {
-    me["username"].as_str().map(str::to_string).ok_or_else(|| "Telegram не повернув ім'я бота".to_string())
+    me["username"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "Telegram не повернув ім'я бота".to_string())
 }
 
 /// The `message_id` from a `sendMessage` result.
@@ -212,7 +250,9 @@ fn read_with(
     let mut reader = Reader::new(input);
     reader
         .object(&mut |r, key| match key {
-            "ok" => r.value(&kept, 0).map(|value| ok = value == Value::Bool(true)),
+            "ok" => r
+                .value(&kept, 0)
+                .map(|value| ok = value == Value::Bool(true)),
             "description" => r.value(&kept, MAX_KEPT_STRING).map(|value| {
                 description = value.as_str().unwrap_or_default().to_string();
             }),
@@ -252,24 +292,46 @@ struct Found {
 
 impl Found {
     fn add(&mut self, update: &Value) {
-        const SOURCES: [&str; 5] = ["message", "edited_message", "channel_post", "my_chat_member", "chat_member"];
+        const SOURCES: [&str; 5] = [
+            "message",
+            "edited_message",
+            "channel_post",
+            "my_chat_member",
+            "chat_member",
+        ];
         self.add_topic_names(&update["message"]);
-        let Some(source) = SOURCES.iter().map(|key| &update[*key]).find(|source| source["chat"].is_object()) else {
+        let Some(source) = SOURCES
+            .iter()
+            .map(|key| &update[*key])
+            .find(|source| source["chat"].is_object())
+        else {
             return;
         };
         let chat = &source["chat"];
-        let Some(id) = chat["id"].as_i64() else { return };
+        let Some(id) = chat["id"].as_i64() else {
+            return;
+        };
         let thread_id = topic(source);
-        self.chats.retain(|(known, thread, _, _)| (*known, *thread) != (id, thread_id));
-        self.chats.push((id, thread_id, chat_title(chat), chat["is_forum"].as_bool() == Some(true)));
+        self.chats
+            .retain(|(known, thread, _, _)| (*known, *thread) != (id, thread_id));
+        self.chats.push((
+            id,
+            thread_id,
+            chat_title(chat),
+            chat["is_forum"].as_bool() == Some(true),
+        ));
     }
 
     /// Topic names from creation and renaming service messages, also as the
     /// message a topic message replies to.
     fn add_topic_names(&mut self, message: &Value) {
-        let Some(chat_id) = message["chat"]["id"].as_i64() else { return };
+        let Some(chat_id) = message["chat"]["id"].as_i64() else {
+            return;
+        };
         for service in [&message["reply_to_message"], message] {
-            let name = ["forum_topic_created", "forum_topic_edited"].iter().find_map(|kind| service[*kind]["name"].as_str());
+            let name = ["forum_topic_created", "forum_topic_edited"]
+                .iter()
+                .find_map(|kind| service[*kind]["name"].as_str());
             if let (Some(thread), Some(name)) = (service["message_thread_id"].as_i64(), name) {
                 let key = (chat_id, thread);
                 self.topics.retain(|(known, _)| *known != key);
@@ -280,16 +342,29 @@ impl Found {
 
     fn chats(self) -> Vec<Chat> {
         let topics = self.topics;
-        let title = |id: i64, thread: Option<i64>, chat: String, forum: bool| match (thread, forum) {
+        let title = |id: i64, thread: Option<i64>, chat: String, forum: bool| match (thread, forum)
+        {
             (Some(thread), _) => {
-                let name = topics.iter().find(|(key, _)| *key == (id, thread)).map(|(_, name)| name.clone());
-                format!("{chat} › {}", name.unwrap_or_else(|| format!("гілка {thread}")))
+                let name = topics
+                    .iter()
+                    .find(|(key, _)| *key == (id, thread))
+                    .map(|(_, name)| name.clone());
+                format!(
+                    "{chat} › {}",
+                    name.unwrap_or_else(|| format!("гілка {thread}"))
+                )
             }
             (None, true) => format!("{chat} › General"),
             (None, false) => chat,
         };
         let chats = self.chats.into_iter().rev();
-        chats.map(|(id, thread_id, chat, forum)| Chat { id, thread_id, title: title(id, thread_id, chat, forum) }).collect()
+        chats
+            .map(|(id, thread_id, chat, forum)| Chat {
+                id,
+                thread_id,
+                title: title(id, thread_id, chat, forum),
+            })
+            .collect()
     }
 }
 
@@ -332,13 +407,31 @@ mod tests {
 
     #[test]
     fn builds_requests() {
-        assert_eq!(send_message_url(&token()), format!("https://api.telegram.org/bot{TOKEN}/sendMessage"));
-        assert_eq!(edit_message_url(&token()), format!("https://api.telegram.org/bot{TOKEN}/editMessageText"));
-        assert_eq!(delete_message_url(&token()), format!("https://api.telegram.org/bot{TOKEN}/deleteMessage"));
-        assert_eq!(get_me(&token()), format!("https://api.telegram.org/bot{TOKEN}/getMe"));
-        assert_eq!(get_updates(&token()), format!("https://api.telegram.org/bot{TOKEN}/getUpdates"));
+        assert_eq!(
+            send_message_url(&token()),
+            format!("https://api.telegram.org/bot{TOKEN}/sendMessage")
+        );
+        assert_eq!(
+            edit_message_url(&token()),
+            format!("https://api.telegram.org/bot{TOKEN}/editMessageText")
+        );
+        assert_eq!(
+            delete_message_url(&token()),
+            format!("https://api.telegram.org/bot{TOKEN}/deleteMessage")
+        );
+        assert_eq!(
+            get_me(&token()),
+            format!("https://api.telegram.org/bot{TOKEN}/getMe")
+        );
+        assert_eq!(
+            get_updates(&token()),
+            format!("https://api.telegram.org/bot{TOKEN}/getUpdates")
+        );
 
-        let to = Destination { chat_id: -100, thread_id: None };
+        let to = Destination {
+            chat_id: -100,
+            thread_id: None,
+        };
         let mut out = String::new();
         let mut count = crate::json::Count(0);
         let text = "Світло є & ok \"quoted\" \\ \n newline";
@@ -354,18 +447,41 @@ mod tests {
 
     #[test]
     fn checks_a_destination_without_a_message() {
-        assert_eq!(chat_action_url(&token()), format!("https://api.telegram.org/bot{TOKEN}/sendChatAction"));
+        assert_eq!(
+            chat_action_url(&token()),
+            format!("https://api.telegram.org/bot{TOKEN}/sendChatAction")
+        );
         let mut out = String::new();
-        write_chat_action(Destination { chat_id: -100, thread_id: Some(77) }, &mut out).unwrap();
-        assert_eq!(out, r#"{"chat_id":-100,"message_thread_id":77,"action":"typing"}"#);
+        write_chat_action(
+            Destination {
+                chat_id: -100,
+                thread_id: Some(77),
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            r#"{"chat_id":-100,"message_thread_id":77,"action":"typing"}"#
+        );
         out.clear();
-        write_chat_action(Destination { chat_id: 5, thread_id: None }, &mut out).unwrap();
+        write_chat_action(
+            Destination {
+                chat_id: 5,
+                thread_id: None,
+            },
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(out, r#"{"chat_id":5,"action":"typing"}"#);
     }
 
     #[test]
     fn builds_edit_and_delete_requests() {
-        let to = Destination { chat_id: -100, thread_id: Some(77) };
+        let to = Destination {
+            chat_id: -100,
+            thread_id: Some(77),
+        };
         let mut out = String::new();
         let mut count = crate::json::Count(0);
         let text = "hi \"quoted\" \\ \n 🇺🇦";
@@ -378,7 +494,10 @@ mod tests {
         assert_eq!(parsed["message_id"], 42);
         assert_eq!(parsed["text"], text);
         assert_eq!(parsed.get("message_thread_id"), None);
-        assert_eq!(out, "{\"chat_id\":-100,\"message_id\":42,\"text\":\"hi \\\"quoted\\\" \\\\ \\n 🇺🇦\"}");
+        assert_eq!(
+            out,
+            "{\"chat_id\":-100,\"message_id\":42,\"text\":\"hi \\\"quoted\\\" \\\\ \\n 🇺🇦\"}"
+        );
 
         let mut del_out = String::new();
         let mut del_count = crate::json::Count(0);
@@ -395,7 +514,10 @@ mod tests {
 
     #[test]
     fn sends_into_a_forum_topic() {
-        let to = Destination { chat_id: -100, thread_id: Some(77) };
+        let to = Destination {
+            chat_id: -100,
+            thread_id: Some(77),
+        };
         let mut out = String::new();
         let mut count = crate::json::Count(0);
         let text = "hi \t \\ \" \n 🇺🇦";
@@ -416,10 +538,18 @@ mod tests {
         assert_eq!(val["id"], 1);
 
         // What is not kept is skipped, not read into memory.
-        let sent = read_reply(200, &mut br#"{"ok":true,"result":{"message_id":42,"text":"ignored"}}"#.as_slice()).unwrap();
+        let sent = read_reply(
+            200,
+            &mut br#"{"ok":true,"result":{"message_id":42,"text":"ignored"}}"#.as_slice(),
+        )
+        .unwrap();
         assert_eq!(sent, serde_json::json!({"message_id": 42}));
 
-        let ignored = read_reply(200, &mut br#"{"ok":true,"result":{"other":42,"text":"ignored"}}"#.as_slice()).unwrap();
+        let ignored = read_reply(
+            200,
+            &mut br#"{"ok":true,"result":{"other":42,"text":"ignored"}}"#.as_slice(),
+        )
+        .unwrap();
         assert_eq!(ignored, serde_json::json!({}));
     }
 
@@ -430,13 +560,19 @@ mod tests {
         assert_eq!(message_id(&result), Ok(123456));
 
         let missing = serde_json::json!({"id": 1});
-        assert_eq!(message_id(&missing), Err("Telegram не повернув id повідомлення".to_string()));
+        assert_eq!(
+            message_id(&missing),
+            Err("Telegram не повернув id повідомлення".to_string())
+        );
     }
 
     #[test]
     fn classifies_edit_and_delete_outcomes() {
         // Edit success
-        let ok_edit = read_reply(200, &mut br#"{"ok":true,"result":{"message_id":42}}"#.as_slice());
+        let ok_edit = read_reply(
+            200,
+            &mut br#"{"ok":true,"result":{"message_id":42}}"#.as_slice(),
+        );
         assert_eq!(edit_outcome(ok_edit), Ok(Outcome::Done));
 
         // Edit not modified is success
@@ -444,70 +580,142 @@ mod tests {
         assert_eq!(edit_outcome(not_modified), Ok(Outcome::Done));
 
         // Edit message to edit not found -> Gone
-        let edit_not_found = read_reply(400, &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message to edit not found"}"#.as_slice());
+        let edit_not_found = read_reply(
+            400,
+            &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message to edit not found"}"#.as_slice(),
+        );
         assert_eq!(edit_outcome(edit_not_found), Ok(Outcome::Gone));
 
         // Edit can't be edited -> Gone
-        let cant_edit = read_reply(400, &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message can't be edited"}"#.as_slice());
+        let cant_edit = read_reply(
+            400,
+            &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message can't be edited"}"#.as_slice(),
+        );
         assert_eq!(edit_outcome(cant_edit), Ok(Outcome::Gone));
 
         // Edit other error -> Err
-        let edit_blocked = read_reply(403, &mut br#"{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}"#.as_slice());
-        assert_eq!(edit_outcome(edit_blocked), Err("Бот не може писати в цей чат: його заблоковано або видалено з групи".to_string()));
+        let edit_blocked = read_reply(
+            403,
+            &mut br#"{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}"#.as_slice(),
+        );
+        assert_eq!(
+            edit_outcome(edit_blocked),
+            Err("Бот не може писати в цей чат: його заблоковано або видалено з групи".to_string())
+        );
 
         // Delete success
         let ok_del = read_reply(200, &mut br#"{"ok":true,"result":true}"#.as_slice());
         assert_eq!(delete_outcome(ok_del), Ok(Outcome::Done));
 
         // Delete message to delete not found -> Gone
-        let del_not_found = read_reply(400, &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message to delete not found"}"#.as_slice());
+        let del_not_found = read_reply(
+            400,
+            &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message to delete not found"}"#
+                .as_slice(),
+        );
         assert_eq!(delete_outcome(del_not_found), Ok(Outcome::Gone));
 
         // Delete can't be deleted -> Gone
-        let cant_delete = read_reply(400, &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message can't be deleted"}"#.as_slice());
+        let cant_delete = read_reply(
+            400,
+            &mut br#"{"ok":false,"error_code":400,"description":"Bad Request: message can't be deleted"}"#.as_slice(),
+        );
         assert_eq!(delete_outcome(cant_delete), Ok(Outcome::Gone));
 
         // Delete other error -> Err
-        let del_unauthorized = read_reply(401, &mut br#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#.as_slice());
-        assert_eq!(delete_outcome(del_unauthorized), Err("Telegram не приймає токен бота".to_string()));
+        let del_unauthorized = read_reply(
+            401,
+            &mut br#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#.as_slice(),
+        );
+        assert_eq!(
+            delete_outcome(del_unauthorized),
+            Err("Telegram не приймає токен бота".to_string())
+        );
     }
 
     #[test]
     fn errors_are_explained_to_the_user() {
         let cases = [
-            (401, r#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#, "Telegram не приймає токен бота"),
-            (404, r#"{"ok":false,"error_code":404,"description":"Not Found"}"#, "Telegram не приймає токен бота"),
-            (400, r#"{"ok":false,"description":"Bad Request: chat not found"}"#, "Чат не знайдено — напишіть боту /start і перевірте Chat ID"),
-            (403, r#"{"ok":false,"description":"Forbidden: bot was blocked by the user"}"#, "Бот не може писати в цей чат: його заблоковано або видалено з групи"),
-            (409, r#"{"ok":false,"description":"Conflict: can't use getUpdates method while webhook is active"}"#, "У бота ввімкнено webhook — вимкніть його (deleteWebhook)"),
-            (409, r#"{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"}"#, BOT_BUSY),
-            (429, r#"{"ok":false,"description":"Too Many Requests: retry after 5"}"#, "Telegram: Too Many Requests: retry after 5"),
+            (
+                401,
+                r#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#,
+                "Telegram не приймає токен бота",
+            ),
+            (
+                404,
+                r#"{"ok":false,"error_code":404,"description":"Not Found"}"#,
+                "Telegram не приймає токен бота",
+            ),
+            (
+                400,
+                r#"{"ok":false,"description":"Bad Request: chat not found"}"#,
+                "Чат не знайдено — напишіть боту /start і перевірте Chat ID",
+            ),
+            (
+                403,
+                r#"{"ok":false,"description":"Forbidden: bot was blocked by the user"}"#,
+                "Бот не може писати в цей чат: його заблоковано або видалено з групи",
+            ),
+            (
+                409,
+                r#"{"ok":false,"description":"Conflict: can't use getUpdates method while webhook is active"}"#,
+                "У бота ввімкнено webhook — вимкніть його (deleteWebhook)",
+            ),
+            (
+                409,
+                r#"{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"}"#,
+                BOT_BUSY,
+            ),
+            (
+                429,
+                r#"{"ok":false,"description":"Too Many Requests: retry after 5"}"#,
+                "Telegram: Too Many Requests: retry after 5",
+            ),
         ];
         for (status, body, expected) in cases {
-            assert_eq!(read_reply(status, &mut body.as_bytes()), Err(expected.to_string()), "{status}");
+            assert_eq!(
+                read_reply(status, &mut body.as_bytes()),
+                Err(expected.to_string()),
+                "{status}"
+            );
         }
     }
 
     #[test]
     fn unreadable_response_is_reported_with_its_code() {
-        assert_eq!(read_reply(502, &mut b"<html>".as_slice()), Err("Telegram: незрозуміла відповідь (код 502)".to_string()));
+        assert_eq!(
+            read_reply(502, &mut b"<html>".as_slice()),
+            Err("Telegram: незрозуміла відповідь (код 502)".to_string())
+        );
     }
 
     #[test]
     fn ok_with_missing_result_is_unreadable() {
-        assert_eq!(read_reply(200, &mut br#"{"ok":true}"#.as_slice()), Err("Telegram: незрозуміла відповідь (код 200)".to_string()));
+        assert_eq!(
+            read_reply(200, &mut br#"{"ok":true}"#.as_slice()),
+            Err("Telegram: незрозуміла відповідь (код 200)".to_string())
+        );
     }
 
     #[test]
     fn reads_bot_username() {
         let ok = r#"{"ok":true,"result":{"id": 1, "is_bot": true, "first_name": "Світло", "username": "svitlo_bot"}}"#;
-        assert_eq!(read_reply(200, &mut ok.as_bytes()).and_then(|me| bot_username(&me)), Ok("svitlo_bot".to_string()));
+        assert_eq!(
+            read_reply(200, &mut ok.as_bytes()).and_then(|me| bot_username(&me)),
+            Ok("svitlo_bot".to_string())
+        );
 
         let missing = br#"{"ok":true,"result":{"id": 1, "is_bot": true}}"#;
-        assert_eq!(read_reply(200, &mut missing.as_slice()).and_then(|me| bot_username(&me)), Err("Telegram не повернув ім'я бота".to_string()));
+        assert_eq!(
+            read_reply(200, &mut missing.as_slice()).and_then(|me| bot_username(&me)),
+            Err("Telegram не повернув ім'я бота".to_string())
+        );
 
         let err = br#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#;
-        assert_eq!(read_reply(401, &mut err.as_slice()).and_then(|me| bot_username(&me)), Err("Telegram не приймає токен бота".to_string()));
+        assert_eq!(
+            read_reply(401, &mut err.as_slice()).and_then(|me| bot_username(&me)),
+            Err("Telegram не приймає токен бота".to_string())
+        );
     }
 
     #[test]
@@ -524,12 +732,36 @@ mod tests {
         assert_eq!(
             read_chats(200, &mut json.as_bytes()),
             Ok(vec![
-                Chat { id: 8, thread_id: None, title: "Іван".to_string() },
-                Chat { id: 7, thread_id: None, title: "@petro".to_string() },
-                Chat { id: 42, thread_id: None, title: "Олена К".to_string() },
-                Chat { id: -300, thread_id: None, title: "Канал".to_string() },
-                Chat { id: -200, thread_id: None, title: "Будинок".to_string() },
-                Chat { id: -100, thread_id: None, title: "Сім'я".to_string() },
+                Chat {
+                    id: 8,
+                    thread_id: None,
+                    title: "Іван".to_string()
+                },
+                Chat {
+                    id: 7,
+                    thread_id: None,
+                    title: "@petro".to_string()
+                },
+                Chat {
+                    id: 42,
+                    thread_id: None,
+                    title: "Олена К".to_string()
+                },
+                Chat {
+                    id: -300,
+                    thread_id: None,
+                    title: "Канал".to_string()
+                },
+                Chat {
+                    id: -200,
+                    thread_id: None,
+                    title: "Будинок".to_string()
+                },
+                Chat {
+                    id: -100,
+                    thread_id: None,
+                    title: "Сім'я".to_string()
+                },
             ])
         );
     }
@@ -548,10 +780,26 @@ mod tests {
         assert_eq!(
             read_chats(200, &mut json.as_bytes()),
             Ok(vec![
-                Chat { id: -500, thread_id: Some(7), title: "Будинок › Світло".to_string() },
-                Chat { id: -100, thread_id: None, title: "Сім'я".to_string() },
-                Chat { id: -500, thread_id: Some(9), title: "Будинок › гілка 9".to_string() },
-                Chat { id: -500, thread_id: None, title: "Будинок › General".to_string() },
+                Chat {
+                    id: -500,
+                    thread_id: Some(7),
+                    title: "Будинок › Світло".to_string()
+                },
+                Chat {
+                    id: -100,
+                    thread_id: None,
+                    title: "Сім'я".to_string()
+                },
+                Chat {
+                    id: -500,
+                    thread_id: Some(9),
+                    title: "Будинок › гілка 9".to_string()
+                },
+                Chat {
+                    id: -500,
+                    thread_id: None,
+                    title: "Будинок › General".to_string()
+                },
             ])
         );
     }
@@ -570,15 +818,28 @@ mod tests {
     #[test]
     fn deleted_topic_is_explained() {
         assert_eq!(
-            read_reply(400, &mut br#"{"ok":false,"description":"Bad Request: message thread not found"}"#.as_slice()),
+            read_reply(
+                400,
+                &mut br#"{"ok":false,"description":"Bad Request: message thread not found"}"#
+                    .as_slice()
+            ),
             Err("Гілку форуму не знайдено — можливо, її видалено. Оберіть чат заново".to_string())
         );
     }
 
     #[test]
     fn updates_without_chats_are_skipped() {
-        assert_eq!(read_chats(200, &mut br#"{"ok":true,"result":[{"update_id": 1, "poll": {}}]}"#.as_slice()), Ok(vec![]));
-        assert_eq!(read_chats(200, &mut br#"{"ok":true,"result":[]}"#.as_slice()), Ok(vec![]));
+        assert_eq!(
+            read_chats(
+                200,
+                &mut br#"{"ok":true,"result":[{"update_id": 1, "poll": {}}]}"#.as_slice()
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            read_chats(200, &mut br#"{"ok":true,"result":[]}"#.as_slice()),
+            Ok(vec![])
+        );
     }
 
     #[test]
@@ -587,6 +848,13 @@ mod tests {
         let json = r#"{"ok":true,"result":[{"update_id":1,"message":{"chat":{"id":-5,"title":"Дім","is_forum":true},
             "is_topic_message":true,"message_thread_id":3,"forum_topic_edited":{"icon_custom_emoji_id":"1"}}}]}"#;
         let chats = read_chats(200, &mut json.as_bytes()).unwrap();
-        assert_eq!(chats, vec![Chat { id: -5, thread_id: Some(3), title: "Дім › гілка 3".to_string() }]);
+        assert_eq!(
+            chats,
+            vec![Chat {
+                id: -5,
+                thread_id: Some(3),
+                title: "Дім › гілка 3".to_string()
+            }]
+        );
     }
 }

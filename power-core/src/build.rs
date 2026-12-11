@@ -2,9 +2,9 @@
 //! `flash.sh` passes to the build. The support server keeps them per device
 //! and hands them out; the firmware's build script checks them.
 
-use crate::remote::{Identity, Server};
 use crate::pins::{self, Pins};
 use crate::preset::Preset;
+use crate::remote::{Identity, Server};
 use crate::settings::Divider;
 
 /// One device's build.
@@ -63,26 +63,38 @@ impl Build {
 
     /// The line that builds this device's OTA image, ready to paste.
     pub fn command(&self) -> String {
-        let vars: Vec<String> = self.env().into_iter().map(|(name, value)| format!("{name}={}", shell_word(&value))).collect();
+        let vars: Vec<String> = self
+            .env()
+            .into_iter()
+            .map(|(name, value)| format!("{name}={}", shell_word(&value)))
+            .collect();
         format!("{} ./flash.sh --image", vars.join(" "))
     }
 }
 
 /// The identity a build brings, from `DEVICE_ID` and `DEVICE_SECRET`: both,
 /// or neither for a board that makes its own.
-pub fn built_in_identity(id: Option<&str>, secret: Option<&str>) -> Result<Option<Identity>, &'static str> {
+pub fn built_in_identity(
+    id: Option<&str>,
+    secret: Option<&str>,
+) -> Result<Option<Identity>, &'static str> {
     match (id, secret) {
         (None, None) => Ok(None),
-        (Some(id), Some(secret)) => Identity::from_form(&crate::form::encode(&[("id", id), ("secret", secret)]))
-            .map(Some)
-            .ok_or("DEVICE_ID — 16 шістнадцяткових символів, DEVICE_SECRET — 32"),
+        (Some(id), Some(secret)) => {
+            Identity::from_form(&crate::form::encode(&[("id", id), ("secret", secret)]))
+                .map(Some)
+                .ok_or("DEVICE_ID — 16 шістнадцяткових символів, DEVICE_SECRET — 32")
+        }
         _ => Err("задайте обидва: DEVICE_ID і DEVICE_SECRET"),
     }
 }
 
 /// `value` as one shell word: bare when it is plainly safe, else quoted.
 fn shell_word(value: &str) -> String {
-    let plain = !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b));
+    let plain = !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b));
     if plain {
         value.to_string()
     } else {
@@ -97,7 +109,10 @@ mod tests {
     fn build(divider: Option<Divider>, mains2: bool) -> Build {
         Build {
             server: Server::parse("https://iot.example.com").unwrap(),
-            identity: Identity { id: "0123456789abcdef".into(), secret: "f".repeat(32) },
+            identity: Identity {
+                id: "0123456789abcdef".into(),
+                secret: "f".repeat(32),
+            },
             divider,
             mains2,
             pins: Pins::BREADBOARD,
@@ -107,15 +122,34 @@ mod tests {
 
     #[test]
     fn other_pins_come_after_input_2_and_the_breadboards_stay_out() {
-        let env = Build { pins: Pins::new(13, 35, 36).unwrap(), ..build(None, true) }.env();
-        assert_eq!(env[3..], [("MAINS2", "1".to_string()), ("PIN_MAINS1", "13".to_string()), ("PIN_MAINS2", "35".to_string()), ("PIN_BATTERY", "36".to_string())]);
+        let env = Build {
+            pins: Pins::new(13, 35, 36).unwrap(),
+            ..build(None, true)
+        }
+        .env();
+        assert_eq!(
+            env[3..],
+            [
+                ("MAINS2", "1".to_string()),
+                ("PIN_MAINS1", "13".to_string()),
+                ("PIN_MAINS2", "35".to_string()),
+                ("PIN_BATTERY", "36".to_string())
+            ]
+        );
         assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
-        assert!(build(None, true).env().iter().all(|(name, _)| !name.starts_with("PIN_")));
+        assert!(build(None, true)
+            .env()
+            .iter()
+            .all(|(name, _)| !name.starts_with("PIN_")));
     }
 
     #[test]
     fn the_least_a_build_carries_is_the_server_and_the_identity() {
-        let names: Vec<_> = build(None, false).env().into_iter().map(|(name, _)| name).collect();
+        let names: Vec<_> = build(None, false)
+            .env()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
         assert_eq!(names, ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET"]);
     }
 
@@ -123,7 +157,14 @@ mod tests {
     fn a_divider_and_input_2_come_along_when_set() {
         let divider = Divider::built_in(Some("268600"), Some("10000")).unwrap();
         let env = build(Some(divider), true).env();
-        assert_eq!(env[3..], [("DIVIDER_TOP_OHM", "268600".to_string()), ("DIVIDER_BOTTOM_OHM", "10000".to_string()), ("MAINS2", "1".to_string())]);
+        assert_eq!(
+            env[3..],
+            [
+                ("DIVIDER_TOP_OHM", "268600".to_string()),
+                ("DIVIDER_BOTTOM_OHM", "10000".to_string()),
+                ("MAINS2", "1".to_string())
+            ]
+        );
         assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
     }
 
@@ -135,9 +176,21 @@ mod tests {
             _ => None,
         })
         .unwrap();
-        let env = Build { preset, ..build(None, false) }.env();
-        assert_eq!(env[3..], [("WIFI_SSID", "home".to_string()), ("TIME_ZONE", "UTC0".to_string())]);
-        assert!(env.iter().all(|(name, _)| crate::preset::VARIABLES.contains(name) || VARIABLES.contains(name)));
+        let env = Build {
+            preset,
+            ..build(None, false)
+        }
+        .env();
+        assert_eq!(
+            env[3..],
+            [
+                ("WIFI_SSID", "home".to_string()),
+                ("TIME_ZONE", "UTC0".to_string())
+            ]
+        );
+        assert!(env
+            .iter()
+            .all(|(name, _)| crate::preset::VARIABLES.contains(name) || VARIABLES.contains(name)));
     }
 
     #[test]
@@ -150,7 +203,10 @@ mod tests {
 
     #[test]
     fn a_value_the_shell_would_split_is_quoted() {
-        assert_eq!(shell_word("https://a.example.com/x"), "https://a.example.com/x");
+        assert_eq!(
+            shell_word("https://a.example.com/x"),
+            "https://a.example.com/x"
+        );
         assert_eq!(shell_word("a b"), "'a b'");
         assert_eq!(shell_word("it's"), r"'it'\''s'");
         assert_eq!(shell_word("$HOME"), "'$HOME'");
@@ -160,7 +216,13 @@ mod tests {
     fn a_built_in_identity_needs_both_halves_in_shape() {
         assert_eq!(built_in_identity(None, None), Ok(None));
         let secret = "a".repeat(32);
-        assert_eq!(built_in_identity(Some("0123456789abcdef"), Some(&secret)).unwrap().unwrap().id, "0123456789abcdef");
+        assert_eq!(
+            built_in_identity(Some("0123456789abcdef"), Some(&secret))
+                .unwrap()
+                .unwrap()
+                .id,
+            "0123456789abcdef"
+        );
         assert!(built_in_identity(Some("0123456789abcdef"), None).is_err());
         assert!(built_in_identity(Some("xyz"), Some(&secret)).is_err());
         assert!(built_in_identity(Some("0123456789abcdef"), Some("short")).is_err());

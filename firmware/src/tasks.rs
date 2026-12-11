@@ -28,10 +28,12 @@ pub fn spawn<T: Send + 'static>(
     stack_size: usize,
     run: impl FnOnce() -> T + Send + 'static,
 ) -> io::Result<JoinHandle<T>> {
-    thread::Builder::new().stack_size(stack_size).spawn(move || {
-        let _listed = Listed::new(name, stack_size);
-        run()
-    })
+    thread::Builder::new()
+        .stack_size(stack_size)
+        .spawn(move || {
+            let _listed = Listed::new(name, stack_size);
+            run()
+        })
 }
 
 /// The current task on the list while this lives.

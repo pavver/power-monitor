@@ -2,11 +2,29 @@ use serde_json::{json, Value};
 
 use super::*;
 
-const DEVICE: Device = Device { id: "a1b2c3d4e5f6", name: "Дім", version: "v1", url: None };
-const NOTHING: Fitted = Fitted { mains2: false, divider: false, charge: false };
+const DEVICE: Device = Device {
+    id: "a1b2c3d4e5f6",
+    name: "Дім",
+    version: "v1",
+    url: None,
+};
+const NOTHING: Fitted = Fitted {
+    mains2: false,
+    divider: false,
+    charge: false,
+};
 
 fn snap(mains: Option<PowerState>, mains2: Option<PowerState>) -> Snapshot<'static> {
-    Snapshot { device: "Дім", mains, mains2, ip: None, voltage_mv: None, bms: None, pack: None, local: None }
+    Snapshot {
+        device: "Дім",
+        mains,
+        mains2,
+        ip: None,
+        voltage_mv: None,
+        bms: None,
+        pack: None,
+        local: None,
+    }
 }
 
 fn uzo(state: PowerState) -> Option<PowerState> {
@@ -25,11 +43,16 @@ fn announced(fitted: &Fitted) -> Vec<String> {
         .collect()
 }
 
-
 #[test]
 fn state_carries_both_inputs_and_the_voltage_and_null_for_the_unknown() {
-    let snap = Snapshot { voltage_mv: Some(52_400), ..snap(Some(PowerState::Present), uzo(PowerState::Absent)) };
-    assert_eq!(parsed(&state(&snap)), json!({"mains1": "on", "mains2": "off", "battery_voltage": 52.4, "battery_soc": null}));
+    let snap = Snapshot {
+        voltage_mv: Some(52_400),
+        ..snap(Some(PowerState::Present), uzo(PowerState::Absent))
+    };
+    assert_eq!(
+        parsed(&state(&snap)),
+        json!({"mains1": "on", "mains2": "off", "battery_voltage": 52.4, "battery_soc": null})
+    );
     assert_eq!(
         parsed(&state(&self::snap(None, None))),
         json!({"mains1": null, "mains2": null, "battery_voltage": null, "battery_soc": null})
@@ -39,15 +62,25 @@ fn state_carries_both_inputs_and_the_voltage_and_null_for_the_unknown() {
 #[test]
 fn state_carries_the_charge_estimated_by_the_pack() {
     let pack = crate::pack::Pack::new(crate::pack::Chemistry::LiFePo4, 16).ok();
-    let snap = Snapshot { voltage_mv: Some(52_160), pack, ..snap(Some(PowerState::Present), None) };
+    let snap = Snapshot {
+        voltage_mv: Some(52_160),
+        pack,
+        ..snap(Some(PowerState::Present), None)
+    };
     assert_eq!(parsed(&state(&snap))["battery_soc"], json!(50));
 }
 
-
 #[test]
 fn only_what_is_fitted_is_announced() {
-    assert_eq!(announced(&NOTHING), ["homeassistant/binary_sensor/a1b2c3d4e5f6/mains1/config"]);
-    let everything = Fitted { mains2: true, divider: true, charge: true };
+    assert_eq!(
+        announced(&NOTHING),
+        ["homeassistant/binary_sensor/a1b2c3d4e5f6/mains1/config"]
+    );
+    let everything = Fitted {
+        mains2: true,
+        divider: true,
+        charge: true,
+    };
     assert_eq!(
         announced(&everything),
         [
@@ -67,11 +100,20 @@ fn an_entity_no_longer_fitted_is_taken_away_with_an_empty_announcement() {
 
 #[test]
 fn an_announcement_ties_the_entity_to_the_device_and_its_state() {
-    let device = Device { url: Some("http://192.168.1.5/".into()), ..DEVICE };
-    let fitted = Fitted { mains2: true, ..NOTHING };
+    let device = Device {
+        url: Some("http://192.168.1.5/".into()),
+        ..DEVICE
+    };
+    let fitted = Fitted {
+        mains2: true,
+        ..NOTHING
+    };
     let all = discovery(&device, &fitted);
     let payload = |key: &str| -> Value {
-        let (_, payload) = all.iter().find(|(topic, _)| topic.contains(&format!("/{key}/"))).unwrap();
+        let (_, payload) = all
+            .iter()
+            .find(|(topic, _)| topic.contains(&format!("/{key}/")))
+            .unwrap();
         serde_json::from_str(payload).unwrap()
     };
     assert_eq!(
@@ -83,19 +125,43 @@ fn an_announcement_ties_the_entity_to_the_device_and_its_state() {
             "dev": {"ids": ["power_monitor_a1b2c3d4e5f6"], "name": "Дім", "mdl": "Монітор світла", "sw": "v1", "cu": "http://192.168.1.5/"},
         })
     );
-    let voltage = discovery(&device, &Fitted { divider: true, ..NOTHING });
-    let (_, voltage) = voltage.iter().find(|(topic, _)| topic.contains("/battery_voltage/")).unwrap();
+    let voltage = discovery(
+        &device,
+        &Fitted {
+            divider: true,
+            ..NOTHING
+        },
+    );
+    let (_, voltage) = voltage
+        .iter()
+        .find(|(topic, _)| topic.contains("/battery_voltage/"))
+        .unwrap();
     let voltage: Value = serde_json::from_str(voltage).unwrap();
-    assert_eq!((&voltage["unit_of_meas"], &voltage["stat_cla"]), (&json!("V"), &json!("measurement")));
+    assert_eq!(
+        (&voltage["unit_of_meas"], &voltage["stat_cla"]),
+        (&json!("V"), &json!("measurement"))
+    );
 }
 
 #[test]
 fn an_announcement_fits_the_clients_buffer() {
     // ESP-IDF's MQTT client sends from a 1 KB buffer.
-    let device = Device { name: &"Д".repeat(32), url: Some("http://192.168.100.200/".into()), ..DEVICE };
-    let fitted = Fitted { mains2: true, divider: true, charge: true };
+    let device = Device {
+        name: &"Д".repeat(32),
+        url: Some("http://192.168.100.200/".into()),
+        ..DEVICE
+    };
+    let fitted = Fitted {
+        mains2: true,
+        divider: true,
+        charge: true,
+    };
     for (topic, payload) in discovery(&device, &fitted) {
-        assert!(topic.len() + payload.len() < 1024 - 16, "{topic}: {}", payload.len());
+        assert!(
+            topic.len() + payload.len() < 1024 - 16,
+            "{topic}: {}",
+            payload.len()
+        );
     }
 }
 
@@ -110,15 +176,29 @@ fn the_first_state_goes_out_and_the_same_again_does_not() {
 #[test]
 fn a_mains_change_goes_out_at_once() {
     let mut pacer = Pacer::default();
-    pacer.due(&state(&snap(Some(PowerState::Present), uzo(PowerState::Present))), 0);
-    assert!(pacer.due(&state(&snap(Some(PowerState::Present), uzo(PowerState::Absent))), 100));
-    assert!(pacer.due(&state(&snap(Some(PowerState::Absent), uzo(PowerState::Absent))), 200));
+    pacer.due(
+        &state(&snap(Some(PowerState::Present), uzo(PowerState::Present))),
+        0,
+    );
+    assert!(pacer.due(
+        &state(&snap(Some(PowerState::Present), uzo(PowerState::Absent))),
+        100
+    ));
+    assert!(pacer.due(
+        &state(&snap(Some(PowerState::Absent), uzo(PowerState::Absent))),
+        200
+    ));
 }
 
 #[test]
 fn other_changes_wait_for_the_gap() {
     let mut pacer = Pacer::default();
-    let at = |mv| state(&Snapshot { voltage_mv: Some(mv), ..snap(Some(PowerState::Present), None) });
+    let at = |mv| {
+        state(&Snapshot {
+            voltage_mv: Some(mv),
+            ..snap(Some(PowerState::Present), None)
+        })
+    };
     pacer.due(&at(52_000), 0);
     assert!(!pacer.due(&at(52_100), MIN_GAP_MS - 1));
     assert!(pacer.due(&at(52_100), MIN_GAP_MS));
