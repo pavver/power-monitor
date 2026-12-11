@@ -42,12 +42,7 @@ impl Found {
 pub fn candidates(mut found: Vec<Found>) -> Vec<Found> {
     found.retain(|f| !f.name.is_empty());
     found.sort_by_key(|f| (!f.likely(), std::cmp::Reverse(f.rssi)));
-    let mut seen = Vec::new();
-    found.retain(|f| {
-        let first = !seen.contains(&f.address);
-        seen.push(f.address.clone());
-        first
-    });
+    crate::api::first_of_each(&mut found, |f| f.address.clone());
     found
 }
 

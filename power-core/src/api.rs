@@ -70,13 +70,19 @@ pub struct Network {
 pub fn tidy_networks(mut networks: Vec<Network>) -> Vec<Network> {
     networks.retain(|n| !n.ssid.is_empty());
     networks.sort_by_key(|n| std::cmp::Reverse(n.rssi));
+    first_of_each(&mut networks, |n| n.ssid.clone());
+    networks
+}
+
+/// Keeps the first item of each `key`, in order.
+pub(crate) fn first_of_each<T, K: PartialEq>(items: &mut Vec<T>, key: impl Fn(&T) -> K) {
     let mut seen = Vec::new();
-    networks.retain(|n| {
-        let first = !seen.contains(&n.ssid);
-        seen.push(n.ssid.clone());
+    items.retain(|item| {
+        let key = key(item);
+        let first = !seen.contains(&key);
+        seen.push(key);
         first
     });
-    networks
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
