@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use std::collections::{BTreeMap, HashMap};
 
 use power_core::build::Build;
+use power_core::pack::Pack;
 use power_core::pins::Pins;
 use power_core::preset::{self, Preset};
 use power_core::remote::{Identity, Server};
@@ -41,6 +42,9 @@ pub(crate) struct Parts {
     /// Mains 1, mains 2, battery; `None`: the breadboard's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pins: Option<(u8, u8, u8)>,
+    /// Chemistry and cells of the pack without a BMS; `None`: no estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pack: Option<(String, u8)>,
     /// The preset's variables that were given, by name; checked when given.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     preset: BTreeMap<String, String>,
@@ -64,6 +68,10 @@ struct AddForm {
     pin_mains2: String,
     #[serde(default)]
     pin_battery: String,
+    #[serde(default)]
+    pack_chemistry: String,
+    #[serde(default)]
+    pack_cells: String,
     /// The preset's variables, as lower-case fields (`wifi_ssid`, …).
     #[serde(flatten)]
     rest: HashMap<String, String>,
@@ -96,6 +104,11 @@ impl Parts {
         )?;
         let pins =
             (pins != Pins::BREADBOARD).then(|| (pins.mains1(), pins.mains2(), pins.battery()));
+        let pack = Pack::built_in(
+            field(&form.pack_chemistry).as_deref(),
+            field(&form.pack_cells).as_deref(),
+        )?
+        .map(|pack| (pack.chemistry().id().to_string(), pack.cells()));
         let given = |name: &str| {
             form.rest
                 .get(&name.to_lowercase())
@@ -111,6 +124,7 @@ impl Parts {
             divider,
             mains2: form.mains2 == "1",
             pins,
+            pack,
             preset,
         })
     }
@@ -120,6 +134,14 @@ impl Parts {
         self.pins
             .and_then(|(mains1, mains2, battery)| Pins::new(mains1, mains2, battery).ok())
             .unwrap_or_default()
+    }
+
+    /// Kept checked, so it stays valid.
+    fn pack(&self) -> Option<Pack> {
+        let (chemistry, cells) = self.pack.as_ref()?;
+        Pack::built_in(Some(chemistry), Some(&cells.to_string()))
+            .ok()
+            .flatten()
     }
 
     fn preset(&self) -> Preset {
@@ -145,6 +167,7 @@ pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Bui
         divider,
         mains2: parts.mains2,
         pins: parts.pins(),
+        pack: parts.pack(),
         preset: parts.preset(),
     })
 }
@@ -335,6 +358,7 @@ mod tests {
                 divider: None,
                 mains2: false,
                 pins: None,
+                pack: None,
                 preset: BTreeMap::new()
             })
         );
@@ -344,6 +368,7 @@ mod tests {
                 divider: Some((268_600, 10_000)),
                 mains2: true,
                 pins: None,
+                pack: None,
                 preset: BTreeMap::new()
             })
         );
@@ -364,6 +389,7 @@ mod tests {
                 divider: Some((268_600, 10_000)),
                 mains2: true,
                 pins: None,
+                pack: None,
                 preset: BTreeMap::new(),
             }),
             ..Device::default()

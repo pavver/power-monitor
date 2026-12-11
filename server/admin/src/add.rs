@@ -91,6 +91,8 @@ pub struct Draft {
     top: RwSignal<String>,
     bottom: RwSignal<String>,
     mains2: RwSignal<bool>,
+    /// Chemistry and cells of the pack without a BMS.
+    pack: [RwSignal<String>; 2],
     /// Mains 1, mains 2, battery.
     pins: [RwSignal<String>; 3],
     preset: [RwSignal<String>; 11],
@@ -106,6 +108,7 @@ impl Draft {
             top: RwSignal::new(String::new()),
             bottom: RwSignal::new(String::new()),
             mains2: RwSignal::new(false),
+            pack: std::array::from_fn(|_| RwSignal::new(String::new())),
             pins: std::array::from_fn(|_| RwSignal::new(String::new())),
             preset: std::array::from_fn(|_| RwSignal::new(String::new())),
             mqtt_enabled: RwSignal::new(false),
@@ -125,9 +128,15 @@ impl Draft {
         self.bottom
             .set(given("DIVIDER_BOTTOM_OHM").unwrap_or_default());
         self.mains2.set(given("MAINS2").as_deref() == Some("1"));
-        for (name, field) in ["PIN_MAINS1", "PIN_MAINS2", "PIN_BATTERY"]
-            .into_iter()
-            .zip(self.pins)
+        for (name, field) in [
+            "PACK_CHEMISTRY",
+            "PACK_CELLS",
+            "PIN_MAINS1",
+            "PIN_MAINS2",
+            "PIN_BATTERY",
+        ]
+        .into_iter()
+        .zip(self.pack.into_iter().chain(self.pins))
         {
             field.set(given(name).unwrap_or_default());
         }
@@ -141,6 +150,7 @@ impl Draft {
     fn clear(self) {
         for field in [self.label, self.note, self.top, self.bottom]
             .into_iter()
+            .chain(self.pack)
             .chain(self.pins)
             .chain(self.preset)
         {
@@ -168,10 +178,13 @@ impl Draft {
             ""
         };
         let [pin_mains1, pin_mains2, pin_battery] = self.pins.map(|field| field.get_untracked());
+        let [chemistry, cells] = self.pack.map(|field| field.get_untracked());
         let mut params = vec![
             ("divider_top_ohm", top.as_str()),
             ("divider_bottom_ohm", bottom.as_str()),
             ("mains2", mains2),
+            ("pack_chemistry", chemistry.as_str()),
+            ("pack_cells", cells.as_str()),
             ("pin_mains1", pin_mains1.as_str()),
             ("pin_mains2", pin_mains2.as_str()),
             ("pin_battery", pin_battery.as_str()),
@@ -280,6 +293,7 @@ pub fn BuildForm(admin: Admin, draft: Draft) -> impl IntoView {
                     <label class="admin-label">"Дільник напруги, Ом (порожньо — як на схемі)"</label>
                     <TextField value=draft.top placeholder=Signal::stored("Верхній, 268600".to_string()) label="Верхній резистор"/>
                     <TextField value=draft.bottom placeholder=Signal::stored("Нижній, 10000".to_string()) label="Нижній резистор"/>
+                    <PackFields draft/>
                     <ListItem
                         title=Signal::stored("Мережа 2".to_string())
                         subtitle=Signal::stored("другий вхід під'єднано".to_string())
@@ -355,6 +369,30 @@ fn PinFields(draft: Draft) -> impl IntoView {
         <label class="admin-label">"Акумулятор (ADC1), GPIO"</label>
         <TextField value=battery placeholder=Signal::stored("34".to_string()) label="Пін акумулятора"/>
         <p class="admin-muted admin-small">"Кожен вхід мережі підтягується до 3.3 В резистором на платі (100 кОм), вбудована підтяжка не вмикається."</p>
+    }
+}
+
+/// The pack the charge is estimated for without a BMS, until the owner
+/// chooses on the device's page.
+#[component]
+fn PackFields(draft: Draft) -> impl IntoView {
+    let [chemistry, cells] = draft.pack;
+    view! {
+        <label class="admin-label">"Акумулятор без BMS (порожньо — заряд не рахується)"</label>
+        <div class="admin-actions">
+            <ActionButton
+                text=Signal::stored("LiFePO4 16S".to_string())
+                on_click=AsyncAction::new(move |()| {
+                    chemistry.set("lifepo4".to_string());
+                    cells.set("16".to_string());
+                    async move { ActionResult::Success }
+                })
+            />
+        </div>
+        <label class="admin-label">"Тип: lifepo4, liion або lead"</label>
+        <TextField value=chemistry placeholder=Signal::stored("lifepo4".to_string()) label="Тип акумулятора"/>
+        <label class="admin-label">"Комірок послідовно"</label>
+        <TextField value=cells placeholder=Signal::stored("16".to_string()) label="Кількість комірок"/>
     }
 }
 

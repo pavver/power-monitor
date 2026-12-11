@@ -55,6 +55,10 @@ const BUILT_IN_DIVIDER: [Option<&str>; 2] = [
     option_env!("DIVIDER_TOP_OHM"),
     option_env!("DIVIDER_BOTTOM_OHM"),
 ];
+/// `PACK_CHEMISTRY=… PACK_CELLS=… cargo build`: the pack the charge is
+/// estimated for without a BMS, until the owner chooses; build.rs has
+/// checked the values.
+const BUILT_IN_PACK: [Option<&str>; 2] = [option_env!("PACK_CHEMISTRY"), option_env!("PACK_CELLS")];
 /// `DEVICE_ID=… DEVICE_SECRET=… cargo build`: the identity the support
 /// server gave this device; build.rs has checked the values.
 const BUILT_IN_IDENTITY: [Option<&str>; 2] =
@@ -113,7 +117,10 @@ impl Settings {
         let battery = read(&nvs, BATTERY, Battery::from_form);
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
-        let pack = Pack::from_stored(read(&nvs, PACK, |s| Ok::<_, ()>(s.to_string())).as_deref());
+        let pack = Pack::from_stored(
+            read(&nvs, PACK, |s| Ok::<_, ()>(s.to_string())).as_deref(),
+            built_in_pack(),
+        );
         let _ = nvs.remove(RETIRED_MAINS2);
         let stored = read(&nvs, INPUT2, |s| Ok::<_, ()>(s.to_string()));
         let mains2 = mains2::from_stored(stored.as_deref(), BUILT_IN_MAINS2);
@@ -260,14 +267,10 @@ impl Settings {
         *self.pack.read().unwrap()
     }
 
-    /// `None`: the charge is not estimated.
+    /// `None`: the charge is not estimated; kept too, so the build's pack
+    /// does not come back after a restart.
     pub fn save_pack(&self, pack: Option<Pack>) -> anyhow::Result<()> {
-        self.keep(
-            PACK,
-            pack.map(|pack| Pack::to_stored(Some(pack))),
-            &self.pack,
-            pack,
-        )
+        self.keep(PACK, Some(Pack::to_stored(pack)), &self.pack, pack)
     }
 
     /// Whether input 2 is watched in this run.
@@ -467,6 +470,11 @@ fn built_in(name: &str) -> Option<&'static str> {
 /// The page password the build brings, hashed by the build script.
 fn built_in_password() -> Option<PasswordHash> {
     PasswordHash::from_stored(env!("PAGE_PASSWORD_HASH"))
+}
+
+fn built_in_pack() -> Option<Pack> {
+    let [chemistry, cells] = BUILT_IN_PACK;
+    Pack::built_in(chemistry, cells).ok().flatten()
 }
 
 fn built_in_divider() -> Divider {

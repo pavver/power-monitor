@@ -2,6 +2,7 @@
 //! `flash.sh` passes to the build. The support server keeps them per device
 //! and hands them out; the firmware's build script checks them.
 
+use crate::pack::Pack;
 use crate::pins::{self, Pins};
 use crate::preset::Preset;
 use crate::remote::{Identity, Server};
@@ -20,18 +21,23 @@ pub struct Build {
     pub mains2: bool,
     /// The board's pins; the breadboard's are left out.
     pub pins: Pins,
+    /// The pack the charge is estimated for without a BMS, until the owner
+    /// chooses on the page; `None`: no estimate.
+    pub pack: Option<Pack>,
     /// The settings built in for whoever installs it.
     pub preset: Preset,
 }
 
 /// The variables of the board a build may be given; with the preset's
 /// (`preset::VARIABLES`), all a script accepts.
-pub const VARIABLES: [&str; 9] = [
+pub const VARIABLES: [&str; 11] = [
     "REMOTE_SERVER",
     "DEVICE_ID",
     "DEVICE_SECRET",
     "DIVIDER_TOP_OHM",
     "DIVIDER_BOTTOM_OHM",
+    "PACK_CHEMISTRY",
+    "PACK_CELLS",
     "MAINS2",
     pins::VARIABLES[0],
     pins::VARIABLES[1],
@@ -50,6 +56,9 @@ impl Build {
         if let Some(divider) = self.divider {
             env.push(("DIVIDER_TOP_OHM", divider.top_ohm().to_string()));
             env.push(("DIVIDER_BOTTOM_OHM", divider.bottom_ohm().to_string()));
+        }
+        if let Some(pack) = self.pack {
+            env.extend(pack.env());
         }
         if self.mains2 {
             env.push(("MAINS2", "1".to_string()));
@@ -116,8 +125,28 @@ mod tests {
             divider,
             mains2,
             pins: Pins::BREADBOARD,
+            pack: None,
             preset: Preset::default(),
         }
+    }
+
+    #[test]
+    fn a_pack_comes_after_the_divider() {
+        let divider = Divider::built_in(Some("268600"), Some("10000")).unwrap();
+        let pack = Pack::built_in(Some("lifepo4"), Some("16")).unwrap();
+        let env = Build {
+            pack,
+            ..build(Some(divider), false)
+        }
+        .env();
+        assert_eq!(
+            env[5..],
+            [
+                ("PACK_CHEMISTRY", "lifepo4".to_string()),
+                ("PACK_CELLS", "16".to_string())
+            ]
+        );
+        assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
     }
 
     #[test]

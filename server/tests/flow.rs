@@ -2021,6 +2021,50 @@ async fn the_poll_of_a_device_that_restarted_takes_nothing_for_it() {
 }
 
 #[tokio::test]
+async fn a_pack_without_a_bms_goes_into_the_build_and_a_wrong_one_is_refused() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let id = add_device(&app, &cookies, "pack_chemistry=lifepo4&pack_cells=16").await;
+    let env: Vec<(String, String)> =
+        serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    assert_eq!(
+        env[3..],
+        [
+            ("PACK_CHEMISTRY".to_string(), "lifepo4".to_string()),
+            ("PACK_CELLS".into(), "16".into())
+        ]
+    );
+    let change = |form: &str| {
+        browser(
+            "POST",
+            &format!("/admin/devices/{id}/build"),
+            &cookies,
+            form.to_string(),
+        )
+    };
+    for (form, error) in [
+        ("pack_chemistry=lifepo4", "задайте обидва"),
+        ("pack_chemistry=lifepo4&pack_cells=40", "PACK_CELLS"),
+        ("pack_chemistry=nicd&pack_cells=4", "PACK_CHEMISTRY"),
+    ] {
+        let (status, _, body) = call(&app, change(form)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{form}");
+        assert!(
+            json(&body)["error"].as_str().unwrap().starts_with(error),
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+    }
+    let env: Vec<(String, String)> =
+        serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    assert_eq!(env.len(), 5, "a refused change keeps the pack: {env:?}");
+    assert_eq!(call(&app, change("")).await.0, StatusCode::OK);
+    let env: Vec<(String, String)> =
+        serde_json::from_value(listed(&app, &cookies, &id).await["build"]["env"].clone()).unwrap();
+    assert_eq!(env.len(), 3, "no pack given: none built in: {env:?}");
+}
+
+#[tokio::test]
 async fn the_boards_pins_go_into_the_build_and_a_wrong_one_is_refused() {
     let app = app();
     let cookies = admin(&app).await;

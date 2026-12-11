@@ -7,7 +7,8 @@
 #   ./flash.sh --no-monitor    do not open the monitor after flashing
 #   ./flash.sh --image         only build the images: power-monitor.bin for the web
 #                              OTA update, power-monitor-full.bin for a first flash at 0x0
-#   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…, MAINS2=1 (input 2 watched by default)
+#   REMOTE_SERVER=https://…, DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=…, MAINS2=1 (input 2 watched by default),
+#   PACK_CHEMISTRY=lifepo4 PACK_CELLS=16 (the pack without a BMS)
 #                              defaults built in for new devices (see README)
 #   WIFI_SSID WIFI_PASSWORD BOT_TOKEN BOT_CHAT_ID BOT_THREAD_ID PAGE_PASSWORD TIME_ZONE
 #   MQTT_ENABLED MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD
@@ -44,7 +45,7 @@ if [[ -n $DEVICE ]]; then
   [[ -n $TOKEN ]] || { echo "Немає токена збірки: POWER_MONITOR_BUILD_TOKEN або ~/.config/power-monitor/build-token" >&2; exit 1; }
   BUILD="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$SERVER/build/$DEVICE")" \
     || { echo "Сервер не дав збірку пристрою $DEVICE" >&2; exit 1; }
-  BOARD=(REMOTE_SERVER DEVICE_ID DEVICE_SECRET DIVIDER_TOP_OHM DIVIDER_BOTTOM_OHM MAINS2 PIN_MAINS1 PIN_MAINS2 PIN_BATTERY)
+  BOARD=(REMOTE_SERVER DEVICE_ID DEVICE_SECRET DIVIDER_TOP_OHM DIVIDER_BOTTOM_OHM MAINS2 PIN_MAINS1 PIN_MAINS2 PIN_BATTERY PACK_CHEMISTRY PACK_CELLS)
   PRESET=(WIFI_SSID WIFI_PASSWORD BOT_TOKEN BOT_CHAT_ID BOT_THREAD_ID PAGE_PASSWORD TIME_ZONE
           MQTT_ENABLED MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD)
   unset "${BOARD[@]}" "${PRESET[@]}"

@@ -6,6 +6,7 @@ use std::process::Command;
 use std::{env, fs};
 
 use power_core::auth::PasswordHash;
+use power_core::pack::Pack;
 use power_core::preset::{Preset, VARIABLES};
 use power_core::settings::Divider;
 
@@ -32,6 +33,7 @@ fn main() {
     gzip_page();
     stamp_version();
     check_built_in_divider();
+    check_built_in_pack();
     board_pins();
     mock_mains();
     built_in_mains2();
@@ -150,6 +152,17 @@ fn check_built_in_divider() {
         env::var(name).ok()
     });
     if let Err(error) = Divider::built_in(top.as_deref(), bottom.as_deref()) {
+        panic!("{error}");
+    }
+}
+
+/// A wrong built-in pack stops the build, not the device.
+fn check_built_in_pack() {
+    let [chemistry, cells] = ["PACK_CHEMISTRY", "PACK_CELLS"].map(|name| {
+        println!("cargo:rerun-if-env-changed={name}");
+        env::var(name).ok()
+    });
+    if let Err(error) = Pack::built_in(chemistry.as_deref(), cells.as_deref()) {
         panic!("{error}");
     }
 }

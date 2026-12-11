@@ -144,8 +144,37 @@ impl Pack {
         })
     }
 
-    pub fn from_stored(stored: Option<&str>) -> Option<Self> {
-        stored.and_then(|stored| Self::from_form(stored).ok().flatten())
+    /// The pack to use given what was kept (`None`: never chosen, so the
+    /// build's); a pack taken away on the page is kept as "", and stays away.
+    pub fn from_stored(stored: Option<&str>, built_in: Option<Self>) -> Option<Self> {
+        match stored {
+            None => built_in,
+            Some(stored) => Self::from_form(stored).ok().flatten(),
+        }
+    }
+
+    /// The pack a build brings, from `PACK_CHEMISTRY` and `PACK_CELLS`: both,
+    /// or neither for none.
+    pub fn built_in(chemistry: Option<&str>, cells: Option<&str>) -> Result<Option<Self>, String> {
+        match (chemistry, cells) {
+            (None, None) => Ok(None),
+            (Some(chemistry), Some(cells)) => {
+                Self::from_form(&form::encode(&[("chemistry", chemistry), ("cells", cells)]))
+                    .map_err(|error| match error {
+                        PackError::Chemistry => format!("PACK_CHEMISTRY: {error}"),
+                        PackError::Cells => format!("PACK_CELLS: {error}"),
+                    })
+            }
+            _ => Err("задайте обидва: PACK_CHEMISTRY і PACK_CELLS".to_string()),
+        }
+    }
+
+    /// The variables that build this pack.
+    pub fn env(&self) -> [(&'static str, String); 2] {
+        [
+            ("PACK_CHEMISTRY", self.chemistry.id().to_string()),
+            ("PACK_CELLS", self.cells.to_string()),
+        ]
     }
 
     /// The estimated charge (%) at `pack_mv`: the table between its rows,
@@ -252,12 +281,54 @@ mod tests {
             Pack::from_form("chemistry=lead&cells=32").map(|p| p.map(|p| p.cells())),
             Ok(Some(32))
         );
+        let lead = pack(Chemistry::Lead, 6);
         assert_eq!(
-            Pack::from_stored(Some(&Pack::to_stored(Some(lfp)))),
+            Pack::from_stored(Some(&Pack::to_stored(Some(lfp))), Some(lead)),
             Some(lfp)
         );
-        assert_eq!(Pack::from_stored(Some(&Pack::to_stored(None))), None);
-        assert_eq!(Pack::from_stored(None), None);
+        assert_eq!(
+            Pack::from_stored(Some(&Pack::to_stored(None)), Some(lead)),
+            None,
+            "the owner took the pack away: the build's stays away"
+        );
+        assert_eq!(
+            Pack::from_stored(None, Some(lead)),
+            Some(lead),
+            "never chosen"
+        );
+        assert_eq!(Pack::from_stored(None, None), None);
+    }
+
+    #[test]
+    fn a_build_brings_both_or_neither() {
+        assert_eq!(Pack::built_in(None, None), Ok(None));
+        assert_eq!(
+            Pack::built_in(Some("lifepo4"), Some("16")),
+            Ok(Some(pack(Chemistry::LiFePo4, 16)))
+        );
+        for (chemistry, cells) in [(Some("lifepo4"), None), (None, Some("16"))] {
+            assert_eq!(
+                Pack::built_in(chemistry, cells),
+                Err("задайте обидва: PACK_CHEMISTRY і PACK_CELLS".to_string())
+            );
+        }
+        let wrong = Pack::built_in(Some("nicd"), Some("4")).unwrap_err();
+        assert!(
+            wrong.starts_with("PACK_CHEMISTRY") && wrong.contains("lifepo4"),
+            "{wrong}"
+        );
+        let wrong = Pack::built_in(Some("lead"), Some("40")).unwrap_err();
+        assert!(
+            wrong.starts_with("PACK_CELLS") && wrong.contains("від 1 до 32"),
+            "{wrong}"
+        );
+        assert_eq!(
+            pack(Chemistry::LiFePo4, 16).env(),
+            [
+                ("PACK_CHEMISTRY", "lifepo4".to_string()),
+                ("PACK_CELLS", "16".to_string())
+            ]
+        );
     }
 
     #[test]
