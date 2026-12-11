@@ -174,6 +174,18 @@ impl Settings {
         self.keep(BOT, Some(bot.to_form()), &self.bot, Some(bot))
     }
 
+    /// Drops the owner's own bot: the build's, if any, takes over.
+    pub fn forget_bot(&self) -> anyhow::Result<()> {
+        self.keep(BOT, None, &self.bot, built_in_preset().bot)
+    }
+
+    /// The build's bot's chat while an own bot is stored over it.
+    pub fn bot_built_in(&self) -> Option<i64> {
+        let own = read(&self.nvs.lock().unwrap(), BOT, Bot::from_form).is_some();
+        let built_in = own.then(built_in_preset).and_then(|preset| preset.bot);
+        built_in.map(|bot| bot.destination().chat_id)
+    }
+
     /// Changes one field of the texts (see Messages::set) and stores only it.
     pub fn save_message_field(
         &self,

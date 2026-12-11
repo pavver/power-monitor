@@ -63,7 +63,7 @@ function device() {
     state() {
       return {
         stage: this.stage, link: this.link, setup_ap: this.setupAp ? { ssid: "PowerMonitor-Setup", portal: "http://192.168.71.1/" } : null, power: { present: true, lasted: "5 хв" },
-        telegram: "бот не налаштовано", chat_id: null, pending: 0, password_set: false,
+        telegram: "бот не налаштовано", chat_id: this.chatId ?? null, bot_built_in: this.botBuiltIn ?? null, pending: 0, password_set: false,
         messages: { device_name: "Дім" },
         firmware: { version: "0.1.0", built: "", slot: "ota_0" },
         remote: this.remote,
@@ -142,6 +142,7 @@ function route(page, dev) {
     }
     if (url.pathname === "/api/remote/connect") { dev.remote = { ...dev.remote, phase: "session", next_in_s: null, last_contact_s: 0 }; return json("connecting"); }
     if (url.pathname === "/api/remote/end") { dev.remote = { ...dev.remote, phase: "waiting", next_in_s: 3600 }; dev.remoteEnded = true; return json("ended"); }
+    if (url.pathname === "/api/bot/forget") { dev.chatId = dev.botBuiltIn; dev.botBuiltIn = null; dev.forgot = true; return json("forgotten"); }
     if (url.pathname === "/api/mains2") {
       // The restart is instant here: back at once with the new choice.
       dev.mains2Posted = route.request().postData();
@@ -662,6 +663,31 @@ async function runMains2() {
 }
 
 /* Home Assistant: defaults shown, the switch saves, the password goes out only when typed. */
+/* An own bot over the build's: the dashboard offers the build's back, once. */
+async function runBuiltInBot() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.chatId = 222851064; dev.botBuiltIn = -5341119753;
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.waitForFunction(() => !document.getElementById("bot-built-in-btn").classList.contains("hidden"), null, { timeout: 6000 });
+  const label = await page.$eval("#bot-built-in-btn", n => n.textContent.trim());
+  await page.screenshot({ path: OUT + "/bot-built-in.png" });
+  await page.click("#bot-built-in-btn");
+  await page.waitForFunction(() => document.getElementById("test-msg").textContent === "Повернуто бота зі збірки.", null, { timeout: 6000 });
+  await page.waitForFunction(() => document.getElementById("bot-built-in-btn").classList.contains("hidden"), null, { timeout: 6000 });
+  const chat = await page.$eval("#d-chat", n => n.textContent);
+  await browser.close();
+  const ok = errors.length === 0 && label === "Бот зі збірки (чат -5341119753)" && dev.forgot && chat === "-5341119753";
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "built-in-bot", JSON.stringify({ label, forgot: dev.forgot, chat, errors }));
+}
+
 async function runMqtt() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -856,6 +882,7 @@ if (require.main === module) (async () => {
   await runMessages();
   await runRemote();
   await runMains2();
+  await runBuiltInBot();
   await runMqtt();
   await runSystem();
   await runOpenedOnScreen();

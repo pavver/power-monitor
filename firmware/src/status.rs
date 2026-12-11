@@ -126,6 +126,7 @@ impl Status {
         let setup_ap = self.setup_ap.lock().unwrap().clone();
         // Asked before the texts are locked: no other lock is taken under it.
         let (stage, password_set) = (settings.stage(), settings.password().is_some());
+        let bot_built_in = settings.bot_built_in();
         settings.with_messages(|messages| {
             let state = api::State {
                 stage,
@@ -145,6 +146,7 @@ impl Status {
                 pending: self.pending.load(Ordering::Relaxed),
                 chat_id: bot.as_ref().map(|b| b.destination().chat_id),
                 thread_id: bot.as_ref().and_then(|b| b.destination().thread_id),
+                bot_built_in,
                 messages,
                 firmware: &self.firmware,
                 password_set,

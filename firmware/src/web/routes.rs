@@ -120,6 +120,12 @@ pub(super) fn bot(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> any
     })?;
 
     let dev = d.clone();
+    post(server, auth, "/api/bot/forget", move |_| {
+        dev.settings.forget_bot().map_err(|e| e.to_string())?;
+        json(&"forgotten")
+    })?;
+
+    let dev = d.clone();
     // `?field=<key>`, and the text as it is.
     post_text(server, auth, "/api/messages", move |query, text| {
         dev.settings

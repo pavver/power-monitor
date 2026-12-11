@@ -366,6 +366,7 @@ darkScheme.addEventListener("change", followScheme);
     <button class="btn" type="button" id="test-btn">Тестове повідомлення</button>
     <button class="btn" type="button" data-go="wifi" data-nav>Змінити Wi-Fi</button>
     <button class="btn" type="button" data-go="bot" data-nav>Змінити бота</button>
+    <button class="btn hidden" type="button" id="bot-built-in-btn">Бот зі збірки</button>
     <button class="btn" type="button" data-go="bms" data-nav>Батарея</button>
     <button class="btn" type="button" data-go="settings" data-nav>Налаштування</button>
     <button class="btn" type="button" data-go="system" data-nav>Ресурси</button>
@@ -1451,6 +1452,9 @@ function renderDashboard() {
   $("d-telegram").textContent = state.telegram;
   $("d-chat").textContent = state.chat_id === null ? "—" : state.chat_id + (state.thread_id ? ", гілка " + state.thread_id : "");
   $("d-pending").textContent = state.pending;
+  // An own bot overrides the build's: offered back, which forgets the own one.
+  $("bot-built-in-btn").classList.toggle("hidden", state.bot_built_in == null);
+  if (state.bot_built_in != null) $("bot-built-in-btn").textContent = "Бот зі збірки (чат " + state.bot_built_in + ")";
   if (!messagesFilled) fillMessages(state.messages);
   $("fw-version").textContent = state.firmware.version || "—";
   $("fw-built").textContent = state.firmware.built || "—";
@@ -1640,6 +1644,13 @@ actionButton($("test-btn"), async () => {
   say("test-msg", "");
   await api("/api/test", {});
   say("test-msg", "Тестове повідомлення надіслано.", "ok");
+}, {msg: "test-msg"});
+
+actionButton($("bot-built-in-btn"), async () => {
+  say("test-msg", "");
+  await api("/api/bot/forget", {});
+  say("test-msg", "Повернуто бота зі збірки.", "ok");
+  await refreshState();
 }, {msg: "test-msg"});
 
 function fillMessages(messages) {

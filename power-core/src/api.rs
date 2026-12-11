@@ -134,6 +134,8 @@ pub struct State<'a> {
     pub chat_id: Option<i64>,
     /// The forum topic reports go to, if any.
     pub thread_id: Option<i64>,
+    /// The build's bot's chat while the owner's own bot overrides it.
+    pub bot_built_in: Option<i64>,
     pub messages: &'a Messages,
     pub firmware: &'a Firmware,
     /// Whether the page asks for a password.
@@ -219,6 +221,7 @@ mod tests {
             pending: 0,
             chat_id: Some(42),
             thread_id: Some(7),
+            bot_built_in: Some(-500),
             messages: &messages,
             firmware: &firmware,
             password_set: true,
@@ -226,6 +229,7 @@ mod tests {
         };
         let value = serde_json::to_value(&state).unwrap();
         assert_eq!(value["remote"], json!({"phase": "off"}));
+        assert_eq!(value["bot_built_in"], json!(-500));
         assert_eq!(value["stage"], json!("dashboard"));
         assert_eq!(
             value["power"],
