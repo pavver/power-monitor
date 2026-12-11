@@ -1712,6 +1712,7 @@ async function refreshSystem() {
     ["Причина перезапуску", sys.reset_reason],
     ["Сигнал Wi-Fi", sys.rssi == null ? "—" : sys.rssi + " дБм"],
     ["Прошивка", (state?.firmware?.version || "—")],
+    ["Нулі на входах", sys.inputs_low ? `мережа 1: ${sys.inputs_low[0]} з ${sys.window_samples}, мережа 2: ${sys.inputs_low[1]} з ${sys.window_samples}` : "—"],
     ["Піни", sys.pins ? `мережа 1 GPIO${sys.pins.mains1}, мережа 2 GPIO${sys.pins.mains2}, акумулятор GPIO${sys.pins.battery}` : "—"],
   ]));
 }

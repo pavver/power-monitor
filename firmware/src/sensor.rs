@@ -2,6 +2,7 @@
 //! `Lines`: the mains right after the meter, and the second input wherever
 //! the user wired it, watched only where it is wired (`Settings::mains2`).
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -55,9 +56,19 @@ fn tell(line: Line, event: PowerEvent, status: &Status, notices: &Sender<Notice>
     let _ = notices.send(Notice::Power { line, state: event.state });
 }
 
+/// The low samples each pin had in the last window, of `WINDOW_SAMPLES`:
+/// what "Ресурси" shows to tell a line held low from a noisy one.
+pub static LAST_LOW: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+pub const SAMPLES_PER_WINDOW: u32 = WINDOW_SAMPLES;
+
 #[cfg(not(mock_mains))]
 fn window(inputs: &Inputs) -> [PowerState; 2] {
-    count_low_samples(inputs).map(power_core::power::classify_window)
+    let low = count_low_samples(inputs);
+    for (last, count) in LAST_LOW.iter().zip(low) {
+        last.store(count, Ordering::Relaxed);
+    }
+    low.map(power_core::power::classify_window)
 }
 
 /// What a mock build's page set, held for one window's time.

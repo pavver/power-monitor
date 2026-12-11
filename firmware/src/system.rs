@@ -46,6 +46,8 @@ pub fn view() -> Value {
         "ram": ram(),
         "nvs": nvs(),
         "flash": flash(),
+        "inputs_low": crate::sensor::LAST_LOW.each_ref().map(|low| low.load(std::sync::atomic::Ordering::Relaxed)),
+        "window_samples": crate::sensor::SAMPLES_PER_WINDOW,
         "pins": { "mains1": crate::pins::MAINS1, "mains2": crate::pins::MAINS2, "battery": crate::pins::BATTERY },
     })
 }
