@@ -106,8 +106,8 @@ mod tests {
     }
 
     #[test]
-    fn the_kicad_boards_pins_come_after_input_2_and_the_breadboards_stay_out() {
-        let env = Build { pins: Pins::KICAD, ..build(None, true) }.env();
+    fn other_pins_come_after_input_2_and_the_breadboards_stay_out() {
+        let env = Build { pins: Pins::new(13, 35, 36).unwrap(), ..build(None, true) }.env();
         assert_eq!(env[3..], [("MAINS2", "1".to_string()), ("PIN_MAINS1", "13".to_string()), ("PIN_MAINS2", "35".to_string()), ("PIN_BATTERY", "36".to_string())]);
         assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
         assert!(build(None, true).env().iter().all(|(name, _)| !name.starts_with("PIN_")));

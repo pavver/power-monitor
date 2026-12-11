@@ -654,7 +654,9 @@ async function run() {
     throw new Error(`the form is not filled from the build: ${JSON.stringify(shown)}`);
   }
   await page.waitForTimeout(2500); // a refresh in between keeps what was typed
-  await page.locator(".admin-add button:has-text('KiCad')").click();
+  await rebuildFields.nth(2).fill("13");
+  await rebuildFields.nth(3).fill("35");
+  await rebuildFields.nth(4).fill("36");
   await rebuildFields.nth(7).fill("123456789:AAHabcdefghijklmnopqrstuvwxyz0123");
   await rebuildFields.nth(8).fill("-5341119753");
   await page.waitForTimeout(300);

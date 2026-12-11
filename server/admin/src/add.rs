@@ -229,8 +229,9 @@ pub fn BuildForm(admin: Admin, draft: Draft) -> impl IntoView {
     }
 }
 
-/// The boards the project has: mains 1, mains 2, battery.
-const BOARDS: [(&str, [&str; 3]); 2] = [("Макетка", ["4", "27", "34"]), ("KiCad", ["13", "35", "36"])];
+/// The boards the project has: mains 1, mains 2, battery. The KiCad board
+/// keeps the breadboard's pins.
+const BOARDS: [(&str, [&str; 3]); 1] = [("Макетка і плата KiCad", ["4", "27", "34"])];
 
 /// The ESP32 pins the board wires, typed or taken from a known board.
 #[component]
@@ -251,7 +252,7 @@ fn PinFields(draft: Draft) -> impl IntoView {
         .collect_view();
     let [mains1, mains2, battery] = draft.pins;
     view! {
-        <label class="admin-label">"Піни ESP32 (порожньо — як на макетці)"</label>
+        <label class="admin-label">"Піни ESP32 (порожньо — як на макетці й платі KiCad)"</label>
         <div class="admin-actions">{boards}</div>
         <label class="admin-label">"Мережа 1, GPIO"</label>
         <TextField value=mains1 placeholder=Signal::stored("4".to_string()) label="Пін мережі 1"/>

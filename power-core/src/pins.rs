@@ -29,10 +29,9 @@ impl Default for Pins {
 }
 
 impl Pins {
-    /// The breadboard of sheet 1, and every board built before the KiCad one.
+    /// The breadboard of sheets 2–3, and the KiCad board
+    /// (hardware/pcb/power-monitor: module pads 26, 12 and 6), which keeps it.
     pub const BREADBOARD: Self = Self { mains1: 4, mains2: 27, battery: 34 };
-    /// The KiCad board (hardware/pcb/power-monitor): module pads 16, 7 and 4.
-    pub const KICAD: Self = Self { mains1: 13, mains2: 35, battery: 36 };
 
     /// Three different pins, each able to do its job.
     pub fn new(mains1: u8, mains2: u8, battery: u8) -> Result<Self, String> {
@@ -102,10 +101,11 @@ mod tests {
     fn no_pins_given_is_the_breadboard_and_the_kicad_board_is_valid() {
         assert_eq!(Pins::built_in(None, Some(" "), None), Ok(Pins::BREADBOARD));
         assert_eq!(Pins::default(), Pins::BREADBOARD);
-        assert_eq!(Pins::built_in(Some("13"), Some("GPIO35"), Some(" 36 ")), Ok(Pins::KICAD));
+        let other = Pins::new(13, 35, 36).unwrap();
+        assert_eq!(Pins::built_in(Some("13"), Some("GPIO35"), Some(" 36 ")), Ok(other));
         assert_eq!(Pins::new(4, 27, 34), Ok(Pins::BREADBOARD));
-        assert_eq!(Pins::KICAD.env(), [("PIN_MAINS1", "13".to_string()), ("PIN_MAINS2", "35".to_string()), ("PIN_BATTERY", "36".to_string())]);
-        assert_eq!((Pins::KICAD.mains1(), Pins::KICAD.mains2(), Pins::KICAD.battery()), (13, 35, 36));
+        assert_eq!(other.env(), [("PIN_MAINS1", "13".to_string()), ("PIN_MAINS2", "35".to_string()), ("PIN_BATTERY", "36".to_string())]);
+        assert_eq!((other.mains1(), other.mains2(), other.battery()), (13, 35, 36));
     }
 
     #[test]

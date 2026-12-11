@@ -1,6 +1,6 @@
 //! Mains power monitor: watches 220 V through an optocoupler (GPIO4 on the
-//! breadboard, GPIO13 on the KiCad board; see `pins`) and, when it is
-//! watched, a second one (GPIO27, GPIO35) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
+//! breadboard and the KiCad board; other boards choose, see `pins`) and,
+//! when it is watched, a second one (GPIO27) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
 //! network is unreachable at start-up) the device opens a setup access point
 //! with a captive portal that walks through Wi-Fi and bot setup; afterwards
 //! the same page is a dashboard.
