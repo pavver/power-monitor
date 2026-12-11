@@ -27,7 +27,10 @@ pub fn spawn(
     kept: Kept,
     mains2: bool,
 ) -> anyhow::Result<()> {
-    let inputs: Inputs = [PinDriver::input(pins.0, Pull::Up)?, PinDriver::input(pins.1, Pull::Up)?];
+    // Every board pulls each optocoupler up with its own 100 kΩ (R8, R13):
+    // one inside would only add current while the mains is on, and
+    // GPIO34–39 have none.
+    let inputs: Inputs = [PinDriver::input(pins.0, Pull::Floating)?, PinDriver::input(pins.1, Pull::Floating)?];
     // After a planned restart only a change is news; the start-up is not.
     for (line, state) in [(Line::Mains, kept.mains), (Line::Mains2, kept.mains2)] {
         if let Some(state) = state {

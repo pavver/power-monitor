@@ -3,6 +3,7 @@
 //! and hands them out; the firmware's build script checks them.
 
 use crate::remote::{Identity, Server};
+use crate::pins::{self, Pins};
 use crate::preset::Preset;
 use crate::settings::Divider;
 
@@ -17,13 +18,25 @@ pub struct Build {
     pub divider: Option<Divider>,
     /// Input 2 is wired.
     pub mains2: bool,
+    /// The board's pins; the breadboard's are left out.
+    pub pins: Pins,
     /// The settings built in for whoever installs it.
     pub preset: Preset,
 }
 
 /// The variables of the board a build may be given; with the preset's
 /// (`preset::VARIABLES`), all a script accepts.
-pub const VARIABLES: [&str; 6] = ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET", "DIVIDER_TOP_OHM", "DIVIDER_BOTTOM_OHM", "MAINS2"];
+pub const VARIABLES: [&str; 9] = [
+    "REMOTE_SERVER",
+    "DEVICE_ID",
+    "DEVICE_SECRET",
+    "DIVIDER_TOP_OHM",
+    "DIVIDER_BOTTOM_OHM",
+    "MAINS2",
+    pins::VARIABLES[0],
+    pins::VARIABLES[1],
+    pins::VARIABLES[2],
+];
 
 impl Build {
     /// Each variable with its value, in `VARIABLES` order, then the
@@ -40,6 +53,9 @@ impl Build {
         }
         if self.mains2 {
             env.push(("MAINS2", "1".to_string()));
+        }
+        if self.pins != Pins::BREADBOARD {
+            env.extend(self.pins.env());
         }
         env.extend(self.preset.env());
         env
@@ -84,8 +100,17 @@ mod tests {
             identity: Identity { id: "0123456789abcdef".into(), secret: "f".repeat(32) },
             divider,
             mains2,
+            pins: Pins::BREADBOARD,
             preset: Preset::default(),
         }
+    }
+
+    #[test]
+    fn the_kicad_boards_pins_come_after_input_2_and_the_breadboards_stay_out() {
+        let env = Build { pins: Pins::KICAD, ..build(None, true) }.env();
+        assert_eq!(env[3..], [("MAINS2", "1".to_string()), ("PIN_MAINS1", "13".to_string()), ("PIN_MAINS2", "35".to_string()), ("PIN_BATTERY", "36".to_string())]);
+        assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
+        assert!(build(None, true).env().iter().all(|(name, _)| !name.starts_with("PIN_")));
     }
 
     #[test]

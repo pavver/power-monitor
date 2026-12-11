@@ -1,5 +1,6 @@
-//! Mains power monitor: watches 220 V through an optocoupler on GPIO4 (and,
-//! when it is watched, a second one on GPIO27) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
+//! Mains power monitor: watches 220 V through an optocoupler (GPIO4 on the
+//! breadboard, GPIO13 on the KiCad board; see `pins`) and, when it is
+//! watched, a second one (GPIO27, GPIO35) and reports every change to Telegram. Without saved Wi-Fi (or when the saved
 //! network is unreachable at start-up) the device opens a setup access point
 //! with a captive portal that walks through Wi-Fi and bot setup; afterwards
 //! the same page is a dashboard.
@@ -10,6 +11,7 @@ mod mqtt;
 mod network;
 mod notifier;
 mod ota;
+mod pins;
 mod remote;
 mod sensor;
 mod settings;
@@ -55,11 +57,11 @@ fn main() -> anyhow::Result<()> {
     status.set_telegram(if settings.bot().is_some() { "очікує подій" } else { "бот не налаштовано" });
 
     let bms = bms::Bms::start(settings.clone(), keep_bluetooth(&settings)?)?;
-    let voltmeter = voltmeter::Voltmeter::new(peripherals.adc1, peripherals.pins.gpio34, settings.clone())?;
+    let (mains1, mains2, battery) = pins::take(peripherals.pins);
+    let voltmeter = voltmeter::Voltmeter::new(peripherals.adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(&settings)?;
-    let pins = (peripherals.pins.gpio4, peripherals.pins.gpio27);
-    sensor::spawn(pins, notices.clone(), status.clone(), kept, settings.mains2())?;
+    sensor::spawn((mains1, mains2), notices.clone(), status.clone(), kept, settings.mains2())?;
     notifier::spawn(inbox, settings.clone(), status.clone(), bms.clone(), voltmeter.clone(), kept)?;
     let network = network::start(peripherals.modem, sys_loop, nvs, settings.clone(), status.clone(), notices)?;
     let remote = remote::Remote::start(settings.clone(), status.clone())?;

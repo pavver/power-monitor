@@ -170,7 +170,7 @@ function route(page, dev) {
     if (url.pathname === "/api/system") {
       dev.systemPolls = (dev.systemPolls || 0) + 1;
       return json({
-        uptime_s: 93784, reset_reason: "Software", rssi: -61,
+        uptime_s: 93784, reset_reason: "Software", rssi: -61, pins: { mains1: 13, mains2: 35, battery: 36 },
         cpu: dev.systemPolls > 1 ? [12.5, 3.25] : null,
         tasks: [
           { name: "IDLE0", core: 0, priority: 0, stack: 1536, stack_free_min: 904, cpu: 87.5 },
@@ -721,7 +721,8 @@ async function runSystem() {
   await browser.close();
   const ok = errors.length === 0 && pollsClosed === 0 && pollsAfter === pollsLeaving
     && cores.join() === "13 %,3.3 %" && tasks.join() === "ipc0,IDLE0,notifier,wifi"
-    && ram === "223 КБ / 283 КБ" && about.includes("1 д 2 год 3 хв") && about.includes("-61 дБм");
+    && ram === "223 КБ / 283 КБ" && about.includes("1 д 2 год 3 хв") && about.includes("-61 дБм")
+    && about.includes("мережа 1 GPIO13, мережа 2 GPIO35, акумулятор GPIO36");
   if (!ok) process.exitCode = 1;
   console.log((ok ? "PASS " : "FAIL ") + "system", JSON.stringify({ pollsClosed, pollsLeaving, pollsAfter, cores, tasks, ram, about, errors }));
 }

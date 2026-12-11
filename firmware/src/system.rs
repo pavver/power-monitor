@@ -46,6 +46,7 @@ pub fn view() -> Value {
         "ram": ram(),
         "nvs": nvs(),
         "flash": flash(),
+        "pins": { "mains1": crate::pins::MAINS1, "mains2": crate::pins::MAINS2, "battery": crate::pins::BATTERY },
     })
 }
 

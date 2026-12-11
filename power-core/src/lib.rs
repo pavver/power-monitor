@@ -25,5 +25,6 @@ pub mod ha;
 pub mod build;
 pub mod preset;
 pub mod pack;
+pub mod pins;
 #[cfg(test)]
 mod jk_frames;

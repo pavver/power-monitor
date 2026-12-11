@@ -32,6 +32,7 @@ fn main() {
     gzip_page();
     stamp_version();
     check_built_in_divider();
+    board_pins();
     mock_mains();
     built_in_mains2();
     check_built_in_identity();
@@ -97,6 +98,33 @@ fn mock_mains() {
     if env::var("MOCK_MAINS").is_ok_and(|value| value == "1") {
         println!("cargo::rustc-cfg=mock_mains");
     }
+}
+
+/// The board's pins (`PIN_MAINS1`, `PIN_MAINS2`, `PIN_BATTERY`, all three
+/// or none for the breadboard's), checked, as the types `src/pins.rs`
+/// includes: a pin the board does not have stops the build.
+fn board_pins() {
+    let [mains1, mains2, battery] = power_core::pins::VARIABLES.map(|name| {
+        println!("cargo:rerun-if-env-changed={name}");
+        env::var(name).ok()
+    });
+    let pins = power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
+        .unwrap_or_else(|error| panic!("{error}"));
+    let channel = power_core::pins::adc1_channel(pins.battery()).expect("checked");
+    let code = format!(
+        "pub type Mains1 = gpio::Gpio{m1}<'static>;\n\
+         pub type Mains2 = gpio::Gpio{m2}<'static>;\n\
+         pub type Battery = gpio::Gpio{b}<'static>;\n\
+         pub type BatteryChannel = adc::ADCCH{channel}<adc::ADCU1>;\n\
+         pub const MAINS1: u8 = {m1};\n\
+         pub const MAINS2: u8 = {m2};\n\
+         pub const BATTERY: u8 = {b};\n\
+         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b})\n}}\n",
+        m1 = pins.mains1(),
+        m2 = pins.mains2(),
+        b = pins.battery(),
+    );
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("pins.rs"), code).expect("write pins.rs");
 }
 
 /// A wrong built-in divider stops the build, not the device.
