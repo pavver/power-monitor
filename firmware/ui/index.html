@@ -2331,6 +2331,13 @@ function renderMains2(m) {
   $("mains2-row").classList.toggle("hidden", !m);
   if (!m) return;
   const p = m.power;
+  // No mains 1 counts input 2 off, but its pin may still have voltage: shown, to check the wiring.
+  if (p && !p.present && m.input) {
+    $("mains2-badge").className = "badge big online";
+    $("mains2-text").textContent = "МЕРЕЖА 2: НА ВХОДІ НАПРУГА Є";
+    $("mains2-for").textContent = "без мережі 1 не враховується";
+    return;
+  }
   $("mains2-badge").className = "badge big " + (p ? (p.present ? "online" : "alarm") : "pending");
   $("mains2-text").textContent = "МЕРЕЖА 2: " + (p ? (p.present ? "НАПРУГА Є" : "НАПРУГИ НЕМАЄ") : "ВИЗНАЧАЄТЬСЯ…");
   $("mains2-for").textContent = p ? "вже " + p.lasted : "";

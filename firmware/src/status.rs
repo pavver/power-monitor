@@ -25,6 +25,8 @@ pub struct Status {
     /// Each line's state and when it began, if that was seen.
     power: Mutex<Option<Seen>>,
     power2: Mutex<Option<Seen>>,
+    /// The second input's own reading (`Lines::input2`), for the page only.
+    input2: Mutex<Option<PowerState>>,
     link: Mutex<Link>,
     setup_ap: Mutex<Option<SetupAp>>,
     networks: Mutex<Vec<Network>>,
@@ -36,12 +38,19 @@ pub struct Status {
 
 impl Status {
     pub fn new(firmware: Firmware) -> Self {
-        Self { firmware, ..Default::default() }
+        Self {
+            firmware,
+            ..Default::default()
+        }
     }
 
     /// `None`: not known, as for the second input switched off.
     pub fn set_power(&self, line: Line, seen: Option<Seen>) {
         *self.slot(line).lock().unwrap() = seen;
+    }
+
+    pub fn set_input2(&self, reading: Option<PowerState>) {
+        *self.input2.lock().unwrap() = reading;
     }
 
     fn slot(&self, line: Line) -> &Mutex<Option<Seen>> {
@@ -82,7 +91,9 @@ impl Status {
 
     fn power_shown(&self, line: Line) -> Option<Power> {
         let seen = *self.slot(line).lock().unwrap();
-        seen.map(|(state, since)| Power::new(state, since.map(|since| now_ms().saturating_sub(since))))
+        seen.map(|(state, since)| {
+            Power::new(state, since.map(|since| now_ms().saturating_sub(since)))
+        })
     }
 
     pub fn set_telegram(&self, text: impl Into<String>) {
@@ -119,7 +130,14 @@ impl Status {
             let state = api::State {
                 stage,
                 power,
-                mains2: settings.mains2().then(|| Mains2 { power: self.power_shown(Line::Mains2) }),
+                mains2: settings.mains2().then(|| Mains2 {
+                    power: self.power_shown(Line::Mains2),
+                    input: self
+                        .input2
+                        .lock()
+                        .unwrap()
+                        .map(|reading| reading == PowerState::Present),
+                }),
                 link: &link,
                 setup_ap: setup_ap.as_ref(),
                 telegram: &telegram,

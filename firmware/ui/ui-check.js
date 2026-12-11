@@ -640,6 +640,11 @@ async function runMains2() {
   const badge = await page.$eval("#mains2-badge", n => n.className);
   await page.screenshot({ path: OUT + "/mains2-dashboard.png" });
   const onWithTwo = await page.$eval("#mains2-switch", n => n.getAttribute("aria-checked")) === "true";
+  // No mains 1, yet the pin of input 2 has voltage: shown, for checking the wiring.
+  dev.mains2 = { power: { present: false, lasted: "2 хв" }, input: true };
+  await page.waitForFunction(() => document.getElementById("mains2-text").textContent.includes("ВХОДІ"), null, { timeout: 6000 });
+  const wired = [await page.$eval("#mains2-text", n => n.textContent), await page.$eval("#mains2-for", n => n.textContent), await page.$eval("#mains2-badge", n => n.className)];
+  await page.screenshot({ path: OUT + "/mains2-input-only.png" });
   await page.evaluate(() => show("settings"));
   await page.click("#mains2-switch");
   await page.waitForFunction(() => document.getElementById("mains2-msg").textContent === "Мережу 2 вимкнено.", null, { timeout: 15000 });
@@ -650,9 +655,10 @@ async function runMains2() {
   await browser.close();
   const ok = errors.length === 0 && one === "СВІТЛО Є" && hiddenWithOne && offWithOne
     && rows[0] === "МЕРЕЖА 1: НАПРУГА Є" && rows[1] === "МЕРЕЖА 2: НАПРУГИ НЕМАЄ" && badge.includes("alarm")
-    && onWithTwo && posted === "on=" && offAfter && hiddenAfter;
+    && onWithTwo && posted === "on=" && offAfter && hiddenAfter
+    && wired[0] === "МЕРЕЖА 2: НА ВХОДІ НАПРУГА Є" && wired[1] === "без мережі 1 не враховується" && wired[2].includes("online");
   if (!ok) process.exitCode = 1;
-  console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, offWithOne, rows, badge, onWithTwo, posted, offAfter, hiddenAfter, errors }));
+  console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, offWithOne, rows, badge, wired, onWithTwo, posted, offAfter, hiddenAfter, errors }));
 }
 
 /* Home Assistant: defaults shown, the switch saves, the password goes out only when typed. */

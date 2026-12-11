@@ -107,13 +107,20 @@ struct Streak {
 impl Detector {
     /// `confirm_windows` consecutive agreeing windows confirm a state.
     pub fn new(confirm_windows: u32) -> Self {
-        Self { confirm_windows, stable: None, streak: None }
+        Self {
+            confirm_windows,
+            stable: None,
+            streak: None,
+        }
     }
 
     /// Goes on watching from `state`, seen before a planned restart: only a
     /// change is reported, and how long the state before it lasted is unknown.
     pub fn resume(confirm_windows: u32, state: PowerState) -> Self {
-        Self { stable: Some((state, None)), ..Self::new(confirm_windows) }
+        Self {
+            stable: Some((state, None)),
+            ..Self::new(confirm_windows)
+        }
     }
 
     pub fn observe(&mut self, window: PowerState, now_ms: u64) -> Option<PowerEvent> {
@@ -151,7 +158,11 @@ impl Detector {
             Some((_, None)) => Before::Unmeasured,
             Some((_, Some(since))) => Before::Lasted(at_ms.saturating_sub(since)),
         };
-        let event = PowerEvent { state, at_ms, before };
+        let event = PowerEvent {
+            state,
+            at_ms,
+            before,
+        };
         self.stable = Some((state, event.began_ms()));
         self.streak = None;
         event
@@ -162,8 +173,15 @@ impl Detector {
             .streak
             .take()
             .filter(|s| s.state == window)
-            .unwrap_or(Streak { state: window, started_ms: now_ms, windows: 0 });
-        *self.streak.insert(Streak { windows: streak.windows + 1, ..streak })
+            .unwrap_or(Streak {
+                state: window,
+                started_ms: now_ms,
+                windows: 0,
+            });
+        *self.streak.insert(Streak {
+            windows: streak.windows + 1,
+            ..streak
+        })
     }
 }
 
@@ -183,6 +201,11 @@ pub struct Kept {
 pub struct Lines {
     mains: Detector,
     mains2: Option<Detector>,
+    /// What the second input's pin itself says, confirmed the same way but
+    /// on its own: for the page, to check the wiring without the mains.
+    /// Nothing else reads it, so the states and their messages stay as
+    /// they are.
+    input2: Option<Detector>,
 }
 
 impl Lines {
@@ -193,12 +216,25 @@ impl Lines {
             Some(state) => Detector::resume(confirm_windows, state),
             None => Detector::new(confirm_windows),
         };
-        Self { mains: detector(kept.mains), mains2: mains2_fitted.then(|| detector(kept.mains2)) }
+        Self {
+            mains: detector(kept.mains),
+            mains2: mains2_fitted.then(|| detector(kept.mains2)),
+            input2: mains2_fitted.then(|| Detector::new(confirm_windows)),
+        }
+    }
+
+    /// The second input's own confirmed reading, mains or not; `None` when
+    /// it is not watched or not yet confirmed.
+    pub fn input2(&self) -> Option<PowerState> {
+        self.input2.as_ref()?.state()
     }
 
     /// One window of each pin: what changed, mains first.
     pub fn observe(&mut self, windows: [PowerState; 2], now_ms: u64) -> Vec<(Line, PowerEvent)> {
         let [mains_window, mains2_window] = windows;
+        if let Some(input2) = &mut self.input2 {
+            input2.observe(mains2_window, now_ms);
+        }
         let mains = self.mains.observe(mains_window, now_ms);
         let mains_now = match (self.mains.state(), mains_window) {
             (Some(PowerState::Present), PowerState::Present) => Some(PowerState::Present),
@@ -206,9 +242,15 @@ impl Lines {
             // Mains on but this window says otherwise: perhaps an outage beginning.
             _ => None,
         };
-        let mains2 = self.mains2.as_mut().and_then(|detector| step_mains2(detector, mains, mains_now, mains2_window, now_ms));
+        let mains2 = self
+            .mains2
+            .as_mut()
+            .and_then(|detector| step_mains2(detector, mains, mains_now, mains2_window, now_ms));
         let mains = mains.map(|event| (Line::Mains, event));
-        mains.into_iter().chain(mains2.map(|event| (Line::Mains2, event))).collect()
+        mains
+            .into_iter()
+            .chain(mains2.map(|event| (Line::Mains2, event)))
+            .collect()
     }
 }
 
@@ -223,8 +265,22 @@ fn step_mains2(
     now_ms: u64,
 ) -> Option<PowerEvent> {
     match (mains, mains_now) {
-        (Some(PowerEvent { state: PowerState::Present, at_ms, .. }), _) => detector.settle(window, at_ms),
-        (Some(PowerEvent { state: PowerState::Absent, at_ms, .. }), _) => detector.settle(PowerState::Absent, at_ms),
+        (
+            Some(PowerEvent {
+                state: PowerState::Present,
+                at_ms,
+                ..
+            }),
+            _,
+        ) => detector.settle(window, at_ms),
+        (
+            Some(PowerEvent {
+                state: PowerState::Absent,
+                at_ms,
+                ..
+            }),
+            _,
+        ) => detector.settle(PowerState::Absent, at_ms),
         (None, Some(PowerState::Present)) => detector.observe(window, now_ms),
         (None, Some(PowerState::Absent)) => detector.settle(PowerState::Absent, now_ms),
         (None, None) => {
@@ -265,7 +321,11 @@ mod tests {
         assert_eq!(feed(&mut d, Present, 0, 2), vec![]);
         assert_eq!(
             d.observe(Present, 200),
-            Some(PowerEvent { state: Present, at_ms: 0, before: Before::StartUp })
+            Some(PowerEvent {
+                state: Present,
+                at_ms: 0,
+                before: Before::StartUp
+            })
         );
     }
 
@@ -281,7 +341,14 @@ mod tests {
         feed(&mut d, Present, 0, 10);
         feed(&mut d, Absent, 1_000, 3);
         let events = feed(&mut d, Present, 5_000, 3);
-        assert_eq!(events, vec![PowerEvent { state: Present, at_ms: 5_000, before: Before::Lasted(4_000) }]);
+        assert_eq!(
+            events,
+            vec![PowerEvent {
+                state: Present,
+                at_ms: 5_000,
+                before: Before::Lasted(4_000)
+            }]
+        );
     }
 
     #[test]
@@ -290,7 +357,14 @@ mod tests {
         let mut d = Detector::new(3);
         feed(&mut d, Absent, 0, 10);
         let events = feed(&mut d, Present, 1_000, 3);
-        assert_eq!(events, vec![PowerEvent { state: Present, at_ms: 1_000, before: Before::Unmeasured }]);
+        assert_eq!(
+            events,
+            vec![PowerEvent {
+                state: Present,
+                at_ms: 1_000,
+                before: Before::Unmeasured
+            }]
+        );
     }
 
     #[test]
@@ -304,7 +378,14 @@ mod tests {
     fn change_during_a_planned_restart_is_reported_without_a_length() {
         let mut d = Detector::resume(3, Present);
         let events = feed(&mut d, Absent, 0, 3);
-        assert_eq!(events, vec![PowerEvent { state: Absent, at_ms: 0, before: Before::Unmeasured }]);
+        assert_eq!(
+            events,
+            vec![PowerEvent {
+                state: Absent,
+                at_ms: 0,
+                before: Before::Unmeasured
+            }]
+        );
     }
 
     #[test]
@@ -332,7 +413,11 @@ mod tests {
         assert_eq!(feed(&mut d, Absent, 800, 2), vec![]);
         assert_eq!(
             d.observe(Absent, 1_000),
-            Some(PowerEvent { state: Absent, at_ms: 800, before: Before::Unmeasured })
+            Some(PowerEvent {
+                state: Absent,
+                at_ms: 800,
+                before: Before::Unmeasured
+            })
         );
     }
 
@@ -347,28 +432,47 @@ mod tests {
     mod lines {
         use super::*;
 
-        const ON: Kept = Kept { mains: None, mains2: None };
+        const ON: Kept = Kept {
+            mains: None,
+            mains2: None,
+        };
 
         /// Feeds `count` windows of `windows`, 100 ms apart from `start_ms`.
-        fn feed(l: &mut Lines, windows: [PowerState; 2], start_ms: u64, count: u64) -> Vec<(Line, PowerEvent)> {
-            (0..count).flat_map(|i| l.observe(windows, start_ms + i * 100)).collect()
+        fn feed(
+            l: &mut Lines,
+            windows: [PowerState; 2],
+            start_ms: u64,
+            count: u64,
+        ) -> Vec<(Line, PowerEvent)> {
+            (0..count)
+                .flat_map(|i| l.observe(windows, start_ms + i * 100))
+                .collect()
         }
 
         fn states(changes: &[(Line, PowerEvent)]) -> Vec<(Line, PowerState)> {
-            changes.iter().map(|&(line, event)| (line, event.state)).collect()
+            changes
+                .iter()
+                .map(|&(line, event)| (line, event.state))
+                .collect()
         }
 
         #[test]
         fn both_are_found_together_at_start_up() {
             let mut l = Lines::new(3, ON, true);
             let changes = feed(&mut l, [Present, Absent], 0, 3);
-            assert_eq!(states(&changes), vec![(Line::Mains, Present), (Line::Mains2, Absent)]);
+            assert_eq!(
+                states(&changes),
+                vec![(Line::Mains, Present), (Line::Mains2, Absent)]
+            );
         }
 
         #[test]
         fn a_second_input_not_built_in_is_not_watched() {
             let mut l = Lines::new(3, ON, false);
-            assert_eq!(states(&feed(&mut l, [Present, Absent], 0, 50)), vec![(Line::Mains, Present)]);
+            assert_eq!(
+                states(&feed(&mut l, [Present, Absent], 0, 50)),
+                vec![(Line::Mains, Present)]
+            );
         }
 
         #[test]
@@ -376,7 +480,17 @@ mod tests {
             let mut l = Lines::new(3, ON, true);
             feed(&mut l, [Present, Present], 0, 5);
             let changes = feed(&mut l, [Present, Absent], 500, 3);
-            assert_eq!(changes, vec![(Line::Mains2, PowerEvent { state: Absent, at_ms: 500, before: Before::Unmeasured })]);
+            assert_eq!(
+                changes,
+                vec![(
+                    Line::Mains2,
+                    PowerEvent {
+                        state: Absent,
+                        at_ms: 500,
+                        before: Before::Unmeasured
+                    }
+                )]
+            );
         }
 
         #[test]
@@ -386,7 +500,10 @@ mod tests {
             feed(&mut l, [Present, Present], 0, 5);
             assert_eq!(feed(&mut l, [Present, Absent], 500, 2), vec![]);
             let changes = feed(&mut l, [Absent, Absent], 700, 3);
-            assert_eq!(states(&changes), vec![(Line::Mains, Absent), (Line::Mains2, Absent)]);
+            assert_eq!(
+                states(&changes),
+                vec![(Line::Mains, Absent), (Line::Mains2, Absent)]
+            );
         }
 
         #[test]
@@ -396,7 +513,10 @@ mod tests {
             // The second input lags a window behind the mains.
             let mut changes = feed(&mut l, [Present, Absent], 500, 1);
             changes.extend(feed(&mut l, [Present, Present], 600, 2));
-            assert_eq!(states(&changes), vec![(Line::Mains, Present), (Line::Mains2, Present)]);
+            assert_eq!(
+                states(&changes),
+                vec![(Line::Mains, Present), (Line::Mains2, Present)]
+            );
         }
 
         #[test]
@@ -413,12 +533,40 @@ mod tests {
         fn started_in_an_outage_the_second_input_has_no_voltage_whatever_its_pin_says() {
             let mut l = Lines::new(3, ON, true);
             let changes = feed(&mut l, [Absent, Present], 0, 3);
-            assert_eq!(states(&changes), vec![(Line::Mains, Absent), (Line::Mains2, Absent)]);
+            assert_eq!(
+                states(&changes),
+                vec![(Line::Mains, Absent), (Line::Mains2, Absent)]
+            );
+        }
+
+        #[test]
+        fn the_second_inputs_own_reading_is_kept_apart_from_its_state() {
+            let mut l = Lines::new(3, ON, true);
+            assert_eq!(l.input2(), None, "nothing confirmed yet");
+            // No mains: the state says no voltage, the pin itself has it.
+            let changes = feed(&mut l, [Absent, Present], 0, 3);
+            assert_eq!(
+                states(&changes),
+                vec![(Line::Mains, Absent), (Line::Mains2, Absent)]
+            );
+            assert_eq!(l.input2(), Some(Present));
+            // Confirmed as the states are: one stray window does not flip it.
+            assert_eq!(feed(&mut l, [Absent, Absent], 300, 2), vec![]);
+            assert_eq!(l.input2(), Some(Present));
+            feed(&mut l, [Absent, Absent], 500, 1);
+            assert_eq!(l.input2(), Some(Absent));
+            assert_eq!(Lines::new(3, ON, false).input2(), None, "not watched");
+            let mut unwatched = Lines::new(3, ON, false);
+            feed(&mut unwatched, [Present, Present], 0, 5);
+            assert_eq!(unwatched.input2(), None);
         }
 
         #[test]
         fn after_a_planned_restart_only_a_change_is_reported() {
-            let kept = Kept { mains: Some(Present), mains2: Some(Absent) };
+            let kept = Kept {
+                mains: Some(Present),
+                mains2: Some(Absent),
+            };
             let mut l = Lines::new(3, kept, true);
             assert_eq!(feed(&mut l, [Present, Absent], 0, 50), vec![]);
         }

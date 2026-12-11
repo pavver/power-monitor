@@ -31,7 +31,10 @@ pub fn spawn(
     // Every board pulls each optocoupler up with its own 100 kΩ (R8, R13):
     // one inside would only add current while the mains is on, and
     // GPIO34–39 have none.
-    let inputs: Inputs = [PinDriver::input(pins.0, Pull::Floating)?, PinDriver::input(pins.1, Pull::Floating)?];
+    let inputs: Inputs = [
+        PinDriver::input(pins.0, Pull::Floating)?,
+        PinDriver::input(pins.1, Pull::Floating)?,
+    ];
     // After a planned restart only a change is news; the start-up is not.
     for (line, state) in [(Line::Mains, kept.mains), (Line::Mains2, kept.mains2)] {
         if let Some(state) = state {
@@ -45,6 +48,7 @@ pub fn spawn(
         for (line, event) in lines.observe(windows, started_ms) {
             tell(line, event, &status, &notices);
         }
+        status.set_input2(lines.input2());
     })?;
     Ok(())
 }
@@ -53,7 +57,10 @@ fn tell(line: Line, event: PowerEvent, status: &Status, notices: &Sender<Notice>
     log::info!("{} {event:?}", line.name());
     status.set_power(line, Some((event.state, event.began_ms())));
     // Nobody listens until the bot is configured; that is fine.
-    let _ = notices.send(Notice::Power { line, state: event.state });
+    let _ = notices.send(Notice::Power {
+        line,
+        state: event.state,
+    });
 }
 
 /// The low samples each pin had in the last window, of `WINDOW_SAMPLES`:

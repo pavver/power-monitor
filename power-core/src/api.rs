@@ -24,7 +24,10 @@ pub struct SetupAp {
 
 impl SetupAp {
     pub fn new(ssid: &'static str) -> Self {
-        Self { ssid, portal: crate::portal::portal_url() }
+        Self {
+            ssid,
+            portal: crate::portal::portal_url(),
+        }
     }
 }
 
@@ -42,9 +45,17 @@ pub fn stage(wifi_saved: bool, bot_saved: bool) -> Stage {
 pub enum Link {
     #[default]
     Idle,
-    Connecting { ssid: String },
-    Connected { ssid: String, ip: String },
-    Failed { ssid: String, reason: String },
+    Connecting {
+        ssid: String,
+    },
+    Connected {
+        ssid: String,
+        ip: String,
+    },
+    Failed {
+        ssid: String,
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -80,7 +91,10 @@ pub struct Power {
 impl Power {
     pub fn new(state: PowerState, lasted_ms: Option<u64>) -> Self {
         let lasted = lasted_ms.map_or_else(|| UNKNOWN.to_string(), format_duration);
-        Self { present: state == PowerState::Present, lasted }
+        Self {
+            present: state == PowerState::Present,
+            lasted,
+        }
     }
 }
 
@@ -89,6 +103,9 @@ impl Power {
 pub struct Mains2 {
     /// `None` until its first state is confirmed.
     pub power: Option<Power>,
+    /// Whether its pin itself has voltage, mains 1 or not (`Lines::input2`):
+    /// for checking the wiring. `None` until confirmed.
+    pub input: Option<bool>,
 }
 
 /// The running firmware.
@@ -131,7 +148,11 @@ mod tests {
     use serde_json::json;
 
     fn net(ssid: &str, rssi: i8) -> Network {
-        Network { ssid: ssid.to_string(), rssi, secure: true }
+        Network {
+            ssid: ssid.to_string(),
+            rssi,
+            secure: true,
+        }
     }
 
     #[test]
@@ -145,7 +166,10 @@ mod tests {
     #[test]
     fn setup_ap_tells_the_page_its_portal_address() {
         let value = serde_json::to_value(SetupAp::new("PowerMonitor-Setup")).unwrap();
-        assert_eq!(value, json!({"ssid": "PowerMonitor-Setup", "portal": "http://192.168.71.1/"}));
+        assert_eq!(
+            value,
+            json!({"ssid": "PowerMonitor-Setup", "portal": "http://192.168.71.1/"})
+        );
     }
 
     #[test]
@@ -156,19 +180,38 @@ mod tests {
 
     #[test]
     fn networks_are_unique_visible_and_strongest_first() {
-        let tidy = tidy_networks(vec![net("A", -80), net("", -30), net("B", -50), net("A", -40), net("C", -90)]);
+        let tidy = tidy_networks(vec![
+            net("A", -80),
+            net("", -30),
+            net("B", -50),
+            net("A", -40),
+            net("C", -90),
+        ]);
         assert_eq!(tidy, vec![net("A", -40), net("B", -50), net("C", -90)]);
     }
 
     #[test]
     fn state_serializes_for_the_page() {
-        let link = Link::Connected { ssid: "Home".to_string(), ip: "192.168.1.5".to_string() };
+        let link = Link::Connected {
+            ssid: "Home".to_string(),
+            ip: "192.168.1.5".to_string(),
+        };
         let messages = Messages::default();
-        let firmware = Firmware { version: "v1".into(), built: "Oct 29 2026".into(), slot: "ota_1".into() };
+        let firmware = Firmware {
+            version: "v1".into(),
+            built: "Oct 29 2026".into(),
+            slot: "ota_1".into(),
+        };
         let state = State {
             stage: Stage::Dashboard,
-            power: Some(Power::new(PowerState::Present, Some(2 * 3_600_000 + 60_000))),
-            mains2: Some(Mains2 { power: Some(Power::new(PowerState::Absent, None)) }),
+            power: Some(Power::new(
+                PowerState::Present,
+                Some(2 * 3_600_000 + 60_000),
+            )),
+            mains2: Some(Mains2 {
+                power: Some(Power::new(PowerState::Absent, None)),
+                input: Some(true),
+            }),
             link: &link,
             setup_ap: None,
             telegram: "ok",
@@ -184,14 +227,26 @@ mod tests {
         let value = serde_json::to_value(&state).unwrap();
         assert_eq!(value["remote"], json!({"phase": "off"}));
         assert_eq!(value["stage"], json!("dashboard"));
-        assert_eq!(value["power"], json!({"present": true, "lasted": "2 год 1 хв"}));
-        assert_eq!(value["mains2"], json!({"power": {"present": false, "lasted": "🤷‍♂️"}}));
+        assert_eq!(
+            value["power"],
+            json!({"present": true, "lasted": "2 год 1 хв"})
+        );
+        assert_eq!(
+            value["mains2"],
+            json!({"power": {"present": false, "lasted": "🤷‍♂️"}, "input": true})
+        );
         assert_eq!(value["mqtt"], json!("вимкнено"));
-        assert_eq!(value["link"], json!({"state": "connected", "ssid": "Home", "ip": "192.168.1.5"}));
+        assert_eq!(
+            value["link"],
+            json!({"state": "connected", "ssid": "Home", "ip": "192.168.1.5"})
+        );
         assert_eq!(value["setup_ap"], json!(null));
         assert_eq!(value["messages"]["device_name"], json!("Дім"));
         assert_eq!(value["password_set"], json!(true));
         assert_eq!(value["thread_id"], json!(7));
-        assert_eq!(value["firmware"], json!({"version": "v1", "built": "Oct 29 2026", "slot": "ota_1"}));
+        assert_eq!(
+            value["firmware"],
+            json!({"version": "v1", "built": "Oct 29 2026", "slot": "ota_1"})
+        );
     }
 }
