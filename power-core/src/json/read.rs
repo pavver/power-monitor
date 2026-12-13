@@ -195,19 +195,7 @@ impl<'a> Reader<'a> {
             let mut utf8 = [0u8; 4];
             let piece: &[u8] = match b {
                 b'"' => break,
-                b'\\' => match self.next()? {
-                    b'u' => self.escaped_char()?.encode_utf8(&mut utf8).as_bytes(),
-                    b'n' => b"\n",
-                    b't' => b"\t",
-                    b'r' => b"\r",
-                    b'b' => b"\x08",
-                    b'f' => b"\x0c",
-                    b @ (b'"' | b'\\' | b'/') => {
-                        utf8[0] = b;
-                        &utf8[..1]
-                    }
-                    _ => return Err(Bad),
-                },
+                b'\\' => self.escape()?.encode_utf8(&mut utf8).as_bytes(),
                 _ => {
                     utf8[0] = b;
                     &utf8[..1]
@@ -224,6 +212,20 @@ impl<'a> Reader<'a> {
         // Too long to keep is still a string, read to its end.
         kept.map(|bytes| String::from_utf8(bytes).map_err(|_| Bad))
             .transpose()
+    }
+
+    /// The character an escape after `\` stands for.
+    fn escape(&mut self) -> Result<char, Bad> {
+        Ok(match self.next()? {
+            b'u' => return self.escaped_char(),
+            b'n' => '\n',
+            b't' => '\t',
+            b'r' => '\r',
+            b'b' => '\x08',
+            b'f' => '\x0c',
+            b @ (b'"' | b'\\' | b'/') => b as char,
+            _ => return Err(Bad),
+        })
     }
 
     /// `\uXXXX`, with the second half of a surrogate pair if one follows.
@@ -356,10 +358,10 @@ mod tests {
 
     #[test]
     fn reads_escapes_and_surrogate_pairs() {
-        let json = r#"{"name": "a\"b\\c\/d\n\tЖ🔋🔋"}"#;
+        let json = r#"{"name": "a\"b\\c\/d\n\t\r\b\fЖ🔋🔋"}"#;
         assert_eq!(
             read(json, 64),
-            Ok(serde_json::json!({"name": "a\"b\\c/d\n\tЖ🔋🔋"}))
+            Ok(serde_json::json!({"name": "a\"b\\c/d\n\t\r\u{8}\u{c}Ж🔋🔋"}))
         );
         // The lowest and highest pairs, and a second half that is not one.
         assert_eq!(

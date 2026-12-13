@@ -267,7 +267,12 @@ fn read_with(
     if ok {
         return if has_result { Ok(()) } else { Err(unclear()) };
     }
-    Err(match status {
+    Err(refusal(status, &description))
+}
+
+/// What Telegram's refusal means for the owner.
+fn refusal(status: u16, description: &str) -> String {
+    match status {
         401 | 404 => "Telegram не приймає токен бота".to_string(),
         400 if description.contains("message thread not found") => {
             "Гілку форуму не знайдено — можливо, її видалено. Оберіть чат заново".to_string()
@@ -279,7 +284,7 @@ fn read_with(
         409 if description.contains("other getUpdates request") => BOT_BUSY.to_string(),
         409 => "У бота ввімкнено webhook — вимкніть його (deleteWebhook)".to_string(),
         _ => format!("Telegram: {description}"),
-    })
+    }
 }
 
 /// Chats and topic names seen so far, the latest of each last.
