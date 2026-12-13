@@ -28,6 +28,8 @@ use std::thread;
 use std::time::Duration;
 
 use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::adc::ADC1;
+use esp_idf_svc::hal::gpio::Pins;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::reset::ResetReason;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
@@ -52,17 +54,64 @@ fn main() -> anyhow::Result<()> {
     let peripherals = Peripherals::take()?;
     let sys_loop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
+    let (settings, status) = load(&nvs)?;
+    let (bms, voltmeter, notices) = watch(peripherals.pins, peripherals.adc1, &settings, &status)?;
+    let network = network::start(
+        peripherals.modem,
+        sys_loop,
+        nvs,
+        settings.clone(),
+        status.clone(),
+        notices,
+    )?;
+    let remote = support(&settings, &status)?;
+    let server = web::start(settings, status, network, bms, voltmeter, remote)?;
+
+    // The work happens in other threads. Returning ends this task and frees
+    // its 16 KB stack, which TLS needs while Bluetooth holds its share; the
+    // server lives on, never dropped.
+    std::mem::forget(server);
+    Ok(())
+}
+
+/// Remote support, and the probation of a freshly updated image, which
+/// watches it among the rest.
+fn support(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<remote::Remote> {
+    let remote = remote::Remote::start(settings.clone(), status.clone())?;
+    ota::probation({
+        let (settings, status, remote) = (settings.clone(), status.clone(), remote.clone());
+        move || health(&settings, &status, &remote)
+    })?;
+    Ok(remote)
+}
+
+/// The saved settings, and the status the panel starts from.
+fn load(nvs: &EspDefaultNvsPartition) -> anyhow::Result<(Arc<Settings>, Arc<Status>)> {
     let settings = Arc::new(Settings::load(nvs.clone())?);
     clock::apply(&settings.time_zone());
     count_quick_boot(&settings)?;
     let status = Arc::new(Status::new(ota::running()));
     status.set_telegram(telegram_at_start(&settings));
+    Ok((settings, status))
+}
 
-    let bms = bms::Bms::start(settings.clone(), keep_bluetooth(&settings)?)?;
-    let (mains1, mains2, battery) = pins::take(peripherals.pins);
-    let voltmeter = voltmeter::Voltmeter::new(peripherals.adc1, battery, settings.clone())?;
+/// Starts what watches the mains and the battery, and the notifier that
+/// tells of it; returns the notices' sender for the network's own.
+fn watch(
+    pins: Pins,
+    adc1: ADC1<'static>,
+    settings: &Arc<Settings>,
+    status: &Arc<Status>,
+) -> anyhow::Result<(
+    bms::Bms,
+    voltmeter::Voltmeter,
+    mpsc::Sender<power_core::message::Notice>,
+)> {
+    let bms = bms::Bms::start(settings.clone(), keep_bluetooth(settings)?)?;
+    let (mains1, mains2, battery) = pins::take(pins);
+    let voltmeter = voltmeter::Voltmeter::new(adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
-    let kept = kept_power(&settings)?;
+    let kept = kept_power(settings)?;
     sensor::spawn(
         (mains1, mains2),
         notices.clone(),
@@ -78,26 +127,7 @@ fn main() -> anyhow::Result<()> {
         voltmeter.clone(),
         kept,
     )?;
-    let network = network::start(
-        peripherals.modem,
-        sys_loop,
-        nvs,
-        settings.clone(),
-        status.clone(),
-        notices,
-    )?;
-    let remote = remote::Remote::start(settings.clone(), status.clone())?;
-    ota::probation({
-        let (settings, status, remote) = (settings.clone(), status.clone(), remote.clone());
-        move || health(&settings, &status, &remote)
-    })?;
-    let server = web::start(settings, status, network, bms, voltmeter, remote)?;
-
-    // The work happens in other threads. Returning ends this task and frees
-    // its 16 KB stack, which TLS needs while Bluetooth holds its share; the
-    // server lives on, never dropped.
-    std::mem::forget(server);
-    Ok(())
+    Ok((bms, voltmeter, notices))
 }
 
 /// What the panel says of Telegram before anything is sent.
