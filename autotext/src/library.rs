@@ -9,7 +9,9 @@ use crate::template::MAX_DEPTH;
 pub fn template_name(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 15
-        && text.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+        && text
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
 /// Read-only access to stored templates.
@@ -63,10 +65,19 @@ impl fmt::Display for CallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CallError::Cycle(chain) => {
-                write!(f, "шаблони викликають один одного по колу: {}", chain.join(" → "))
+                write!(
+                    f,
+                    "шаблони викликають один одного по колу: {}",
+                    chain.join(" → ")
+                )
             }
             CallError::TooDeep(chain) => {
-                write!(f, "забагато вкладених викликів: {} (можна {})", chain.join(" → "), MAX_DEPTH)
+                write!(
+                    f,
+                    "забагато вкладених викликів: {} (можна {})",
+                    chain.join(" → "),
+                    MAX_DEPTH
+                )
             }
         }
     }
@@ -131,4 +142,3 @@ fn check_calls_inner(
     }
     Ok(())
 }
-

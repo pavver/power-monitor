@@ -42,9 +42,17 @@ pub enum Trigger {
     /// Fires when the numeric value moves by at least `step` (> 0) from the reference value.
     Step { sensor: String, step: f64 },
     /// Fires when the numeric value falls below `threshold`. Re-arms only above `threshold + hysteresis`.
-    Below { sensor: String, threshold: f64, hysteresis: f64 },
+    Below {
+        sensor: String,
+        threshold: f64,
+        hysteresis: f64,
+    },
     /// Fires when the numeric value rises above `threshold`. Re-arms only below `threshold - hysteresis`.
-    Above { sensor: String, threshold: f64, hysteresis: f64 },
+    Above {
+        sensor: String,
+        threshold: f64,
+        hysteresis: f64,
+    },
     /// Fires at `minute` (0..1439) of the local day once per day. Never before the clock is set.
     At { minute: u16 },
     /// Fires repeatedly every `seconds` while conditions hold.
@@ -88,10 +96,7 @@ pub enum AutomationError {
         error: TemplateError,
     },
     /// A sensor referenced in a condition is unknown.
-    UnknownConditionSensor {
-        condition: String,
-        sensor: String,
-    },
+    UnknownConditionSensor { condition: String, sensor: String },
 }
 
 impl fmt::Display for AutomationError {
@@ -130,13 +135,17 @@ impl Trigger {
     /// What is wrong with the trigger's own numbers.
     fn fault(&self) -> Option<AutomationError> {
         match *self {
-            Trigger::Step { step, .. } if !step.is_finite() || step <= 0.0 => Some(AutomationError::InvalidStep),
+            Trigger::Step { step, .. } if !step.is_finite() || step <= 0.0 => {
+                Some(AutomationError::InvalidStep)
+            }
             Trigger::Below { hysteresis, .. } | Trigger::Above { hysteresis, .. }
                 if !hysteresis.is_finite() || hysteresis < 0.0 =>
             {
                 Some(AutomationError::InvalidHysteresis)
             }
-            Trigger::At { minute } if minute >= 1440 => Some(AutomationError::InvalidMinute(minute)),
+            Trigger::At { minute } if minute >= 1440 => {
+                Some(AutomationError::InvalidMinute(minute))
+            }
             Trigger::Every { seconds: 0 } => Some(AutomationError::ZeroInterval),
             _ => None,
         }
@@ -155,10 +164,16 @@ pub fn validate(a: &Automation, known_value: &dyn Fn(&str) -> bool) -> Result<()
         return Err(AutomationError::UnknownSensor(sensor.to_string()));
     }
     for text in &a.conditions {
-        let bad = |error| AutomationError::BadCondition { condition: text.clone(), error };
+        let bad = |error| AutomationError::BadCondition {
+            condition: text.clone(),
+            error,
+        };
         let name = condition::parse(text).map_err(bad)?.name;
         if !known_value(name) {
-            return Err(AutomationError::UnknownConditionSensor { condition: text.clone(), sensor: name.to_string() });
+            return Err(AutomationError::UnknownConditionSensor {
+                condition: text.clone(),
+                sensor: name.to_string(),
+            });
         }
     }
     Ok(())
@@ -192,11 +207,21 @@ impl Memory {
             Trigger::Change { sensor } => self.changed(value(values, sensor)).is_some(),
             Trigger::Becomes { sensor, value: to } => self
                 .changed(value(values, sensor))
-                .is_some_and(|(before, now)| condition::eq_values(now, to) && !condition::eq_values(&before, to)),
+                .is_some_and(|(before, now)| {
+                    condition::eq_values(now, to) && !condition::eq_values(&before, to)
+                }),
             Trigger::Step { sensor, step } => self.stepped(number(sensor), *step),
-            Trigger::Below { sensor, threshold, hysteresis } => self.fell(number(sensor), *threshold, *hysteresis),
+            Trigger::Below {
+                sensor,
+                threshold,
+                hysteresis,
+            } => self.fell(number(sensor), *threshold, *hysteresis),
             // Rising over a threshold is falling under it, upside down.
-            Trigger::Above { sensor, threshold, hysteresis } => self.fell(number(sensor).map(|v| -v), -threshold, *hysteresis),
+            Trigger::Above {
+                sensor,
+                threshold,
+                hysteresis,
+            } => self.fell(number(sensor).map(|v| -v), -threshold, *hysteresis),
             Trigger::At { minute } => self.at(now.local, *minute),
             Trigger::Every { seconds } => self.every(now.ms, u64::from(*seconds) * 1000, holds),
         }
@@ -206,7 +231,11 @@ impl Memory {
     /// known one; missing values are skipped and the first one is a baseline.
     fn changed<'v>(&mut self, now: Option<&'v str>) -> Option<(String, &'v str)> {
         let now = now?;
-        if self.last.as_deref().is_some_and(|before| condition::eq_values(before, now)) {
+        if self
+            .last
+            .as_deref()
+            .is_some_and(|before| condition::eq_values(before, now))
+        {
             return None;
         }
         Some((self.last.replace(now.to_string())?, now))
@@ -214,7 +243,9 @@ impl Memory {
 
     fn stepped(&mut self, now: Option<f64>, step: f64) -> bool {
         let Some(now) = now else { return false };
-        let moved = self.reference.is_some_and(|reference| (now - reference).abs() >= step);
+        let moved = self
+            .reference
+            .is_some_and(|reference| (now - reference).abs() >= step);
         if moved || self.reference.is_none() {
             self.reference = Some(now);
         }
@@ -281,7 +312,9 @@ impl Engine {
     /// An engine for `count` automations. When the user edits the list the
     /// caller makes a new one; `tick` follows a changed length without panicking.
     pub fn new(count: usize) -> Self {
-        Self { memory: vec![Memory::default(); count] }
+        Self {
+            memory: vec![Memory::default(); count],
+        }
     }
 
     /// Indices of the automations that fire now, in order: the trigger fires
@@ -294,17 +327,25 @@ impl Engine {
             let holds = conditions_hold(&a.conditions, values);
             memory.fires(&a.trigger, now, values, holds) && holds
         });
-        fired.enumerate().filter_map(|(index, fired)| fired.then_some(index)).collect()
+        fired
+            .enumerate()
+            .filter_map(|(index, fired)| fired.then_some(index))
+            .collect()
     }
 }
 
 fn value<'v>(values: Values<'_, 'v>, name: &str) -> Option<&'v str> {
-    values.iter().find(|(key, _)| *key == name).and_then(|(_, value)| *value)
+    values
+        .iter()
+        .find(|(key, _)| *key == name)
+        .and_then(|(_, value)| *value)
 }
 
 /// A condition that does not parse never holds (they are checked on saving).
 fn conditions_hold(conditions: &[String], values: Values) -> bool {
-    conditions.iter().all(|text| condition::parse(text).is_ok_and(|c| c.holds(value(values, c.name))))
+    conditions
+        .iter()
+        .all(|text| condition::parse(text).is_ok_and(|c| c.holds(value(values, c.name))))
 }
 
 #[cfg(test)]
@@ -672,10 +713,7 @@ mod tests {
             Vec::<usize>::new()
         );
         // Minute 600 arrives on day 1: fires!
-        assert_eq!(
-            engine.tick(&autos, timed_now(300, 1, 600), &[]),
-            vec![0]
-        );
+        assert_eq!(engine.tick(&autos, timed_now(300, 1, 600), &[]), vec![0]);
         // Repeated tick at minute 600 on day 1: does not fire again
         assert_eq!(
             engine.tick(&autos, timed_now(400, 1, 600), &[]),
@@ -688,10 +726,7 @@ mod tests {
         );
 
         // Next day at minute 600: fires again!
-        assert_eq!(
-            engine.tick(&autos, timed_now(600, 2, 600), &[]),
-            vec![0]
-        );
+        assert_eq!(engine.tick(&autos, timed_now(600, 2, 600), &[]), vec![0]);
         // Repeated tick: does not fire
         assert_eq!(
             engine.tick(&autos, timed_now(700, 2, 600), &[]),
@@ -716,10 +751,7 @@ mod tests {
         );
 
         // Next day minute 600: fires!
-        assert_eq!(
-            engine.tick(&autos, timed_now(200, 2, 600), &[]),
-            vec![0]
-        );
+        assert_eq!(engine.tick(&autos, timed_now(200, 2, 600), &[]), vec![0]);
     }
 
     #[test]
@@ -791,14 +823,8 @@ mod tests {
 
         // Starts timer at ms = 0, first firing due at 5000
         assert_eq!(engine.tick(&autos, dummy_now(0), &[]), Vec::<usize>::new());
-        assert_eq!(
-            engine.tick(&autos, dummy_now(5000), &[]),
-            vec![0]
-        );
-        assert_eq!(
-            engine.tick(&autos, dummy_now(10000), &[]),
-            vec![0]
-        );
+        assert_eq!(engine.tick(&autos, dummy_now(5000), &[]), vec![0]);
+        assert_eq!(engine.tick(&autos, dummy_now(10000), &[]), vec![0]);
     }
 
     #[test]
@@ -962,7 +988,10 @@ mod tests {
             action: Action::Send,
             text: "t".into(),
         };
-        assert_eq!(validate(&a, &known), Err(AutomationError::InvalidHysteresis));
+        assert_eq!(
+            validate(&a, &known),
+            Err(AutomationError::InvalidHysteresis)
+        );
 
         // Minute >= 1440
         let a = Automation {
@@ -971,7 +1000,10 @@ mod tests {
             action: Action::Send,
             text: "t".into(),
         };
-        assert_eq!(validate(&a, &known), Err(AutomationError::InvalidMinute(1440)));
+        assert_eq!(
+            validate(&a, &known),
+            Err(AutomationError::InvalidMinute(1440))
+        );
 
         // Seconds == 0
         let a = Automation {
@@ -1030,7 +1062,9 @@ mod tests {
         assert!(!AutomationError::InvalidHysteresis.to_string().is_empty());
         assert!(!AutomationError::ZeroInterval.to_string().is_empty());
         assert!(!AutomationError::InvalidMinute(1500).to_string().is_empty());
-        assert!(!AutomationError::UnknownSensor("x".into()).to_string().is_empty());
+        assert!(!AutomationError::UnknownSensor("x".into())
+            .to_string()
+            .is_empty());
         assert!(!AutomationError::UnknownConditionSensor {
             condition: "x=1".into(),
             sensor: "x".into(),

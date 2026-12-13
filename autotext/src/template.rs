@@ -61,12 +61,24 @@ impl fmt::Display for TemplateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TemplateError::TooLong => f.write_str("текст довший за 256 символів"),
-            TemplateError::TooBig => f.write_str("текст займає понад 512 байтів (емодзі — по 4 байти)"),
-            TemplateError::NotHere(name) => write!(f, "змінна {{{name}}} у цьому тексті недоступна"),
-            TemplateError::Unknown => f.write_str("невідома змінна — ті, що є, перелічені під текстом"),
-            TemplateError::Unclosed => f.write_str("умовний фрагмент {змінна?текст} не закрито дужкою }"),
-            TemplateError::Blank => f.write_str("цей текст не можна залишити порожнім — ним перевіряється бот"),
-            TemplateError::NotANumber => f.write_str("у порівнянні після <, >, <=, >= має бути число"),
+            TemplateError::TooBig => {
+                f.write_str("текст займає понад 512 байтів (емодзі — по 4 байти)")
+            }
+            TemplateError::NotHere(name) => {
+                write!(f, "змінна {{{name}}} у цьому тексті недоступна")
+            }
+            TemplateError::Unknown => {
+                f.write_str("невідома змінна — ті, що є, перелічені під текстом")
+            }
+            TemplateError::Unclosed => {
+                f.write_str("умовний фрагмент {змінна?текст} не закрито дужкою }")
+            }
+            TemplateError::Blank => {
+                f.write_str("цей текст не можна залишити порожнім — ним перевіряється бот")
+            }
+            TemplateError::NotANumber => {
+                f.write_str("у порівнянні після <, >, <=, >= має бути число")
+            }
             TemplateError::NoTemplate => f.write_str("шаблону з такою назвою немає"),
             TemplateError::BadTemplateName => {
                 f.write_str("назва шаблону — латинські малі літери, цифри та _, до 15 символів")
@@ -145,7 +157,12 @@ fn render_depth(
     depth: usize,
     out: &mut dyn fmt::Write,
 ) -> fmt::Result {
-    let value = |name: &str| values.iter().find(|(key, _)| *key == name).map(|(_, value)| *value);
+    let value = |name: &str| {
+        values
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| *value)
+    };
     let mut result = Ok(());
     walk(
         template,
@@ -158,11 +175,10 @@ fn render_depth(
                 Event::Value(name) => match value(name) {
                     Some(Some(val)) => out.write_str(val),
                     Some(None) => out.write_str(UNKNOWN),
-                    None => {
-                        out.write_char('{')
-                            .and_then(|()| out.write_str(name))
-                            .and_then(|()| out.write_char('}'))
-                    }
+                    None => out
+                        .write_char('{')
+                        .and_then(|()| out.write_str(name))
+                        .and_then(|()| out.write_char('}')),
                 },
                 Event::Call(name) => {
                     if depth >= MAX_DEPTH {
@@ -196,7 +212,11 @@ fn render_depth(
 /// Fills the placeholders named in `values`, a missing (`None`) value as a
 /// shrug, and keeps the sections whose value is there; unnamed placeholders
 /// stay as written. Writes directly to `out`.
-pub fn render_to(template: &str, values: &[(&str, Option<&str>)], out: &mut dyn fmt::Write) -> fmt::Result {
+pub fn render_to(
+    template: &str,
+    values: &[(&str, Option<&str>)],
+    out: &mut dyn fmt::Write,
+) -> fmt::Result {
     render_with(template, values, &NoTemplates, out)
 }
 
@@ -277,7 +297,15 @@ pub fn uses(template: &str, wanted: &dyn Fn(&str) -> bool) -> bool {
 
 /// Runs `on` for every `{@name}` in `template`, entering every section.
 pub(crate) fn each_call<'a>(template: &'a str, on: &mut dyn FnMut(&'a str)) {
-    walk(template, &mut |event| if let Event::Call(name) = event { on(name) }, &mut |_| true);
+    walk(
+        template,
+        &mut |event| {
+            if let Event::Call(name) = event {
+                on(name)
+            }
+        },
+        &mut |_| true,
+    );
 }
 
 enum Event<'a> {
@@ -365,7 +393,9 @@ fn walk_until<'a>(
                 }
             }
         }
-        if let Some((name, tail)) = condition::name_at(after).and_then(|(name, tail)| Some((name, tail.strip_prefix('}')?))) {
+        if let Some((name, tail)) =
+            condition::name_at(after).and_then(|(name, tail)| Some((name, tail.strip_prefix('}')?)))
+        {
             if active {
                 on(Event::Value(name));
             }
@@ -414,7 +444,11 @@ fn section_start(after: &str) -> Option<(Result<Condition<'_>, TemplateError>, &
 mod tests {
     use super::*;
 
-    const VALUES: [(&str, Option<&str>); 3] = [("name", Some("Дім")), ("duration", Some("5 хв")), ("level", Some("84"))];
+    const VALUES: [(&str, Option<&str>); 3] = [
+        ("name", Some("Дім")),
+        ("duration", Some("5 хв")),
+        ("level", Some("84")),
+    ];
 
     #[test]
     fn render_to_writes_to_output() {
@@ -443,18 +477,31 @@ mod tests {
             let _ = validate(&template, &|_| None, &|_| false);
             render(&template, &VALUES);
         }
-        assert!(start.elapsed() < std::time::Duration::from_millis(200), "{:?}", start.elapsed());
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(200),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[test]
     fn fills_placeholders() {
-        assert_eq!(render("{name}: {duration}, {name}", &VALUES), "Дім: 5 хв, Дім");
+        assert_eq!(
+            render("{name}: {duration}, {name}", &VALUES),
+            "Дім: 5 хв, Дім"
+        );
         assert_eq!(render("🔋 {level}%", &VALUES), "🔋 84%");
     }
 
     #[test]
     fn inserted_values_are_not_expanded_again() {
-        assert_eq!(render("{name}", &[("name", Some("{duration}")), ("duration", Some("5 хв"))]), "{duration}");
+        assert_eq!(
+            render(
+                "{name}",
+                &[("name", Some("{duration}")), ("duration", Some("5 хв"))]
+            ),
+            "{duration}"
+        );
     }
 
     #[test]
@@ -466,12 +513,18 @@ mod tests {
 
     #[test]
     fn section_shows_when_its_value_is_known() {
-        assert_eq!(render("Є.{duration?\nНе було {duration}.}", &VALUES), "Є.\nНе було 5 хв.");
+        assert_eq!(
+            render("Є.{duration?\nНе було {duration}.}", &VALUES),
+            "Є.\nНе було 5 хв."
+        );
     }
 
     #[test]
     fn section_disappears_when_its_value_is_missing() {
-        assert_eq!(render("Є.{duration?\nНе було {duration}.}", &UNMEASURED), "Є.");
+        assert_eq!(
+            render("Є.{duration?\nНе було {duration}.}", &UNMEASURED),
+            "Є."
+        );
         assert_eq!(render("{name}{duration? ({duration})}", &UNMEASURED), "Дім");
     }
 
@@ -482,7 +535,10 @@ mod tests {
 
     #[test]
     fn backslash_n_is_a_line_break() {
-        assert_eq!(render("Є.{duration?\\nНе було {duration}.}", &VALUES), "Є.\nНе було 5 хв.");
+        assert_eq!(
+            render("Є.{duration?\\nНе було {duration}.}", &VALUES),
+            "Є.\nНе було 5 хв."
+        );
         assert_eq!(render("a\\nb", &VALUES), "a\nb");
     }
 
@@ -502,7 +558,10 @@ mod tests {
     fn negated_section_shows_only_when_its_value_is_missing() {
         let text = "{level?{level}%}{!level?{duration?{duration}}}";
         assert_eq!(render(text, &VALUES), "84%");
-        assert_eq!(render(text, &[("level", None), ("duration", Some("5 хв"))]), "5 хв");
+        assert_eq!(
+            render(text, &[("level", None), ("duration", Some("5 хв"))]),
+            "5 хв"
+        );
         assert_eq!(render(text, &[("level", None), ("duration", None)]), "");
     }
 
@@ -514,15 +573,24 @@ mod tests {
 
     #[test]
     fn rejects_an_unclosed_section() {
-        assert_eq!(validate("{duration?Не було {duration}.", &|_| None, &|_| false), Err(TemplateError::Unclosed));
+        assert_eq!(
+            validate("{duration?Не було {duration}.", &|_| None, &|_| false),
+            Err(TemplateError::Unclosed)
+        );
     }
 
     #[test]
     fn rejects_long_text() {
-        assert_eq!(validate(&"я".repeat(257), &|_| None, &|_| false), Err(TemplateError::TooLong));
+        assert_eq!(
+            validate(&"я".repeat(257), &|_| None, &|_| false),
+            Err(TemplateError::TooLong)
+        );
         assert_eq!(validate(&"я".repeat(256), &|_| None, &|_| false), Ok(()));
         // 4 bytes each: 128 fit in 512 bytes, 129 do not.
-        assert_eq!(validate(&"🔋".repeat(129), &|_| None, &|_| false), Err(TemplateError::TooBig));
+        assert_eq!(
+            validate(&"🔋".repeat(129), &|_| None, &|_| false),
+            Err(TemplateError::TooBig)
+        );
         assert_eq!(validate(&"🔋".repeat(128), &|_| None, &|_| false), Ok(()));
     }
 
@@ -544,7 +612,10 @@ mod tests {
         assert_eq!(render(template, &[("soc", Some("20"))]), "не більше 20");
         assert_eq!(render(template, &[("soc", Some("50"))]), "");
         assert_eq!(render(template, &[("soc", Some("80"))]), "не менше 80");
-        assert_eq!(render(template, &[("soc", Some("81"))]), "багатоне менше 80");
+        assert_eq!(
+            render(template, &[("soc", Some("81"))]),
+            "багатоне менше 80"
+        );
 
         // Decimals and negative numbers
         let temp_tpl = "{temp<-5.5?дуже холодно}{temp>=-1.5?тепло}";
@@ -600,33 +671,84 @@ mod tests {
     #[test]
     fn nesting_condition_sections() {
         let tpl = "{mains=on?Мережа: {soc<20?Батарея розряджена ({soc}%)}}{!mains=on?Без мережі}";
-        assert_eq!(render(tpl, &[("mains", Some("on")), ("soc", Some("15"))]), "Мережа: Батарея розряджена (15%)");
-        assert_eq!(render(tpl, &[("mains", Some("on")), ("soc", Some("80"))]), "Мережа: ");
-        assert_eq!(render(tpl, &[("mains", Some("off")), ("soc", Some("80"))]), "Без мережі");
+        assert_eq!(
+            render(tpl, &[("mains", Some("on")), ("soc", Some("15"))]),
+            "Мережа: Батарея розряджена (15%)"
+        );
+        assert_eq!(
+            render(tpl, &[("mains", Some("on")), ("soc", Some("80"))]),
+            "Мережа: "
+        );
+        assert_eq!(
+            render(tpl, &[("mains", Some("off")), ("soc", Some("80"))]),
+            "Без мережі"
+        );
 
         let tpl2 = "{mains=on?{soc<20?А}{soc>=20?Б}}{!mains=on?В}";
-        assert_eq!(render(tpl2, &[("mains", Some("on")), ("soc", Some("10"))]), "А");
-        assert_eq!(render(tpl2, &[("mains", Some("on")), ("soc", Some("50"))]), "Б");
-        assert_eq!(render(tpl2, &[("mains", Some("off")), ("soc", Some("50"))]), "В");
+        assert_eq!(
+            render(tpl2, &[("mains", Some("on")), ("soc", Some("10"))]),
+            "А"
+        );
+        assert_eq!(
+            render(tpl2, &[("mains", Some("on")), ("soc", Some("50"))]),
+            "Б"
+        );
+        assert_eq!(
+            render(tpl2, &[("mains", Some("off")), ("soc", Some("50"))]),
+            "В"
+        );
     }
 
     #[test]
     fn bad_numbers_report_not_a_number() {
-        assert_eq!(validate("{x<abc?…}", &|_| None, &|_| false), Err(TemplateError::NotANumber));
-        assert_eq!(validate("{x<?…}", &|_| None, &|_| false), Err(TemplateError::NotANumber));
-        assert_eq!(validate("{x<=xyz?…}", &|_| None, &|_| false), Err(TemplateError::NotANumber));
-        assert_eq!(validate("{x>bad?…}", &|_| None, &|_| false), Err(TemplateError::NotANumber));
-        assert_eq!(validate("{x>=bad?…}", &|_| None, &|_| false), Err(TemplateError::NotANumber));
-        assert_eq!(TemplateError::NotANumber.to_string(), "у порівнянні після <, >, <=, >= має бути число");
+        assert_eq!(
+            validate("{x<abc?…}", &|_| None, &|_| false),
+            Err(TemplateError::NotANumber)
+        );
+        assert_eq!(
+            validate("{x<?…}", &|_| None, &|_| false),
+            Err(TemplateError::NotANumber)
+        );
+        assert_eq!(
+            validate("{x<=xyz?…}", &|_| None, &|_| false),
+            Err(TemplateError::NotANumber)
+        );
+        assert_eq!(
+            validate("{x>bad?…}", &|_| None, &|_| false),
+            Err(TemplateError::NotANumber)
+        );
+        assert_eq!(
+            validate("{x>=bad?…}", &|_| None, &|_| false),
+            Err(TemplateError::NotANumber)
+        );
+        assert_eq!(
+            TemplateError::NotANumber.to_string(),
+            "у порівнянні після <, >, <=, >= має бути число"
+        );
     }
 
     #[test]
     fn unknown_name_in_condition() {
-        let check = |name: &str| if name == "known" { None } else { Some(TemplateError::Unknown) };
+        let check = |name: &str| {
+            if name == "known" {
+                None
+            } else {
+                Some(TemplateError::Unknown)
+            }
+        };
         assert_eq!(validate("{known<20?…}", &check, &|_| false), Ok(()));
-        assert_eq!(validate("{unknown<20?…}", &check, &|_| false), Err(TemplateError::Unknown));
-        assert_eq!(validate("{!unknown=on?…}", &check, &|_| false), Err(TemplateError::Unknown));
-        assert_eq!(validate("{unknown?…}", &check, &|_| false), Err(TemplateError::Unknown));
+        assert_eq!(
+            validate("{unknown<20?…}", &check, &|_| false),
+            Err(TemplateError::Unknown)
+        );
+        assert_eq!(
+            validate("{!unknown=on?…}", &check, &|_| false),
+            Err(TemplateError::Unknown)
+        );
+        assert_eq!(
+            validate("{unknown?…}", &check, &|_| false),
+            Err(TemplateError::Unknown)
+        );
     }
 
     #[test]
@@ -736,12 +858,27 @@ mod tests {
     fn validate_no_template_and_bad_template_name() {
         let has = |n: &str| n == "known_tpl";
         assert_eq!(validate("{@known_tpl}", &|_| None, &has), Ok(()));
-        assert_eq!(validate("{@missing}", &|_| None, &has), Err(TemplateError::NoTemplate));
-        assert_eq!(TemplateError::NoTemplate.to_string(), "шаблону з такою назвою немає");
+        assert_eq!(
+            validate("{@missing}", &|_| None, &has),
+            Err(TemplateError::NoTemplate)
+        );
+        assert_eq!(
+            TemplateError::NoTemplate.to_string(),
+            "шаблону з такою назвою немає"
+        );
 
-        assert_eq!(validate("{@Bad-Name}", &|_| None, &has), Err(TemplateError::BadTemplateName));
-        assert_eq!(validate("{@toolongname12345678}", &|_| None, &has), Err(TemplateError::BadTemplateName));
-        assert_eq!(validate("{@}", &|_| None, &has), Err(TemplateError::BadTemplateName));
+        assert_eq!(
+            validate("{@Bad-Name}", &|_| None, &has),
+            Err(TemplateError::BadTemplateName)
+        );
+        assert_eq!(
+            validate("{@toolongname12345678}", &|_| None, &has),
+            Err(TemplateError::BadTemplateName)
+        );
+        assert_eq!(
+            validate("{@}", &|_| None, &has),
+            Err(TemplateError::BadTemplateName)
+        );
         assert_eq!(
             TemplateError::BadTemplateName.to_string(),
             "назва шаблону — латинські малі літери, цифри та _, до 15 символів"
@@ -753,25 +890,35 @@ mod tests {
         // Direct self-call
         let err = check_calls("a", "{@a}", &NoTemplates);
         assert_eq!(err, Err(CallError::Cycle(vec!["a".into(), "a".into()])));
-        assert_eq!(err.unwrap_err().to_string(), "шаблони викликають один одного по колу: a → a");
+        assert_eq!(
+            err.unwrap_err().to_string(),
+            "шаблони викликають один одного по колу: a → a"
+        );
 
         // a -> b -> a cycle
         let lib_cycle = [("b", "{@a}")];
         let err_cycle = check_calls("a", "{@b}", &lib_cycle);
-        assert_eq!(err_cycle, Err(CallError::Cycle(vec!["a".into(), "b".into(), "a".into()])));
-        assert_eq!(err_cycle.unwrap_err().to_string(), "шаблони викликають один одного по колу: a → b → a");
+        assert_eq!(
+            err_cycle,
+            Err(CallError::Cycle(vec!["a".into(), "b".into(), "a".into()]))
+        );
+        assert_eq!(
+            err_cycle.unwrap_err().to_string(),
+            "шаблони викликають один одного по колу: a → b → a"
+        );
 
         // Chain too deep: a -> b -> c -> d -> e (5 templates > MAX_DEPTH of 4)
-        let lib_deep = [
-            ("b", "{@c}"),
-            ("c", "{@d}"),
-            ("d", "{@e}"),
-            ("e", "leaf"),
-        ];
+        let lib_deep = [("b", "{@c}"), ("c", "{@d}"), ("d", "{@e}"), ("e", "leaf")];
         let err_deep = check_calls("a", "{@b}", &lib_deep);
         assert_eq!(
             err_deep,
-            Err(CallError::TooDeep(vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into()]))
+            Err(CallError::TooDeep(vec![
+                "a".into(),
+                "b".into(),
+                "c".into(),
+                "d".into(),
+                "e".into()
+            ]))
         );
         assert_eq!(
             err_deep.unwrap_err().to_string(),
@@ -779,21 +926,17 @@ mod tests {
         );
 
         // Diamond: a calls b and c, both call d (OK!)
-        let lib_diamond = [
-            ("b", "{@d}"),
-            ("c", "{@d}"),
-            ("d", "leaf"),
-        ];
+        let lib_diamond = [("b", "{@d}"), ("c", "{@d}"), ("d", "leaf")];
         assert_eq!(check_calls("a", "{@b} {@c}", &lib_diamond), Ok(()));
 
         // Replacing text of an existing template that would close a cycle is caught
-        let lib_existing = [
-            ("a", "leaf"),
-            ("b", "{@a}"),
-        ];
+        let lib_existing = [("a", "leaf"), ("b", "{@a}")];
         // Replacing "a" with "{@b}" closes the cycle: a -> b -> a
         let err_replace = check_calls("a", "{@b}", &lib_existing);
-        assert_eq!(err_replace, Err(CallError::Cycle(vec!["a".into(), "b".into(), "a".into()])));
+        assert_eq!(
+            err_replace,
+            Err(CallError::Cycle(vec!["a".into(), "b".into(), "a".into()]))
+        );
 
         // Message text (depth 0, name = "")
         assert_eq!(check_calls("", "{@b} {@c}", &lib_diamond), Ok(()));
@@ -807,13 +950,20 @@ mod tests {
         let err_msg_deep = check_calls("", "{@b}", &lib_msg_deep);
         assert_eq!(
             err_msg_deep,
-            Err(CallError::TooDeep(vec!["b".into(), "c".into(), "d".into(), "e".into(), "f".into()]))
+            Err(CallError::TooDeep(vec![
+                "b".into(),
+                "c".into(),
+                "d".into(),
+                "e".into(),
+                "f".into()
+            ]))
         );
     }
 
     #[test]
     fn calls_iterator_finds_all_calls_including_sections() {
-        let tpl = "Start {@battery} mid {bms_soc?{@details}} end {!mains?{@warning}} {@bad-name} {@}";
+        let tpl =
+            "Start {@battery} mid {bms_soc?{@details}} end {!mains?{@warning}} {@bad-name} {@}";
         let found: Vec<&str> = calls(tpl);
         assert_eq!(found, vec!["battery", "details", "warning"]);
     }
@@ -831,10 +981,7 @@ mod tests {
         assert!(!uses_with("{@battery}", &NoTemplates, &|n| n == "bms_soc"));
 
         // Nested uses
-        let nested_lib = [
-            ("outer", "{@inner}"),
-            ("inner", "{secret}"),
-        ];
+        let nested_lib = [("outer", "{@inner}"), ("inner", "{secret}")];
         assert!(uses_with("{@outer}", &nested_lib, &|n| n == "secret"));
         assert!(!uses_with("{@outer}", &nested_lib, &|n| n == "other"));
     }

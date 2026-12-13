@@ -27,8 +27,14 @@ pub enum Test<'a> {
 
 /// The name `text` starts with and the text after it.
 pub fn name_at(text: &str) -> Option<(&str, &str)> {
-    let (name, tail) = text.split_at(text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(text.len()));
-    name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic()).then_some((name, tail))
+    let (name, tail) = text.split_at(
+        text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(text.len()),
+    );
+    name.bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic())
+        .then_some((name, tail))
 }
 
 /// Parses a condition like "name", "!name", "name=on", "name!=on", "bms_soc<20", "x>=-1.5", "!mains=on".
@@ -60,7 +66,11 @@ pub fn parse(text: &str) -> Result<Condition<'_>, TemplateError> {
         return Err(TemplateError::Unknown);
     };
 
-    Ok(Condition { name, test, negated })
+    Ok(Condition {
+        name,
+        test,
+        negated,
+    })
 }
 
 fn parse_number(s: &str) -> Result<f64, TemplateError> {
@@ -123,18 +133,102 @@ mod tests {
 
     #[test]
     fn parses_various_conditions() {
-        assert_eq!(parse("name"), Ok(Condition { name: "name", test: Test::Known, negated: false }));
-        assert_eq!(parse("!name"), Ok(Condition { name: "name", test: Test::Known, negated: true }));
-        assert_eq!(parse("name=on"), Ok(Condition { name: "name", test: Test::Eq("on"), negated: false }));
-        assert_eq!(parse("!name=on"), Ok(Condition { name: "name", test: Test::Eq("on"), negated: true }));
-        assert_eq!(parse("name!=on"), Ok(Condition { name: "name", test: Test::Ne("on"), negated: false }));
-        assert_eq!(parse("!name!=on"), Ok(Condition { name: "name", test: Test::Ne("on"), negated: true }));
-        assert_eq!(parse("bms_soc<20"), Ok(Condition { name: "bms_soc", test: Test::Lt(20.0), negated: false }));
-        assert_eq!(parse("bms_soc<=20"), Ok(Condition { name: "bms_soc", test: Test::Le(20.0), negated: false }));
-        assert_eq!(parse("x>10"), Ok(Condition { name: "x", test: Test::Gt(10.0), negated: false }));
-        assert_eq!(parse("x>=-1.5"), Ok(Condition { name: "x", test: Test::Ge(-1.5), negated: false }));
-        assert_eq!(parse("name="), Ok(Condition { name: "name", test: Test::Eq(""), negated: false }));
-        assert_eq!(parse("name!="), Ok(Condition { name: "name", test: Test::Ne(""), negated: false }));
+        assert_eq!(
+            parse("name"),
+            Ok(Condition {
+                name: "name",
+                test: Test::Known,
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("!name"),
+            Ok(Condition {
+                name: "name",
+                test: Test::Known,
+                negated: true
+            })
+        );
+        assert_eq!(
+            parse("name=on"),
+            Ok(Condition {
+                name: "name",
+                test: Test::Eq("on"),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("!name=on"),
+            Ok(Condition {
+                name: "name",
+                test: Test::Eq("on"),
+                negated: true
+            })
+        );
+        assert_eq!(
+            parse("name!=on"),
+            Ok(Condition {
+                name: "name",
+                test: Test::Ne("on"),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("!name!=on"),
+            Ok(Condition {
+                name: "name",
+                test: Test::Ne("on"),
+                negated: true
+            })
+        );
+        assert_eq!(
+            parse("bms_soc<20"),
+            Ok(Condition {
+                name: "bms_soc",
+                test: Test::Lt(20.0),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("bms_soc<=20"),
+            Ok(Condition {
+                name: "bms_soc",
+                test: Test::Le(20.0),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("x>10"),
+            Ok(Condition {
+                name: "x",
+                test: Test::Gt(10.0),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("x>=-1.5"),
+            Ok(Condition {
+                name: "x",
+                test: Test::Ge(-1.5),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("name="),
+            Ok(Condition {
+                name: "name",
+                test: Test::Eq(""),
+                negated: false
+            })
+        );
+        assert_eq!(
+            parse("name!="),
+            Ok(Condition {
+                name: "name",
+                test: Test::Ne(""),
+                negated: false
+            })
+        );
     }
 
     #[test]
