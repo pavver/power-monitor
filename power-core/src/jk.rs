@@ -165,23 +165,28 @@ pub const VARIABLES: [&str; 5] = [
     "bms_power",
 ];
 
-/// A current weaker than this is the sensor's noise, not a load or a
-/// charge: an idle battery would otherwise "last" for months.
-const MIN_CURRENT_MA: i32 = 100;
+/// Below this power, either way, the battery idles: its current is the
+/// BMS's own and noise, too small for a forecast or for a line of its own.
+const IDLE_MW: u32 = 20_000;
 
 impl Reading {
     /// How long what is left lasts at the current draw; `None` unless the
     /// battery is discharging.
     pub fn runtime_ms(&self) -> Option<u64> {
-        (self.current_ma <= -MIN_CURRENT_MA).then(|| self.ms_at_current(self.remaining_mah))
+        (!self.is_idle() && self.current_ma < 0).then(|| self.ms_at_current(self.remaining_mah))
     }
 
     /// How long until full at the current charge; `None` unless the battery
     /// is charging and not full yet.
     pub fn charge_time_ms(&self) -> Option<u64> {
         let missing_mah = self.capacity_mah.saturating_sub(self.remaining_mah);
-        (self.current_ma >= MIN_CURRENT_MA && missing_mah > 0)
+        (!self.is_idle() && self.current_ma > 0 && missing_mah > 0)
             .then(|| self.ms_at_current(missing_mah))
+    }
+
+    /// Under 20 W either way: neither charging nor discharging to speak of.
+    pub fn is_idle(&self) -> bool {
+        self.power_mw.unsigned_abs() < IDLE_MW
     }
 
     /// Milliseconds `mah` takes at the present current, either way.
@@ -467,7 +472,8 @@ mod tests {
 
     #[test]
     fn charge_time_is_unknown_unless_really_charging_a_battery_not_full() {
-        for current_ma in [-15_000, 0, 99] {
+        // At 52 V, 384 mA is 19.97 W: idle.
+        for current_ma in [-15_000, 0, 384] {
             assert_eq!(
                 discharging(100_000, current_ma).charge_time_ms(),
                 None,
@@ -475,7 +481,7 @@ mod tests {
             );
         }
         assert_eq!(discharging(200_000, 5_000).charge_time_ms(), None, "full");
-        assert!(discharging(100_000, 100).charge_time_ms().is_some());
+        assert!(discharging(100_000, 385).charge_time_ms().is_some());
     }
 
     #[test]
@@ -492,14 +498,14 @@ mod tests {
 
     #[test]
     fn runtime_is_unknown_unless_really_discharging() {
-        // Charging, idle, or a draw too small to tell from the sensor's noise.
-        for current_ma in [15_000, 0, -99] {
+        // Charging, or idle: under 20 W (384 mA at 52 V is 19.97 W).
+        for current_ma in [15_000, 0, -384] {
             assert_eq!(
                 discharging(100_000, current_ma).runtime_ms(),
                 None,
                 "{current_ma}"
             );
         }
-        assert!(discharging(100_000, -100).runtime_ms().is_some());
+        assert!(discharging(100_000, -385).runtime_ms().is_some());
     }
 }

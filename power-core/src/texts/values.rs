@@ -81,7 +81,11 @@ pub fn values(s: &Snapshot) -> Values {
     let (volt, energy, curr, power) = match s.bms {
         Some(bms) => {
             let [_, (_, v), (_, e), (_, c), (_, p)] = bms.values();
-            (Some(v), Some(e), Some(c), Some(p))
+            // An idle battery's current and power say nothing: they are left
+            // out, so the texts show no line for them.
+            let flow = (!bms.is_idle()).then_some((c, p));
+            let (c, p) = flow.unzip();
+            (Some(v), Some(e), c, p)
         }
         None => (None, None, None, None),
     };

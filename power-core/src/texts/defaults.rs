@@ -23,7 +23,7 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     ),
     (
         "load",
-        "{bms_current>0?📈 Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?📉 Розряджається: {bms_current} А ({bms_power} Вт)}{bms_current=0?💤 Без струму}{@runtime}",
+        "{bms_current>0?📈 Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?📉 Розряджається: {bms_current} А ({bms_power} Вт)}{@runtime}",
     ),
     (
         "update_time",
@@ -361,14 +361,33 @@ mod tests {
     }
 
     #[test]
-    fn no_forecast_for_a_current_too_small_to_tell_from_noise() {
-        let idle = jk::Reading {
-            current_ma: -50,
-            power_mw: -2_500,
+    fn under_20_watts_either_way_is_idle_no_current_and_no_forecast() {
+        for (current_ma, power_mw) in [(-50, -2_500), (-380, -19_999), (370, 19_999), (0, 0)] {
+            let idle = jk::Reading {
+                current_ma,
+                power_mw,
+                ..DISCHARGING
+            };
+            let rendered = render_status(&discharging_snapshot(&idle, PowerState::Absent, None));
+            assert_eq!(
+                rendered, "Дім: Мережа вимкнена ❌\n🪫 45% (3.05 кВт·год)",
+                "{power_mw} mW"
+            );
+        }
+    }
+
+    #[test]
+    fn from_20_watts_the_current_and_the_forecast_show() {
+        let draw = jk::Reading {
+            current_ma: -400,
+            power_mw: -20_000,
             ..DISCHARGING
         };
-        let rendered = render_status(&discharging_snapshot(&idle, PowerState::Absent, None));
-        assert!(!rendered.contains('⏳'), "{rendered}");
+        let rendered = render_status(&discharging_snapshot(&draw, PowerState::Absent, None));
+        assert!(
+            rendered.ends_with("📉 Розряджається: -0.4 А (-20 Вт)\n⏳ Вистачить на ~6 д 6 год"),
+            "{rendered}"
+        );
     }
 
     #[test]
