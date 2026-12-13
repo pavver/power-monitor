@@ -38,6 +38,11 @@ impl<T> Outbox<T> {
         self.pending.pop_front();
     }
 
+    /// Oldest first.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.pending.iter()
+    }
+
     pub fn len(&self) -> usize {
         self.pending.len()
     }

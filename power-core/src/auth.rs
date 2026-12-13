@@ -1,12 +1,12 @@
 //! Optional password for the web page. Only a salted hash is stored; a
 //! successful login opens a session identified by a random cookie.
 
-use std::collections::VecDeque;
 use std::fmt;
 
 use sha2::{Digest, Sha256};
 
 use crate::form;
+use crate::outbox::Outbox;
 
 const HASH_ROUNDS: u32 = 2_000;
 const COOKIE: &str = "session";
@@ -108,25 +108,20 @@ impl PasswordHash {
 
 /// Open sessions; the oldest is dropped when there are too many.
 pub struct Sessions {
-    tokens: VecDeque<String>,
-    capacity: usize,
+    tokens: Outbox<String>,
 }
 
 impl Sessions {
     pub fn new(capacity: usize) -> Self {
         Self {
-            tokens: VecDeque::with_capacity(capacity),
-            capacity,
+            tokens: Outbox::new(capacity),
         }
     }
 
     /// Opens a session and returns its `Set-Cookie` value.
     pub fn open(&mut self, random: [u8; 16]) -> String {
-        if self.tokens.len() == self.capacity {
-            self.tokens.pop_front();
-        }
         let token = hex(&random);
-        self.tokens.push_back(token.clone());
+        self.tokens.push(token.clone());
         format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict")
     }
 
@@ -142,7 +137,7 @@ impl Sessions {
     }
 
     pub fn close_all(&mut self) {
-        self.tokens.clear();
+        self.tokens.retain(|_| false);
     }
 }
 
