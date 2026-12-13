@@ -6,6 +6,7 @@ pub mod library;
 pub mod migrate;
 pub mod stored;
 pub mod values;
+pub mod view;
 
 pub use defaults::{
     default_automations, default_status_config, default_templates, DEFAULT_TEMPLATES,
@@ -20,3 +21,4 @@ pub use stored::{
     status_config_from_form, status_config_to_form,
 };
 pub use values::{known, values, Snapshot, Values, NAMES};
+pub use view::automation_view;
