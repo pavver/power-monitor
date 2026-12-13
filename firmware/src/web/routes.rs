@@ -104,15 +104,23 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
 
 /// The bot and the message texts.
 pub(super) fn bot(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+    bot_lookup(server, auth)?;
+    bot_settings(server, auth, d)?;
+    messages(server, auth, d)
+}
+
+/// What a token can see, before anything is saved.
+fn bot_lookup(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
     post(server, auth, "/api/bot/check", |body| {
         let username = telegram::bot_username(&token(body)?)?;
         json(&serde_json::json!({ "username": username }))
     })?;
-
     post(server, auth, "/api/bot/chats", |body| {
         json(&telegram::chats(&token(body)?)?)
-    })?;
+    })
+}
 
+fn bot_settings(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/bot", move |body| {
         let bot = Bot::from_form(body).map_err(|e| e.to_string())?;
@@ -121,23 +129,21 @@ pub(super) fn bot(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> any
         dev.settings.save_bot(bot).map_err(|e| e.to_string())?;
         json(&"saved")
     })?;
-
     let dev = d.clone();
     post(server, auth, "/api/bot/forget", move |_| {
         dev.settings.forget_bot().map_err(|e| e.to_string())?;
         json(&"forgotten")
-    })?;
+    })
+}
 
+/// The texts' fields, and a test message with them.
+fn messages(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     // `?field=<key>`, and the text as it is.
     post_text(server, auth, "/api/messages", move |query, text| {
-        dev.settings
-            .save_message_field(query, text)
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
+        saved(dev.settings.save_message_field(query, text))?;
         json(&"saved")
     })?;
-
     let dev = d.clone();
     post(server, auth, "/api/test", move |_| {
         let bot = dev.settings.bot().ok_or("Спершу налаштуйте бота.")?;
@@ -146,12 +152,25 @@ pub(super) fn bot(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> any
     })
 }
 
+/// A settings change: storing it may fail, and so may the change itself.
+fn saved<E1: ToString, E2: ToString>(result: Result<Result<(), E2>, E1>) -> Result<(), String> {
+    result
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// The BMS and the voltage divider.
 pub(super) fn battery(
     server: &mut Server,
     auth: &Arc<Auth>,
     d: &Arc<Device>,
 ) -> anyhow::Result<()> {
+    bms(server, auth, d)?;
+    divider(server, auth, d)
+}
+
+/// The JK BMS over Bluetooth.
+fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     // Asking for the values is what keeps the BMS link up: the battery
     // screen polls this while it is open.
     let dev = d.clone();
@@ -185,8 +204,11 @@ pub(super) fn battery(
         dev.settings.save_battery(None).map_err(|e| e.to_string())?;
         dev.bms.forget();
         json(&"forgotten")
-    })?;
+    })
+}
 
+/// The battery voltage through the divider, and the pack it is read as.
+fn divider(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     get(server, auth, "/api/divider", move || {
         // `noisy`: the pin wanders, as it does with no divider fitted.
@@ -206,15 +228,7 @@ pub(super) fn battery(
     // Both fields empty: no divider fitted. An empty `chemistry`: no pack.
     let dev = d.clone();
     post(server, auth, "/api/divider", move |body| {
-        let fields = form::parse(body);
-        let off = ["top", "bottom"]
-            .iter()
-            .all(|name| form::field(&fields, name).trim().is_empty());
-        let divider = if off {
-            None
-        } else {
-            Some(Divider::from_form(body).map_err(|e| e.to_string())?)
-        };
+        let divider = Divider::from_page(body).map_err(|e| e.to_string())?;
         let pack = Pack::from_form(body).map_err(|e| e.to_string())?;
         dev.settings
             .save_divider(divider)
@@ -264,6 +278,13 @@ pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> 
 
 /// Login, the page password, the firmware and the reset.
 pub(super) fn access(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+    sessions(server, auth)?;
+    password(server, auth)?;
+    firmware(server, auth, d)
+}
+
+/// Logging in and out of the panel.
+fn sessions(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
     let a = auth.clone();
     server.fn_handler::<anyhow::Error, _>("/api/login", Method::Post, move |mut req| {
         let reply = read_body(&mut req, MAX_FORM).and_then(|body| login(&a, &body));
@@ -281,7 +302,11 @@ pub(super) fn access(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> 
             }),
         )
     })?;
+    Ok(())
+}
 
+/// Setting the panel's password, or switching it off.
+fn password(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
     let a = auth.clone();
     post(server, auth, "/api/password", move |body| {
         let password = NewPassword::from_form(body).map_err(|e| e.to_string())?;
@@ -301,8 +326,11 @@ pub(super) fn access(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> 
         a.settings.save_password(None).map_err(|e| e.to_string())?;
         a.sessions.lock().unwrap().close_all();
         json(&"off")
-    })?;
+    })
+}
 
+/// Starting over: a factory reset, or a firmware update.
+fn firmware(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/factory-reset", move |_| {
         dev.settings.factory_reset().map_err(|e| e.to_string())?;

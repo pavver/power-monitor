@@ -178,10 +178,3 @@ fn index(query: &str) -> Result<usize, String> {
         .parse()
         .map_err(|_| "Некоректний індекс.".to_string())
 }
-
-/// A settings change: storing it may fail, and so may the change itself.
-fn saved<E1: ToString, E2: ToString>(result: Result<Result<(), E2>, E1>) -> Result<(), String> {
-    result
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
-}

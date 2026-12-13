@@ -173,6 +173,20 @@ impl Divider {
         bottom_ohm: 10_000,
     };
 
+    /// The page's `top` and `bottom` fields: both empty switch the
+    /// divider off.
+    pub fn from_page(body: &str) -> Result<Option<Self>, SettingsError> {
+        let fields = form::parse(body);
+        let off = ["top", "bottom"]
+            .iter()
+            .all(|name| form::field(&fields, name).trim().is_empty());
+        if off {
+            Ok(None)
+        } else {
+            Self::from_form(body).map(Some)
+        }
+    }
+
     /// Reads `top` and `bottom`, whole ohms.
     pub fn from_form(body: &str) -> Result<Self, SettingsError> {
         let fields = form::parse(body);
@@ -518,6 +532,19 @@ mod tests {
         // 1.53 V on the pin is 52.02 V at the battery.
         assert_eq!(divider.battery_mv(1_530), 52_020);
         assert_eq!(Divider::from_form(&divider.to_form()), Ok(divider));
+    }
+
+    #[test]
+    fn the_page_switches_the_divider_off_with_both_fields_empty() {
+        assert_eq!(Divider::from_page("top=+&bottom="), Ok(None));
+        assert_eq!(
+            Divider::from_page("top=268600&bottom=10000").map(|d| d.map(|d| d.top_ohm())),
+            Ok(Some(268_600))
+        );
+        assert_eq!(
+            Divider::from_page("top=268600&bottom="),
+            Err(SettingsError::Divider)
+        );
     }
 
     #[test]
