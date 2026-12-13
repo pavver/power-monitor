@@ -38,8 +38,8 @@ curl -fsS -H "Authorization: Bearer $(cat ~/.config/power-monitor/build-token)" 
 
 Налаштування для монтажника — поля з назвами змінних збірки малими літерами: `wifi_ssid`,
 `wifi_password`, `bot_token`, `bot_chat_id`, `bot_thread_id`, `page_password`, `time_zone`,
-`mqtt_enabled`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_password`. Неповні дані (наприклад, токен
-без чату) сервер відхиляє з назвою змінної.
+`mqtt_enabled`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_password`, `bms_address`, `bms_name`.
+Неповні дані (наприклад, токен без чату чи назва BMS без адреси) сервер відхиляє з назвою змінної.
 
 Пристроїв, яких не додано, сервер не приймає. Пристрої, що зареєструвалися самі до цієї зміни (зі
 своїм випадковим секретом), працюють як і раніше, але збірки в адмінці не мають.
