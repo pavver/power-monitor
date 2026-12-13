@@ -61,22 +61,29 @@ fn lock() -> std::sync::MutexGuard<'static, Vec<(&'static str, Task, usize)>> {
 /// The name and stack bytes of `task`: ours as spawned, ESP-IDF's from its
 /// configuration; `None` for a task whose stack the configuration does not
 /// set (Wi-Fi, Bluetooth controller). A thread of ours runs as "pthread".
+/// The stacks of tasks ESP-IDF starts, as configured.
+const SYSTEM_STACKS: [(&str, u32); 12] = [
+    ("IDLE0", sys::CONFIG_FREERTOS_IDLE_TASK_STACKSIZE),
+    ("IDLE1", sys::CONFIG_FREERTOS_IDLE_TASK_STACKSIZE),
+    ("ipc0", sys::CONFIG_ESP_IPC_TASK_STACK_SIZE),
+    ("ipc1", sys::CONFIG_ESP_IPC_TASK_STACK_SIZE),
+    ("esp_timer", sys::CONFIG_ESP_TIMER_TASK_STACK_SIZE),
+    ("sys_evt", sys::CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE),
+    ("tiT", sys::CONFIG_LWIP_TCPIP_TASK_STACK_SIZE),
+    ("Tmr Svc", sys::CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH),
+    ("main", sys::CONFIG_ESP_MAIN_TASK_STACK_SIZE),
+    ("nimble_host", sys::CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE),
+    ("httpd", crate::web::STACK as u32),
+    ("mqtt_task", crate::mqtt::STACK as u32),
+];
+
 pub fn describe(task: TaskHandle_t, freertos_name: &str) -> (String, Option<usize>) {
     if let Some((name, _, size)) = lock().iter().find(|(_, t, _)| t.0 == task) {
         return (name.to_string(), Some(*size));
     }
-    let size = match freertos_name {
-        "IDLE0" | "IDLE1" => Some(sys::CONFIG_FREERTOS_IDLE_TASK_STACKSIZE),
-        "ipc0" | "ipc1" => Some(sys::CONFIG_ESP_IPC_TASK_STACK_SIZE),
-        "esp_timer" => Some(sys::CONFIG_ESP_TIMER_TASK_STACK_SIZE),
-        "sys_evt" => Some(sys::CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE),
-        "tiT" => Some(sys::CONFIG_LWIP_TCPIP_TASK_STACK_SIZE),
-        "Tmr Svc" => Some(sys::CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH),
-        "main" => Some(sys::CONFIG_ESP_MAIN_TASK_STACK_SIZE),
-        "nimble_host" => Some(sys::CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE),
-        "httpd" => Some(crate::web::STACK as u32),
-        "mqtt_task" => Some(crate::mqtt::STACK as u32),
-        _ => None,
-    };
+    let size = SYSTEM_STACKS
+        .iter()
+        .find(|(name, _)| *name == freertos_name)
+        .map(|&(_, size)| size);
     (freertos_name.to_string(), size.map(|s| s as usize))
 }
