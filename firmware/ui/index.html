@@ -277,6 +277,14 @@ darkScheme.addEventListener("change", followScheme);
     <h2>Крок 1 · Wi-Fi</h2>
     <p class="muted">Торкніться своєї домашньої мережі й введіть її пароль.</p>
   </div>
+  <div class="card alt hidden" id="saved-wifi-card">
+    <h2>Збережений Wi-Fi</h2>
+    <p class="small muted">Видно лише через віддалену підтримку: щоб вшити цю мережу в прошивку.</p>
+    <div class="list">
+      <div class="item"><span class="k">Мережа</span><span class="v" id="saved-ssid"></span></div>
+      <div class="item"><span class="k">Пароль</span><span class="v" id="saved-password"></span></div>
+    </div>
+  </div>
   <div class="card alt hidden" id="link-card">
     <div class="result"><span class="badge" id="link-badge"></span>
       <div style="flex:1;min-width:0"><b id="link-title"></b><span class="small muted" id="link-text"></span></div></div>
@@ -424,14 +432,6 @@ darkScheme.addEventListener("change", followScheme);
 </section>
 
 <section id="s-settings">
-  <div class="card alt hidden" id="saved-wifi-card">
-    <h2>Збережений Wi-Fi</h2>
-    <p class="small muted">Видно лише через віддалену підтримку: щоб вшити цю мережу в прошивку.</p>
-    <div class="list">
-      <div class="item"><span class="k">Мережа</span><span class="v" id="saved-ssid"></span></div>
-      <div class="item"><span class="k">Пароль</span><span class="v" id="saved-password"></span></div>
-    </div>
-  </div>
   <div class="card" id="mains2-card">
     <h2>Мережа 2</h2>
     <p class="small muted">Другий вхід 220 В (GPIO27), якщо його під'єднано: після ввідного автомата, УЗО чи
@@ -1365,11 +1365,11 @@ function show(name) {
   ["login", "wifi", "move", "bot", "dashboard", "bms", "text", "automation", "settings", "system"].forEach(s => $("s-" + s).classList.toggle("on", s === name));
   renderNav();
   window.scrollTo(0, 0);
-  if (name === "wifi") refreshNetworks();
+  if (name === "wifi") { refreshNetworks(); refreshSavedWifi(); }
   if (name === "bot") refreshChats();
   if (name === "bms") refreshBms();
   if (name === "dashboard") refreshTexts();
-  if (name === "settings") { refreshClock(); refreshMqtt(); refreshSavedWifi(); }
+  if (name === "settings") { refreshClock(); refreshMqtt(); }
   if (name === "system") refreshSystem();
 }
 

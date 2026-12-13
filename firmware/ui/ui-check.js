@@ -667,7 +667,7 @@ async function runMains2() {
   console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, offWithOne, rows, badge, wired, onWithTwo, posted, offAfter, hiddenAfter, errors }));
 }
 
-/* The saved Wi-Fi: shown on the settings screen only through remote support. */
+/* The saved Wi-Fi: shown on the Wi-Fi screen only through remote support. */
 async function runSavedWifi() {
   const browser = await chromium.launch({ executablePath: exe });
   const errors = [];
@@ -681,8 +681,8 @@ async function runSavedWifi() {
     await route(page, dev);
     await page.goto("http://192.168.1.50/");
     await page.waitForSelector("#s-dashboard.on");
-    await page.click('#s-dashboard [data-go="settings"]');
-    await page.waitForSelector("#s-settings.on");
+    await page.click('#s-dashboard [data-go="wifi"]');
+    await page.waitForSelector("#s-wifi.on");
     if (relayed) {
       await page.waitForFunction(() => !document.getElementById("saved-wifi-card").classList.contains("hidden"), null, { timeout: 6000 });
       await page.screenshot({ path: OUT + "/saved-wifi.png" });
