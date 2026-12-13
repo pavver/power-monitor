@@ -205,11 +205,7 @@ impl Memory {
         match trigger {
             Trigger::StartUp => !std::mem::replace(&mut self.started, true),
             Trigger::Change { sensor } => self.changed(value(values, sensor)).is_some(),
-            Trigger::Becomes { sensor, value: to } => self
-                .changed(value(values, sensor))
-                .is_some_and(|(before, now)| {
-                    condition::eq_values(now, to) && !condition::eq_values(&before, to)
-                }),
+            Trigger::Becomes { sensor, value: to } => self.became(value(values, sensor), to),
             Trigger::Step { sensor, step } => self.stepped(number(sensor), *step),
             Trigger::Below {
                 sensor,
@@ -225,6 +221,13 @@ impl Memory {
             Trigger::At { minute } => self.at(now.local, *minute),
             Trigger::Every { seconds } => self.every(now.ms, u64::from(*seconds) * 1000, holds),
         }
+    }
+
+    /// Whether the value changed to `to` from something else.
+    fn became(&mut self, now: Option<&str>, to: &str) -> bool {
+        self.changed(now).is_some_and(|(before, now)| {
+            condition::eq_values(now, to) && !condition::eq_values(&before, to)
+        })
     }
 
     /// The value before and now, when a known value differs from the last

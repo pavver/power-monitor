@@ -48,29 +48,34 @@ pub fn parse(text: &str) -> Result<Condition<'_>, TemplateError> {
     };
     let (name, after_name) = name_at(after_bang).ok_or(TemplateError::Unknown)?;
 
-    let test = if after_name.is_empty() {
-        Test::Known
-    } else if let Some(rhs) = after_name.strip_prefix("!=") {
-        Test::Ne(rhs)
-    } else if let Some(rhs) = after_name.strip_prefix("<=") {
-        Test::Le(parse_number(rhs)?)
-    } else if let Some(rhs) = after_name.strip_prefix(">=") {
-        Test::Ge(parse_number(rhs)?)
-    } else if let Some(rhs) = after_name.strip_prefix('=') {
-        Test::Eq(rhs)
-    } else if let Some(rhs) = after_name.strip_prefix('<') {
-        Test::Lt(parse_number(rhs)?)
-    } else if let Some(rhs) = after_name.strip_prefix('>') {
-        Test::Gt(parse_number(rhs)?)
-    } else {
-        return Err(TemplateError::Unknown);
-    };
+    let test = test_of(after_name)?;
 
     Ok(Condition {
         name,
         test,
         negated,
     })
+}
+
+/// The comparisons, longest sign first: `<=` before `<`.
+const TESTS: [(&str, for<'a> fn(&'a str) -> Result<Test<'a>, TemplateError>); 6] = [
+    ("!=", |rhs| Ok(Test::Ne(rhs))),
+    ("<=", |rhs| Ok(Test::Le(parse_number(rhs)?))),
+    (">=", |rhs| Ok(Test::Ge(parse_number(rhs)?))),
+    ("=", |rhs| Ok(Test::Eq(rhs))),
+    ("<", |rhs| Ok(Test::Lt(parse_number(rhs)?))),
+    (">", |rhs| Ok(Test::Gt(parse_number(rhs)?))),
+];
+
+/// What follows a condition's name: nothing, or a sign and its operand.
+fn test_of(after_name: &str) -> Result<Test<'_>, TemplateError> {
+    if after_name.is_empty() {
+        return Ok(Test::Known);
+    }
+    TESTS
+        .iter()
+        .find_map(|(sign, test)| after_name.strip_prefix(sign).map(test))
+        .unwrap_or(Err(TemplateError::Unknown))
 }
 
 fn parse_number(s: &str) -> Result<f64, TemplateError> {
@@ -119,11 +124,8 @@ impl<'a> Condition<'a> {
             (Test::Gt(rhs), Some(val)) => parse_finite(val).is_some_and(|v| v > rhs),
             (Test::Ge(rhs), Some(val)) => parse_finite(val).is_some_and(|v| v >= rhs),
         };
-        if self.negated {
-            !base
-        } else {
-            base
-        }
+        // `!` turns the answer over.
+        base != self.negated
     }
 }
 
