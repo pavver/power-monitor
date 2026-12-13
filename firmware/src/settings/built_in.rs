@@ -52,7 +52,7 @@ pub(super) fn built_in_preset() -> Preset {
 macro_rules! built_in_vars {
     ($($name:literal),*) => { [$(($name, option_env!($name))),*] };
 }
-const BUILT_IN: [(&str, Option<&str>); 11] = built_in_vars!(
+const BUILT_IN: [(&str, Option<&str>); 13] = built_in_vars!(
     "WIFI_SSID",
     "WIFI_PASSWORD",
     "BOT_TOKEN",
@@ -63,7 +63,9 @@ const BUILT_IN: [(&str, Option<&str>); 11] = built_in_vars!(
     "MQTT_HOST",
     "MQTT_PORT",
     "MQTT_USER",
-    "MQTT_PASSWORD"
+    "MQTT_PASSWORD",
+    "BMS_ADDRESS",
+    "BMS_NAME"
 );
 
 fn built_in(name: &str) -> Option<&'static str> {

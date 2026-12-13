@@ -135,6 +135,18 @@ impl Battery {
         })
     }
 
+    /// Stored for a BMS the owner forgot: the build's does not come back.
+    pub const FORGOTTEN: &'static str = "";
+
+    /// What is stored, if anything; with nothing stored, the build's.
+    pub fn from_stored(stored: Option<&str>, built_in: Option<Battery>) -> Option<Self> {
+        match stored {
+            None => built_in,
+            Some(Self::FORGOTTEN) => None,
+            Some(form) => Self::from_form(form).ok(),
+        }
+    }
+
     pub fn to_form(&self) -> String {
         let random = if self.random { "1" } else { "" };
         form::encode(&[
@@ -363,6 +375,28 @@ impl Bot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bms_is_the_saved_one_none_when_forgotten_else_the_built_in() {
+        let built_in = Battery::from_form("address=C8:47:80:71:2A:92&name=JK").unwrap();
+        let own = Battery::from_form("address=28:D4:1E:37:E8:CE&name=own").unwrap();
+        // Nothing saved: the build's.
+        assert_eq!(
+            Battery::from_stored(None, Some(built_in.clone())),
+            Some(built_in.clone())
+        );
+        assert_eq!(Battery::from_stored(None, None), None);
+        // Forgotten on the page: none, the build's does not come back.
+        assert_eq!(
+            Battery::from_stored(Some(Battery::FORGOTTEN), Some(built_in.clone())),
+            None
+        );
+        // The owner's own.
+        assert_eq!(
+            Battery::from_stored(Some(&own.to_form()), Some(built_in)),
+            Some(own)
+        );
+    }
 
     #[test]
     fn input2_is_what_the_build_says_until_the_owner_chooses() {

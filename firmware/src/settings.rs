@@ -92,7 +92,8 @@ impl Settings {
         let kept = read(&nvs, PASSWORD, |s| Ok::<_, ()>(s.to_string()));
         let password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
-        let battery = read(&nvs, BATTERY, Battery::from_form);
+        let stored = read(&nvs, BATTERY, |s| Ok::<_, ()>(s.to_string()));
+        let battery = Battery::from_stored(stored.as_deref(), preset.bms.clone());
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
         let pack = Pack::from_stored(
@@ -218,12 +219,11 @@ impl Settings {
 
     /// `None` stops reading any BMS.
     pub fn save_battery(&self, battery: Option<Battery>) -> anyhow::Result<()> {
-        self.keep(
-            BATTERY,
-            battery.as_ref().map(Battery::to_form),
-            &self.battery,
-            battery,
-        )
+        // Forgotten is stored too: the build's BMS does not come back.
+        let stored = battery
+            .as_ref()
+            .map_or_else(|| Battery::FORGOTTEN.to_string(), Battery::to_form);
+        self.keep(BATTERY, Some(stored), &self.battery, battery)
     }
 
     pub fn divider(&self) -> Option<Divider> {

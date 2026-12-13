@@ -9,10 +9,10 @@
 use crate::auth::NewPassword;
 use crate::clock::TimeZone;
 use crate::form;
-use crate::settings::{Bot, Mqtt, SettingsError, WifiCredentials};
+use crate::settings::{Battery, Bot, Mqtt, SettingsError, WifiCredentials};
 
 /// The variables a preset is made of, in the order `env` gives them.
-pub const VARIABLES: [&str; 12] = [
+pub const VARIABLES: [&str; 14] = [
     "WIFI_SSID",
     "WIFI_PASSWORD",
     "BOT_TOKEN",
@@ -25,6 +25,8 @@ pub const VARIABLES: [&str; 12] = [
     "MQTT_PORT",
     "MQTT_USER",
     "MQTT_PASSWORD",
+    "BMS_ADDRESS",
+    "BMS_NAME",
 ];
 
 /// What a build brings; `None`: the owner sets it.
@@ -35,6 +37,8 @@ pub struct Preset {
     pub page_password: Option<NewPassword>,
     pub time_zone: Option<TimeZone>,
     pub mqtt: Option<Mqtt>,
+    /// The JK BMS to read from the first start.
+    pub bms: Option<Battery>,
 }
 
 impl Preset {
@@ -52,6 +56,7 @@ impl Preset {
                 .map(|text| TimeZone::parse(text).map_err(|e| named("TIME_ZONE", e)))
                 .transpose()?,
             mqtt: mqtt(&get)?,
+            bms: bms(get("BMS_ADDRESS"), get("BMS_NAME"))?,
         })
     }
 
@@ -89,6 +94,10 @@ impl Preset {
             put("MQTT_PORT", &mqtt.port().to_string());
             put("MQTT_USER", mqtt.user());
             put("MQTT_PASSWORD", mqtt.password());
+        }
+        if let Some(bms) = &self.bms {
+            put("BMS_ADDRESS", &bms.address_text());
+            put("BMS_NAME", &bms.name);
         }
         env
     }
@@ -152,6 +161,20 @@ fn bot(
             Bot::from_form(&form::encode(&fields))
                 .map(Some)
                 .map_err(settings)
+        }
+    }
+}
+
+/// The address, and the name the page shows with it.
+fn bms(address: Option<&str>, name: Option<&str>) -> Result<Option<Battery>, String> {
+    match (address, name) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(named("BMS_ADDRESS", "задайте адресу BMS разом з BMS_NAME.")),
+        (Some(address), name) => {
+            let fields = [("address", address.trim()), ("name", name.unwrap_or(""))];
+            Battery::from_form(&form::encode(&fields))
+                .map(Some)
+                .map_err(|error| named("BMS_ADDRESS", error))
         }
     }
 }
@@ -228,8 +251,15 @@ mod tests {
             ("MQTT_PORT", "1884"),
             ("MQTT_USER", "ha"),
             ("MQTT_PASSWORD", "secret"),
+            ("BMS_ADDRESS", "C8:47:80:71:2A:92"),
+            ("BMS_NAME", "60318482F000114"),
         ];
         let preset = read(&pairs).unwrap();
+        let bms = preset.bms.as_ref().unwrap();
+        assert_eq!(
+            (bms.address_text(), bms.name.as_str(), bms.random),
+            ("C8:47:80:71:2A:92".to_string(), "60318482F000114", false)
+        );
         assert_eq!(
             preset.wifi.as_ref().map(|w| (w.ssid(), w.password())),
             Some(("home net", "12312312"))
@@ -263,6 +293,20 @@ mod tests {
             .map(|(name, value)| (*name, value.to_string()))
             .collect();
         assert_eq!(preset.env(), env);
+    }
+
+    #[test]
+    fn a_bms_needs_only_its_address() {
+        let preset = read(&[("BMS_ADDRESS", "c8:47:80:71:2a:92")]).unwrap();
+        let bms = preset.bms.as_ref().unwrap();
+        assert_eq!(
+            (bms.address_text(), bms.name.as_str()),
+            ("C8:47:80:71:2A:92".to_string(), "")
+        );
+        assert_eq!(
+            preset.env(),
+            [("BMS_ADDRESS", "C8:47:80:71:2A:92".to_string())]
+        );
     }
 
     #[test]
@@ -320,5 +364,7 @@ mod tests {
         refused(&[("WIFI_SSID", &"x".repeat(33))], "WIFI_SSID");
         refused(&[("MQTT_HOST", "a b")], "MQTT_HOST");
         refused(&[("MQTT_USER", &"u".repeat(65))], "MQTT_USER");
+        refused(&[("BMS_ADDRESS", "C8:47:80")], "BMS_ADDRESS");
+        refused(&[("BMS_NAME", "JK")], "BMS_ADDRESS");
     }
 }

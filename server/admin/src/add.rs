@@ -14,7 +14,7 @@ use crate::state::Admin;
 /// The preset's text fields: the form field (the build variable in lower
 /// case), its label, a hint, whether it is a secret, and the heading of the
 /// group it starts. MQTT_ENABLED is the switch.
-const PRESET: [(&str, &str, &str, bool, Option<&str>); 11] = [
+const PRESET: [(&str, &str, &str, bool, Option<&str>); 13] = [
     (
         "wifi_ssid",
         "Назва мережі",
@@ -80,6 +80,14 @@ const PRESET: [(&str, &str, &str, bool, Option<&str>); 11] = [
         true,
         None,
     ),
+    (
+        "bms_address",
+        "Адреса BMS",
+        "Адреса JK BMS, AA:BB:CC:DD:EE:FF",
+        false,
+        Some("BMS"),
+    ),
+    ("bms_name", "Назва BMS", "Назва BMS, як вона себе називає", false, None),
 ];
 
 /// What the add form holds until it is sent: made by the screen, shared
@@ -95,7 +103,7 @@ pub struct Draft {
     pack: [RwSignal<String>; 2],
     /// Mains 1, mains 2, battery.
     pins: [RwSignal<String>; 3],
-    preset: [RwSignal<String>; 11],
+    preset: [RwSignal<String>; 13],
     mqtt_enabled: RwSignal<bool>,
     error: RwSignal<Option<String>>,
 }

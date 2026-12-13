@@ -8,7 +8,7 @@ const DIST = path.resolve(__dirname, "dist");
 // A screen name the server takes (server/src/admin.rs is_view): any screen of any panel.
 const IS_VIEW = /^[A-Za-z0-9_-]{1,64}$/;
 const PRESET_FIELDS = ["wifi_ssid", "wifi_password", "bot_token", "bot_chat_id", "bot_thread_id", "page_password", "time_zone",
-  "mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password"];
+  "mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "bms_address", "bms_name"];
 const OUT = process.argv[2] || "/tmp/admin-screenshots";
 
 const exe = fs.readdirSync(path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228"))
