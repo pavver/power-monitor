@@ -92,6 +92,43 @@ pub fn start(
         sessions: Mutex::new(Sessions::new(MAX_SESSIONS)),
     });
 
+    assets(&mut server)?;
+
+    let device = Arc::new(routes::Device {
+        settings,
+        status,
+        network,
+        bms,
+        voltmeter,
+        remote,
+    });
+    api(&mut server, &auth, &device)?;
+    #[cfg(mock_mains)]
+    mock_mains(&mut server, &auth)?;
+
+    portal_redirect(&mut server)?;
+    Ok(server)
+}
+
+/// Every `/api/…` route of the panel.
+fn api(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    device: &Arc<routes::Device>,
+) -> anyhow::Result<()> {
+    routes::setup(server, auth, device)?;
+    routes::bot(server, auth, device)?;
+    routes::texts(server, auth, device)?;
+    routes::battery(server, auth, device)?;
+    routes::mains2(server, auth, device)?;
+    mqtt::routes(server, auth, device)?;
+    routes::remote(server, auth, device)?;
+    routes::clock(server, auth, device)?;
+    routes::access(server, auth, device)
+}
+
+/// The page and its font, both fixed in the image.
+fn assets(server: &mut EspHttpServer<'static>) -> anyhow::Result<()> {
     server.fn_handler::<anyhow::Error, _>("/", Method::Get, |req| {
         let headers = [
             ("Content-Type", "text/html; charset=utf-8"),
@@ -109,46 +146,12 @@ pub fn start(
         req.into_response(200, None, &headers)?.write_all(FONT)?;
         Ok(())
     })?;
+    Ok(())
+}
 
-    let device = Arc::new(routes::Device {
-        settings,
-        status,
-        network,
-        bms,
-        voltmeter,
-        remote,
-    });
-    routes::setup(&mut server, &auth, &device)?;
-    routes::bot(&mut server, &auth, &device)?;
-    routes::texts(&mut server, &auth, &device)?;
-    routes::battery(&mut server, &auth, &device)?;
-    routes::mains2(&mut server, &auth, &device)?;
-    mqtt::routes(&mut server, &auth, &device)?;
-    routes::remote(&mut server, &auth, &device)?;
-    routes::clock(&mut server, &auth, &device)?;
-    routes::access(&mut server, &auth, &device)?;
-    #[cfg(mock_mains)]
-    post(&mut server, &auth, "/api/mock/mains", |body| {
-        // "on", "off" for input 1; "mains2=on", "mains2=off" for input 2.
-        let (line, state) = body
-            .trim()
-            .split_once('=')
-            .unwrap_or(("mains1", body.trim()));
-        let present = match state {
-            "on" => true,
-            "off" => false,
-            _ => return Err("on або off".into()),
-        };
-        let index = match line {
-            "mains1" => 0,
-            "mains2" => 1,
-            _ => return Err("mains1 або mains2".into()),
-        };
-        crate::sensor::mock::PRESENT[index].store(present, std::sync::atomic::Ordering::Relaxed);
-        json(&body.trim())
-    })?;
-
-    // Connectivity probes (generate_204, hotspot-detect.html, …) land here.
+/// The connectivity probes phones send (generate_204, hotspot-detect.html,
+/// …) and any other page: sent to the panel, so the setup network shows it.
+fn portal_redirect(server: &mut EspHttpServer<'static>) -> anyhow::Result<()> {
     server.fn_handler::<anyhow::Error, _>("/*", Method::Get, |req| {
         let location = redirect_target(req.header("Host"));
         req.into_response(
@@ -158,8 +161,33 @@ pub fn start(
         )?;
         Ok(())
     })?;
+    Ok(())
+}
 
-    Ok(server)
+/// A mains switch for builds without optocouplers (`mock_mains`).
+#[cfg(mock_mains)]
+fn mock_mains(server: &mut EspHttpServer<'static>, auth: &Arc<Auth>) -> anyhow::Result<()> {
+    post(server, auth, "/api/mock/mains", |body| {
+        let (index, present) = mock_switch(body.trim())?;
+        crate::sensor::mock::PRESENT[index].store(present, std::sync::atomic::Ordering::Relaxed);
+        json(&body.trim())
+    })
+}
+
+/// "on", "off" for input 1; "mains2=on", "mains2=off" for input 2.
+#[cfg(mock_mains)]
+fn mock_switch(body: &str) -> Result<(usize, bool), String> {
+    let (line, state) = body.split_once('=').unwrap_or(("mains1", body));
+    let present = match state {
+        "on" => true,
+        "off" => false,
+        _ => return Err("on або off".into()),
+    };
+    match line {
+        "mains1" => Ok((0, present)),
+        "mains2" => Ok((1, present)),
+        _ => Err("mains1 або mains2".into()),
+    }
 }
 
 fn login(auth: &Auth, body: &str) -> Reply {

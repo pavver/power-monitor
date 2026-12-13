@@ -83,7 +83,7 @@ fn window(inputs: &Inputs) -> [PowerState; 2] {
 fn window(_inputs: &Inputs) -> [PowerState; 2] {
     FreeRtos::delay_ms(WINDOW_SAMPLES);
     mock::PRESENT.each_ref().map(|present| {
-        if present.load(std::sync::atomic::Ordering::Relaxed) {
+        if present.load(Ordering::Relaxed) {
             PowerState::Present
         } else {
             PowerState::Absent
