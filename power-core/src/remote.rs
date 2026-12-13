@@ -433,11 +433,13 @@ impl Schedule {
         }
     }
 
-    /// The session closed (by the server, the panel, or a failure).
+    /// The session closed (by the server, the panel, or a failure). The
+    /// next check-in comes soon: the owner may have marked the device as
+    /// waited for meanwhile, and only a check-in tells it so.
     pub fn end(&mut self, now_ms: u64) {
         if self.phase != Phase::Off {
             self.phase = Phase::Waiting {
-                at_ms: now_ms + CHECKIN_EVERY_MS,
+                at_ms: now_ms + SOON_CHECKIN_MS,
             };
         }
     }
@@ -782,27 +784,35 @@ mod tests {
         assert_eq!(schedule.due(10 * MIN + SESSION_IDLE_MS - 1), Due::Poll);
         assert_eq!(
             schedule.due(10 * MIN + SESSION_IDLE_MS),
-            Due::Sleep { ms: HOUR }
+            Due::Sleep {
+                ms: SOON_CHECKIN_MS
+            }
         );
         assert_eq!(
             schedule.phase(),
             Phase::Waiting {
-                at_ms: 10 * MIN + SESSION_IDLE_MS + HOUR
+                at_ms: 10 * MIN + SESSION_IDLE_MS + SOON_CHECKIN_MS
             }
         );
     }
 
     #[test]
-    fn ending_a_session_waits_an_hour() {
+    fn after_a_session_the_device_checks_in_soon_then_hourly() {
         let mut schedule = Schedule::new(true, 0);
         schedule.connect_now(MIN);
         schedule.end(2 * MIN);
+        // The owner may have marked it "waited for" meanwhile: a check-in
+        // is the only way it hears that.
         assert_eq!(
             schedule.phase(),
             Phase::Waiting {
-                at_ms: 2 * MIN + HOUR
+                at_ms: 2 * MIN + SOON_CHECKIN_MS
             }
         );
+        let at = 2 * MIN + SOON_CHECKIN_MS;
+        assert_eq!(schedule.due(at), Due::CheckIn);
+        schedule.checked_in(Ok(CheckIn::Idle), at);
+        assert_eq!(schedule.due(at), Due::Sleep { ms: HOUR });
     }
 
     #[test]
