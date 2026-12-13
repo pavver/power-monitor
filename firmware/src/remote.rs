@@ -67,6 +67,11 @@ impl Remote {
         Ok(remote)
     }
 
+    /// Whether the server has answered since this start.
+    pub fn reached(&self) -> bool {
+        self.shared.0.lock().unwrap().last_contact_ms.is_some()
+    }
+
     /// For the panel.
     pub fn view(&self) -> serde_json::Value {
         let settings = self.settings.remote();

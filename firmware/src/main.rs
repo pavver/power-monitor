@@ -31,7 +31,9 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::reset::ResetReason;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
+use power_core::api::Link;
 use power_core::power::{Kept, Line};
+use power_core::probation::Health;
 use power_core::reset::{self, BootAction, Start, QUICK_BOOT_MS};
 
 use crate::settings::Settings;
@@ -89,9 +91,11 @@ fn main() -> anyhow::Result<()> {
         notices,
     )?;
     let remote = remote::Remote::start(settings.clone(), status.clone())?;
+    ota::probation({
+        let (settings, status, remote) = (settings.clone(), status.clone(), remote.clone());
+        move || health(&settings, &status, &remote)
+    })?;
     let server = web::start(settings, status, network, bms, voltmeter, remote)?;
-    // Up far enough to take another update: keep this image.
-    ota::confirm_running();
 
     // The work happens in other threads. Returning ends this task and frees
     // its 16 KB stack, which TLS needs while Bluetooth holds its share; the
@@ -107,6 +111,17 @@ fn main() -> anyhow::Result<()> {
 /// them, were corrupted. A device with a BMS never released it either.
 fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
     Ok(settings.battery().is_some() || settings.take_bluetooth_once()?)
+}
+
+/// What a freshly updated image shows on probation (see ota::probation).
+fn health(settings: &Settings, status: &Status, remote: &remote::Remote) -> Health {
+    Health {
+        wifi_saved: settings.wifi().is_some(),
+        remote_on: settings.remote().active_server().is_some(),
+        linked: matches!(status.link(), Link::Connected { .. }),
+        server_reached: remote.reached(),
+        setup_ap_up: status.setup_ap_open(),
+    }
 }
 
 /// The power states a planned restart kept. Only a software restart counts:

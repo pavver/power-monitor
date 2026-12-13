@@ -2,7 +2,11 @@
 //! confirming a freshly booted image so the bootloader does not roll it back.
 
 use core::ffi::CStr;
+use std::thread;
+use std::time::Duration;
+
 use embedded_svc::io::Read;
+use embedded_svc::ota::SlotState;
 use esp_idf_svc::ota::EspOta;
 
 use esp_idf_svc::sys::{
@@ -10,6 +14,9 @@ use esp_idf_svc::sys::{
 };
 use power_core::api::Firmware;
 use power_core::ota::{check_image, ImageInfo, HEADER_LEN};
+use power_core::probation::{verdict, Health, Verdict};
+
+use crate::status::now_ms;
 
 /// The running image, read from its own description: the OTA slot API
 /// keeps the version in 24 bytes and fails on a longer one (a "-dirty"
@@ -35,12 +42,44 @@ pub fn running() -> Firmware {
     }
 }
 
-/// With rollback enabled a new image boots on probation; once it is up far
-/// enough to accept another update, it is kept.
-pub fn confirm_running() {
+/// With rollback enabled a freshly updated image boots on probation (see
+/// power_core::probation): it is kept once `health` shows the device can
+/// still be reached, else the one before it comes back. An image that is
+/// not on probation is left alone.
+pub fn probation(health: impl Fn() -> Health + Send + 'static) -> anyhow::Result<()> {
+    let on_probation = EspOta::new()
+        .and_then(|ota| ota.get_running_slot())
+        .is_ok_and(|slot| slot.state == SlotState::Unverified);
+    if on_probation {
+        let started_ms = now_ms();
+        crate::tasks::spawn("probation", 3 * 1024, move || loop {
+            match verdict(health(), now_ms().saturating_sub(started_ms)) {
+                Verdict::Keep => return confirm(),
+                Verdict::RollBack => return roll_back(),
+                Verdict::Wait => thread::sleep(CHECK_EVERY),
+            }
+        })?;
+    }
+    Ok(())
+}
+
+const CHECK_EVERY: Duration = Duration::from_secs(5);
+
+fn confirm() {
     if let Err(error) = EspOta::new().and_then(|mut ota| ota.mark_running_slot_valid()) {
         log::warn!("ota confirm: {error}");
     }
+}
+
+/// Restarts into the image before this one; returns only when there is none
+/// to go back to, and then keeps this one.
+fn roll_back() {
+    log::error!("the new image could not show it is reachable: rolling back");
+    if let Ok(mut ota) = EspOta::new() {
+        let error = ota.mark_running_slot_invalid_and_reboot();
+        log::warn!("ota roll back: {error}");
+    }
+    confirm();
 }
 
 /// Streams an image of `size` bytes from `body` into the idle slot and makes

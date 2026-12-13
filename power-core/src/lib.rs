@@ -22,6 +22,7 @@ pub mod pins;
 pub mod portal;
 pub mod power;
 pub mod preset;
+pub mod probation;
 pub mod radio;
 pub mod remote;
 pub mod reset;
