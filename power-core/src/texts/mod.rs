@@ -14,8 +14,7 @@ pub use defaults::{
 };
 pub use error::TextsError;
 pub use library::{
-    callers, calls_template, check_delete_template, InMemoryLibrary, Templates, MAX_TEMPLATES,
-    STATUS_TEMPLATE,
+    callers, calls_template, check_delete_template, Templates, MAX_TEMPLATES, STATUS_TEMPLATE,
 };
 pub use list::{place_automation, remove_automation};
 pub use stored::{

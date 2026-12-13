@@ -32,7 +32,7 @@ pub fn apply(tz: &TimeZone) {
             esp_idf_svc::sys::setenv(TZ_VAR.as_ptr().cast(), tz_c.as_ptr(), 1);
             esp_idf_svc::sys::tzset();
         }
-        log::info!("clock: time zone applied: {tz}");
+        log::info!("clock: time zone applied: {}", tz.as_str());
     }
 }
 

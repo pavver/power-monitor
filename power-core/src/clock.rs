@@ -79,20 +79,6 @@ impl TimeZone {
     }
 }
 
-impl fmt::Display for TimeZone {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::ops::Deref for TimeZone {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        &self.0
-    }
-}
-
 /// Computes days since 1970-01-01 for a given Gregorian date.
 pub fn days_since_1970(year: i32, month: u8, day: u8) -> u32 {
     let y = if month <= 2 { year - 1 } else { year } as i64;

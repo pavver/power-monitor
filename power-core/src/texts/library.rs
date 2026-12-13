@@ -1,7 +1,7 @@
 //! Template library management and dependency tracking.
 
 use autotext::automation::Automation;
-use autotext::library::{self, Library};
+use autotext::library;
 
 use crate::texts::error::TextsError;
 
@@ -76,57 +76,6 @@ impl Templates {
             let _ = t.add(part);
         }
         t
-    }
-}
-
-/// An in-memory template library for tests and host evaluation.
-#[derive(Debug, Clone, Default)]
-pub struct InMemoryLibrary {
-    templates: Vec<(String, String)>,
-}
-
-impl InMemoryLibrary {
-    pub fn new() -> Self {
-        Self {
-            templates: Vec::new(),
-        }
-    }
-
-    pub fn insert(&mut self, name: impl Into<String>, text: impl Into<String>) {
-        let name = name.into();
-        let text = text.into();
-        if let Some(pos) = self.templates.iter().position(|(k, _)| k == &name) {
-            self.templates[pos].1 = text;
-        } else {
-            self.templates.push((name, text));
-        }
-    }
-
-    pub fn remove(&mut self, name: &str) -> bool {
-        if let Some(pos) = self.templates.iter().position(|(k, _)| k == name) {
-            self.templates.remove(pos);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn get(&self, name: &str) -> Option<&str> {
-        self.templates
-            .iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| v.as_str())
-    }
-}
-
-impl Library for InMemoryLibrary {
-    fn read(&self, name: &str, with: &mut dyn FnMut(&str)) -> bool {
-        if let Some((_, text)) = self.templates.iter().find(|(k, _)| k == name) {
-            with(text);
-            true
-        } else {
-            false
-        }
     }
 }
 
@@ -218,19 +167,6 @@ mod tests {
 
         let restored = Templates::from_stored(&stored);
         assert_eq!(restored, list);
-    }
-
-    #[test]
-    fn in_memory_library_read() {
-        let mut lib = InMemoryLibrary::new();
-        lib.insert("battery", "100%");
-        let mut out = String::new();
-        let found = lib.read("battery", &mut |text| out.push_str(text));
-        assert!(found);
-        assert_eq!(out, "100%");
-
-        let missing = lib.read("absent", &mut |_| ());
-        assert!(!missing);
     }
 
     #[test]
