@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use embedded_svc::io::Read;
-use esp_idf_svc::ota::EspOta;
+use esp_idf_svc::ota::{EspOta, EspOtaUpdate};
 
 use esp_idf_svc::sys::{
     esp, esp_app_get_description, esp_ota_get_next_update_partition, esp_ota_get_running_partition,
@@ -125,7 +125,19 @@ pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
     update
         .write(&header)
         .map_err(|e| format!("Помилка запису: {e}"))?;
-    // Small pieces: the image goes to flash as it comes, never whole in memory.
+    write_rest(body, &mut update, size)?;
+    // Verifies the image checksum, then switches the boot slot.
+    update
+        .complete()
+        .map_err(|e| format!("Прошивка пошкоджена: {e}"))?;
+    WRITTEN.store(true, Ordering::SeqCst);
+    log::info!("ota: {} written, restarting", info.version);
+    Ok(info)
+}
+
+/// Writes the image after its header to the slot in small pieces: it goes
+/// to flash as it comes, never whole in memory.
+fn write_rest<R: Read>(body: &mut R, update: &mut EspOtaUpdate, size: usize) -> Result<(), String> {
     let mut chunk = vec![0u8; 1024];
     let mut written = HEADER_LEN;
     while written < size {
@@ -137,13 +149,7 @@ pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
             .map_err(|e| format!("Помилка запису: {e}"))?;
         written += len;
     }
-    // Verifies the image checksum, then switches the boot slot.
-    update
-        .complete()
-        .map_err(|e| format!("Прошивка пошкоджена: {e}"))?;
-    WRITTEN.store(true, Ordering::SeqCst);
-    log::info!("ota: {} written, restarting", info.version);
-    Ok(info)
+    Ok(())
 }
 
 /// Reads the image's first bytes into `header` and checks them before the
