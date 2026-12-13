@@ -47,11 +47,13 @@ pub struct Status {
 }
 
 impl Status {
-    /// Creates a new `Status` tracker, optionally restoring previous `Live` state.
+    /// Creates a new `Status` tracker, optionally restoring previous `Live`
+    /// state. A restored message is refreshed at once: its `updated_ms` is
+    /// by the clock of the run before, which tells nothing in this one.
     pub fn new(live: Option<Live>) -> Self {
         Self {
+            wanted: live.is_some(),
             live,
-            wanted: false,
             changed: false,
         }
     }
@@ -62,7 +64,12 @@ impl Status {
     }
 
     /// Decides the next step according to live status policy.
-    pub fn decide(&self, config: &StatusConfig, now_ms: u64, values: &[(&str, Option<&str>)]) -> Step {
+    pub fn decide(
+        &self,
+        config: &StatusConfig,
+        now_ms: u64,
+        values: &[(&str, Option<&str>)],
+    ) -> Step {
         // 1. no live message -> Send
         let live = match &self.live {
             Some(l) if !self.changed => l,
@@ -83,11 +90,7 @@ impl Status {
         }
 
         // 3. not due (now - updated_ms < every_ms and no want_update) -> Wait
-        // Monotonic ms may restart from 0 after a reboot while Live came from storage:
-        // treat updated_ms > now_ms as due (saturating).
-        let is_due = self.wanted
-            || (live.updated_ms > now_ms)
-            || (now_ms - live.updated_ms >= config.every_ms);
+        let is_due = self.wanted || now_ms.saturating_sub(live.updated_ms) >= config.every_ms;
 
         if !is_due {
             return Step::Wait;
@@ -345,9 +348,33 @@ mod tests {
         status.sent(42, 1000, &config, &[("mains", Some("on"))]);
         // Off and on again before the device could say anything.
         status.important_changed();
-        assert_eq!(status.decide(&config, 2000, &[("mains", Some("on"))]), Step::Send);
+        assert_eq!(
+            status.decide(&config, 2000, &[("mains", Some("on"))]),
+            Step::Send
+        );
         status.sent(43, 3000, &config, &[("mains", Some("on"))]);
-        assert_eq!(status.decide(&config, 4000, &[("mains", Some("on"))]), Step::Wait);
+        assert_eq!(
+            status.decide(&config, 4000, &[("mains", Some("on"))]),
+            Step::Wait
+        );
+    }
+
+    #[test]
+    fn a_status_restored_after_a_restart_is_refreshed_at_once() {
+        let config = StatusConfig::default();
+        // Updated 40 s into the last run; this run is 4 min in, less than
+        // `every_ms` by the clock that started again from zero.
+        let live = Live {
+            message_id: 101,
+            snapshot: vec![Some("on".to_string())],
+            updated_ms: 40_000,
+            at_bottom: true,
+        };
+        let mut status = Status::new(Some(live));
+        let on = [("mains", Some("on"))];
+        assert_eq!(status.decide(&config, 240_000, &on), Step::Edit(101));
+        status.edited(241_000);
+        assert_eq!(status.decide(&config, 242_000, &on), Step::Wait);
     }
 
     #[test]
@@ -375,10 +402,7 @@ mod tests {
         status.sent(42, 1000, &config, &[("mains", Some("on"))]);
 
         // Missing value explicitly as None
-        assert_eq!(
-            status.decide(&config, 2000, &[("mains", None)]),
-            Step::Send
-        );
+        assert_eq!(status.decide(&config, 2000, &[("mains", None)]), Step::Send);
 
         // Missing value by absence from values list
         assert_eq!(status.decide(&config, 2000, &[]), Step::Send);
@@ -389,10 +413,7 @@ mod tests {
 
         // Still missing -> Wait
         assert_eq!(status.decide(&config, 3000, &[]), Step::Wait);
-        assert_eq!(
-            status.decide(&config, 3000, &[("mains", None)]),
-            Step::Wait
-        );
+        assert_eq!(status.decide(&config, 3000, &[("mains", None)]), Step::Wait);
 
         // Reappears -> Send
         assert_eq!(
@@ -423,9 +444,6 @@ mod tests {
 
         // One changes -> Send
         let values_changed = [("mains", Some("1")), ("temp", Some("26"))];
-        assert_eq!(
-            status.decide(&config, 1000, &values_changed),
-            Step::Send
-        );
+        assert_eq!(status.decide(&config, 1000, &values_changed), Step::Send);
     }
 }
