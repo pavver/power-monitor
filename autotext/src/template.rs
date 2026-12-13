@@ -105,35 +105,24 @@ pub fn validate(
     }
     // The first fault in the text is the one reported.
     let fault = Cell::new(None);
+    let note = |found: &dyn Fn() -> Option<TemplateError>| {
+        if fault.get().is_none() {
+            fault.set(found());
+        }
+    };
     walk(
         template,
         &mut |event| match event {
             Event::Text(_) => {}
-            Event::Value(name) => {
-                if fault.get().is_none() {
-                    fault.set(check_name(name));
-                }
-            }
+            Event::Value(name) => note(&|| check_name(name)),
             Event::Call(name) => {
-                if fault.get().is_none() && !has_template(name) {
-                    fault.set(Some(TemplateError::NoTemplate));
-                }
+                note(&|| (!has_template(name)).then_some(TemplateError::NoTemplate))
             }
-            Event::Unclosed => {
-                if fault.get().is_none() {
-                    fault.set(Some(TemplateError::Unclosed));
-                }
-            }
-            Event::Error(err) => {
-                if fault.get().is_none() {
-                    fault.set(Some(err));
-                }
-            }
+            Event::Unclosed => note(&|| Some(TemplateError::Unclosed)),
+            Event::Error(err) => note(&|| Some(err)),
         },
         &mut |condition| {
-            if fault.get().is_none() {
-                fault.set(check_name(condition.name()));
-            }
+            note(&|| check_name(condition.name()));
             true
         },
     );
@@ -175,33 +164,8 @@ fn render_depth(
             }
             result = match event {
                 Event::Text(text) => write_text(text, out),
-                Event::Value(name) => match value(name) {
-                    Some(Some(val)) => out.write_str(val),
-                    Some(None) => out.write_str(UNKNOWN),
-                    None => out
-                        .write_char('{')
-                        .and_then(|()| out.write_str(name))
-                        .and_then(|()| out.write_char('}')),
-                },
-                Event::Call(name) => {
-                    if depth >= MAX_DEPTH {
-                        out.write_str(UNKNOWN)
-                    } else {
-                        let mut read_called = false;
-                        let found = library.read(name, &mut |callee_text| {
-                            read_called = true;
-                            result = render_depth(callee_text, values, library, depth + 1, out);
-                        });
-                        if result.is_err() {
-                            return;
-                        }
-                        if !found || !read_called {
-                            out.write_str(UNKNOWN)
-                        } else {
-                            Ok(())
-                        }
-                    }
-                }
+                Event::Value(name) => write_value(name, value(name), out),
+                Event::Call(name) => render_call(name, values, library, depth, out),
                 Event::Unclosed => out.write_char('{'),
                 Event::Error(TemplateError::BadTemplateName) => out.write_str(UNKNOWN),
                 Event::Error(_) => Ok(()),
@@ -210,6 +174,39 @@ fn render_depth(
         &mut |condition| condition.holds(value(condition.name()).flatten()),
     );
     result
+}
+
+/// A value: its text, `?` when it is unknown now, or `{name}` as written
+/// when this text has no such value.
+fn write_value(name: &str, value: Option<Option<&str>>, out: &mut dyn fmt::Write) -> fmt::Result {
+    match value {
+        Some(Some(val)) => out.write_str(val),
+        Some(None) => out.write_str(UNKNOWN),
+        None => write!(out, "{{{name}}}"),
+    }
+}
+
+/// A call `{@name}`: the template it names, rendered a level deeper, or
+/// `?` when it is too deep or there is none.
+fn render_call(
+    name: &str,
+    values: &[(&str, Option<&str>)],
+    library: &dyn Library,
+    depth: usize,
+    out: &mut dyn fmt::Write,
+) -> fmt::Result {
+    if depth >= MAX_DEPTH {
+        return out.write_str(UNKNOWN);
+    }
+    let mut rendered = None;
+    let found = library.read(name, &mut |callee_text| {
+        rendered = Some(render_depth(callee_text, values, library, depth + 1, out));
+    });
+    match (found, rendered) {
+        (_, Some(Err(err))) => Err(err),
+        (true, Some(Ok(()))) => Ok(()),
+        _ => out.write_str(UNKNOWN),
+    }
 }
 
 /// Fills the placeholders named in `values`, a missing (`None`) value as a
