@@ -11,6 +11,22 @@ const OUT = process.argv[2];
 process.argv = [process.argv[0], __filename, path.join(__dirname, "index.html"), OUT];
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const { device, route, exe, BMS_READING } = require("./ui-check.js");
+const { execFileSync } = require("child_process");
+
+// The status and the battery's values, rendered by power-core from the default
+// templates (power-core/examples/readme_status.rs), so the screens show what a
+// device with the default texts sends.
+const RENDERED = JSON.parse(execFileSync("cargo",
+  ["run", "-q", "--example", "readme_status", "--manifest-path", path.join(__dirname, "../../power-core/Cargo.toml")],
+  { encoding: "utf8" }));
+const BATTERY_KEYS = ["battery_soc", "bms_voltage", "bms_energy", "bms_current", "bms_power"];
+const READING = {
+  ...BMS_READING,
+  values: {
+    ...BMS_READING.values, bms_remaining: "85.0", bms_capacity: "100.0",
+    ...Object.fromEntries(BATTERY_KEYS.map(k => [k, RENDERED.values[k]])),
+  },
+};
 
 const WIDTH = 390;
 const HEIGHT = 760;
@@ -29,7 +45,7 @@ function home() {
     bluetooth: true, scanning: false, found: [], error: null, link: "connected",
     battery: { name: "JK-B2A24S", address: "C8:47:8C:F2:7E:03" },
     device: { model: "JK_B2A24S15P", hardware: "19A", software: "19.13" },
-    reading: BMS_READING, bmsPolls: 0,
+    reading: READING, bmsPolls: 0,
   };
   dev.bmsPolls = 0;
   return dev;
@@ -41,11 +57,9 @@ async function shoot(scheme) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await route(page, home());
-  // The mock's preview only roughly follows the templates: the status as the
-  // device renders it from the BMS reading above.
+  // The mock's own preview only roughly follows the templates.
   await page.route("**/api/template/preview", r => r.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ text: "Дім: Мережа увімкнена ✅\n🔋 85% (4.28 кВт·год)\n🔻 Розряджається: -1.5 А (-80 Вт)\n\n🕒 Оновлено о 14:30" }),
+    status: 200, contentType: "application/json", body: JSON.stringify({ text: RENDERED.status }),
   }));
   await page.goto("http://192.168.1.50/");
   await page.waitForSelector("#s-dashboard.on");
