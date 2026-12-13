@@ -114,18 +114,9 @@ fn roll_back() {
 /// too once an image is written, until the restart that starts it: another
 /// upload would erase it again.
 pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
-    if on_probation() {
-        return Err(ON_PROBATION.to_string());
-    }
-    if WRITTEN.load(Ordering::SeqCst) {
-        return Err(WRITTEN_ALREADY.to_string());
-    }
+    may_update()?;
     let mut header = [0u8; HEADER_LEN];
-    let header_len = HEADER_LEN.min(size);
-    body.read_exact(&mut header[..header_len])
-        .map_err(|_| "Завантаження перервалося.")?;
-    let info =
-        check_image(&header[..header_len], size, idle_slot_size()?).map_err(|e| e.to_string())?;
+    let info = read_header(body, size, &mut header)?;
 
     let mut ota = EspOta::new().map_err(|e| format!("OTA недоступне: {e}"))?;
     let mut update = ota
@@ -153,6 +144,30 @@ pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
     WRITTEN.store(true, Ordering::SeqCst);
     log::info!("ota: {} written, restarting", info.version);
     Ok(info)
+}
+
+/// Reads the image's first bytes into `header` and checks them before the
+/// slot is touched.
+fn read_header<R: Read>(
+    body: &mut R,
+    size: usize,
+    header: &mut [u8; HEADER_LEN],
+) -> Result<ImageInfo, String> {
+    let header_len = HEADER_LEN.min(size);
+    body.read_exact(&mut header[..header_len])
+        .map_err(|_| "Завантаження перервалося.")?;
+    check_image(&header[..header_len], size, idle_slot_size()?).map_err(|e| e.to_string())
+}
+
+/// Why an update cannot be taken now, if it cannot (see `update`).
+fn may_update() -> Result<(), &'static str> {
+    if on_probation() {
+        Err(ON_PROBATION)
+    } else if WRITTEN.load(Ordering::SeqCst) {
+        Err(WRITTEN_ALREADY)
+    } else {
+        Ok(())
+    }
 }
 
 fn idle_slot_size() -> Result<usize, String> {

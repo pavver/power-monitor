@@ -56,11 +56,7 @@ fn main() -> anyhow::Result<()> {
     clock::apply(&settings.time_zone());
     count_quick_boot(&settings)?;
     let status = Arc::new(Status::new(ota::running()));
-    status.set_telegram(if settings.bot().is_some() {
-        "очікує подій"
-    } else {
-        "бот не налаштовано"
-    });
+    status.set_telegram(telegram_at_start(&settings));
 
     let bms = bms::Bms::start(settings.clone(), keep_bluetooth(&settings)?)?;
     let (mains1, mains2, battery) = pins::take(peripherals.pins);
@@ -102,6 +98,15 @@ fn main() -> anyhow::Result<()> {
     // server lives on, never dropped.
     std::mem::forget(server);
     Ok(())
+}
+
+/// What the panel says of Telegram before anything is sent.
+fn telegram_at_start(settings: &Settings) -> &'static str {
+    if settings.bot().is_some() {
+        "очікує подій"
+    } else {
+        "бот не налаштовано"
+    }
 }
 
 /// Bluetooth runs only for a saved BMS or a search for one. Its memory is
