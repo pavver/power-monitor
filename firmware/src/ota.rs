@@ -6,11 +6,13 @@ use std::thread;
 use std::time::Duration;
 
 use embedded_svc::io::Read;
-use embedded_svc::ota::SlotState;
 use esp_idf_svc::ota::EspOta;
 
 use esp_idf_svc::sys::{
-    esp_app_get_description, esp_ota_get_next_update_partition, esp_ota_get_running_partition,
+    esp, esp_app_get_description, esp_ota_get_next_update_partition, esp_ota_get_running_partition,
+    esp_ota_get_state_partition, esp_ota_img_states_t, esp_ota_img_states_t_ESP_OTA_IMG_NEW,
+    esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY, esp_ota_mark_app_invalid_rollback_and_reboot,
+    esp_ota_mark_app_valid_cancel_rollback,
 };
 use power_core::api::Firmware;
 use power_core::ota::{check_image, ImageInfo, HEADER_LEN};
@@ -46,11 +48,12 @@ pub fn running() -> Firmware {
 /// power_core::probation): it is kept once `health` shows the device can
 /// still be reached, else the one before it comes back. An image that is
 /// not on probation is left alone.
+///
+/// Confirming and rolling back go straight to ESP-IDF, not through
+/// `EspOta`: that handle has one owner at a time, and an update arriving
+/// at the moment of the verdict took it and left the image unconfirmed.
 pub fn probation(health: impl Fn() -> Health + Send + 'static) -> anyhow::Result<()> {
-    let on_probation = EspOta::new()
-        .and_then(|ota| ota.get_running_slot())
-        .is_ok_and(|slot| slot.state == SlotState::Unverified);
-    if on_probation {
+    if on_probation() {
         let started_ms = now_ms();
         crate::tasks::spawn("probation", 3 * 1024, move || loop {
             match verdict(health(), now_ms().saturating_sub(started_ms)) {
@@ -65,8 +68,22 @@ pub fn probation(health: impl Fn() -> Health + Send + 'static) -> anyhow::Result
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 
+fn on_probation() -> bool {
+    let mut state: esp_ota_img_states_t = 0;
+    // SAFETY: the running partition is a static table entry; `state` is ours.
+    let read =
+        esp!(unsafe { esp_ota_get_state_partition(esp_ota_get_running_partition(), &mut state) });
+    read.is_ok()
+        && [
+            esp_ota_img_states_t_ESP_OTA_IMG_NEW,
+            esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY,
+        ]
+        .contains(&state)
+}
+
 fn confirm() {
-    if let Err(error) = EspOta::new().and_then(|mut ota| ota.mark_running_slot_valid()) {
+    // SAFETY: no arguments; marks the running image valid.
+    if let Err(error) = esp!(unsafe { esp_ota_mark_app_valid_cancel_rollback() }) {
         log::warn!("ota confirm: {error}");
     }
 }
@@ -75,10 +92,9 @@ fn confirm() {
 /// to go back to, and then keeps this one.
 fn roll_back() {
     log::error!("the new image could not show it is reachable: rolling back");
-    if let Ok(mut ota) = EspOta::new() {
-        let error = ota.mark_running_slot_invalid_and_reboot();
-        log::warn!("ota roll back: {error}");
-    }
+    // SAFETY: no arguments; restarts unless there is no image to go back to.
+    let error = unsafe { esp_ota_mark_app_invalid_rollback_and_reboot() };
+    log::warn!("ota roll back: {error}");
     confirm();
 }
 
