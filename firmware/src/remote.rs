@@ -35,6 +35,14 @@ const CHUNK: usize = 1024;
 
 type HttpClient = Client<EspHttpConnection>;
 
+/// The open session's connection to the server, kept between polls, and
+/// the polls that failed in a row.
+#[derive(Default)]
+struct Session {
+    client: Option<HttpClient>,
+    failures: u32,
+}
+
 struct State {
     schedule: Schedule,
     error: Option<String>,
@@ -144,86 +152,119 @@ impl Remote {
     }
 
     fn run(self) {
-        // Kept for the whole session, so polls reuse one TLS connection.
-        let mut session: Option<HttpClient> = None;
-        let mut failures = 0;
+        let mut session = Session::default();
         loop {
-            let due = self.lock().schedule.due(now_ms());
-            let server = self.settings.remote().active_server().cloned();
-            let (Some(server), Due::CheckIn | Due::Poll) = (server, due) else {
-                session = None;
-                self.sleep(match due {
-                    Due::Sleep { ms } => Some(ms),
-                    _ => None,
-                });
+            let Some((server, identity, due)) = self.next(&mut session) else {
                 continue;
-            };
-            if !matches!(self.status.link(), Link::Connected { .. }) {
-                session = None;
-                self.sleep(Some(NO_WIFI_RETRY_MS));
-                continue;
-            }
-            let identity = match self.settings.identity() {
-                Ok(identity) => identity,
-                Err(error) => {
-                    self.record(&Err(format!("не вдалося зберегти ідентифікатор: {error}")));
-                    self.sleep(Some(NO_WIFI_RETRY_MS));
-                    continue;
-                }
             };
             if due == Due::CheckIn {
-                let answer = self.check_in(&server, &identity);
-                self.record(&answer.as_ref().map(|_| ()).map_err(Clone::clone));
-                self.update(|state| {
-                    state
-                        .schedule
-                        .checked_in(answer.map_err(|_| remote::RemoteError::BadAnswer), now_ms())
-                });
-                continue;
+                self.check_in_now(&server, &identity);
+            } else {
+                self.poll_once(&mut session, &server, &identity);
             }
-            let client = match &mut session {
-                Some(client) => client,
-                None => match new_client(true) {
-                    Ok(client) => session.insert(client),
-                    Err(error) => {
-                        self.record(&Err(error));
-                        self.update(|state| state.schedule.end(now_ms()));
-                        continue;
-                    }
-                },
-            };
-            match poll(client, &server, &identity) {
-                Ok(next) => {
-                    failures = 0;
-                    self.record(&Ok(()));
-                    match next {
-                        Next::Wait => {}
-                        Next::End => {
-                            session = None;
-                            self.update(|state| state.schedule.end(now_ms()));
-                        }
-                        Next::Request(request) => {
-                            if let Err(error) = serve(client, &server, &identity, &request) {
-                                log::warn!("remote {} {}: {error}", request.rid, request.path);
-                                session = None;
-                            }
-                            self.update(|state| state.schedule.used(now_ms()));
-                        }
-                    }
-                }
+        }
+    }
+
+    /// What is due now with whom; `None` after sleeping while nothing is,
+    /// or while there is no Wi-Fi, and then no session is kept.
+    fn next(&self, session: &mut Session) -> Option<(Server, Identity, Due)> {
+        let due = self.lock().schedule.due(now_ms());
+        let server = self.settings.remote().active_server().cloned();
+        let (Some(server), Due::CheckIn | Due::Poll) = (server, due) else {
+            session.client = None;
+            self.sleep(match due {
+                Due::Sleep { ms } => Some(ms),
+                _ => None,
+            });
+            return None;
+        };
+        if !matches!(self.status.link(), Link::Connected { .. }) {
+            session.client = None;
+            self.sleep(Some(NO_WIFI_RETRY_MS));
+            return None;
+        }
+        match self.settings.identity() {
+            Ok(identity) => Some((server, identity, due)),
+            Err(error) => {
+                self.record(&Err(format!("не вдалося зберегти ідентифікатор: {error}")));
+                self.sleep(Some(NO_WIFI_RETRY_MS));
+                None
+            }
+        }
+    }
+
+    fn check_in_now(&self, server: &Server, identity: &Identity) {
+        let answer = self.check_in(server, identity);
+        self.record(&answer.as_ref().map(|_| ()).map_err(Clone::clone));
+        self.update(|state| {
+            state
+                .schedule
+                .checked_in(answer.map_err(|_| remote::RemoteError::BadAnswer), now_ms())
+        });
+    }
+
+    /// One long poll of the session, and what it brings.
+    fn poll_once(&self, session: &mut Session, server: &Server, identity: &Identity) {
+        let client = match &mut session.client {
+            Some(client) => client,
+            None => match new_client(true) {
+                Ok(client) => session.client.insert(client),
                 Err(error) => {
-                    log::warn!("remote poll: {error}");
-                    session = None;
-                    failures += 1;
                     self.record(&Err(error));
-                    if failures >= FAILURES_TO_END {
-                        failures = 0;
-                        self.update(|state| state.schedule.end(now_ms()));
-                    } else {
-                        self.sleep(Some(FAILED_POLL_RETRY_MS));
-                    }
+                    self.update(|state| state.schedule.end(now_ms()));
+                    return;
+                }
+            },
+        };
+        match poll(client, server, identity) {
+            Ok(next) => {
+                session.failures = 0;
+                self.record(&Ok(()));
+                if !self.follow(next, client, server, identity) {
+                    session.client = None;
                 }
             }
+            Err(error) => self.poll_failed(session, error),
+        }
+    }
+
+    /// Acts on what a poll brought; whether the session's client goes on.
+    fn follow(
+        &self,
+        next: Next,
+        client: &mut HttpClient,
+        server: &Server,
+        identity: &Identity,
+    ) -> bool {
+        match next {
+            Next::Wait => true,
+            Next::End => {
+                self.update(|state| state.schedule.end(now_ms()));
+                false
+            }
+            Next::Request(request) => {
+                let served = serve(client, server, identity, &request);
+                if let Err(error) = &served {
+                    log::warn!("remote {} {}: {error}", request.rid, request.path);
+                }
+                self.update(|state| state.schedule.used(now_ms()));
+                served.is_ok()
+            }
+        }
+    }
+
+    /// A failed poll: the session's client is dropped, and after
+    /// `FAILURES_TO_END` in a row the session too.
+    fn poll_failed(&self, session: &mut Session, error: String) {
+        log::warn!("remote poll: {error}");
+        session.client = None;
+        session.failures += 1;
+        self.record(&Err(error));
+        if session.failures >= FAILURES_TO_END {
+            session.failures = 0;
+            self.update(|state| state.schedule.end(now_ms()));
+        } else {
+            self.sleep(Some(FAILED_POLL_RETRY_MS));
         }
     }
 
@@ -350,15 +391,7 @@ fn ask_panel<'a>(
             "тіло запиту недоступне ({})",
             incoming.status()
         );
-        let mut chunk = vec![0u8; CHUNK];
-        let mut left = request.body_len;
-        while left > 0 {
-            let want = chunk.len().min(left);
-            let read = incoming.read(&mut chunk[..want])?;
-            anyhow::ensure!(read > 0, "тіло запиту обірвалось");
-            outgoing.write_all(&chunk[..read])?;
-            left -= read;
-        }
+        pump(&mut incoming, &mut outgoing, Some(request.body_len))?;
     }
     Ok(outgoing.submit()?)
 }
@@ -385,21 +418,37 @@ where
         let mut post = client.post(&url, &headers)?;
         post.write_all(head.as_bytes())?;
         post.write_all(b"\n")?;
-        let mut chunk = vec![0u8; CHUNK];
-        loop {
-            let read = body
-                .read(&mut chunk)
-                .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            if read == 0 {
-                break;
-            }
-            post.write_all(&chunk[..read])?;
-        }
+        pump(body, &mut post, None)?;
         let mut response = post.submit()?;
         read_all(&mut response, MAX_ANSWER)?;
         anyhow::Ok(())
     })()
     .map_err(|e| format!("відповідь не надіслано ({e})"))
+}
+
+/// Copies `from` into `to` a piece at a time, never all in memory: `len`
+/// bytes, or everything up to the end when no length is given.
+fn pump<R: Read, W: Write>(from: &mut R, to: &mut W, len: Option<usize>) -> anyhow::Result<()>
+where
+    R::Error: std::fmt::Debug,
+    W::Error: std::fmt::Debug,
+{
+    let mut chunk = vec![0u8; CHUNK];
+    let mut left = len.unwrap_or(usize::MAX);
+    while left > 0 {
+        let want = chunk.len().min(left);
+        let read = from
+            .read(&mut chunk[..want])
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        if read == 0 {
+            anyhow::ensure!(len.is_none(), "тіло запиту обірвалось");
+            return Ok(());
+        }
+        to.write_all(&chunk[..read])
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        left -= read;
+    }
+    Ok(())
 }
 
 fn read_all(
