@@ -325,6 +325,13 @@ darkScheme.addEventListener("change", followScheme);
     <h2>Крок 3 · Telegram-бот</h2>
     <p class="muted">Пристрій надсилатиме повідомлення через вашого власного бота. Створення займає хвилину.</p>
   </div>
+  <div class="card alt hidden" id="bot-built-in-card">
+    <h2>Бот зі збірки</h2>
+    <p class="muted">У прошивку вшито бота з чатом <b id="bot-built-in-chat"></b>. Зараз замість нього
+      працює ваш власний бот. Повернути вшитого — власний бот забудеться, повідомлення знову підуть у вшитий чат.</p>
+    <div class="actions"><button class="btn" type="button" id="bot-built-in-btn">Повернути бота зі збірки</button></div>
+    <div class="msg" id="bot-built-in-msg"></div>
+  </div>
   <ol class="steps card" style="padding:0">
     <li><div>Відкрийте <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> у Telegram і надішліть <code>/newbot</code>.
       Придумайте назву, потім ім'я користувача, що закінчується на <code>bot</code>.</div></li>
@@ -366,7 +373,6 @@ darkScheme.addEventListener("change", followScheme);
     <button class="btn" type="button" id="test-btn">Тестове повідомлення</button>
     <button class="btn" type="button" data-go="wifi" data-nav>Змінити Wi-Fi</button>
     <button class="btn" type="button" data-go="bot" data-nav>Змінити бота</button>
-    <button class="btn hidden" type="button" id="bot-built-in-btn">Бот зі збірки</button>
     <button class="btn" type="button" data-go="bms" data-nav>Батарея</button>
     <button class="btn" type="button" data-go="settings" data-nav>Налаштування</button>
     <button class="btn" type="button" data-go="system" data-nav>Ресурси</button>
@@ -1453,8 +1459,8 @@ function renderDashboard() {
   $("d-chat").textContent = state.chat_id === null ? "—" : state.chat_id + (state.thread_id ? ", гілка " + state.thread_id : "");
   $("d-pending").textContent = state.pending;
   // An own bot overrides the build's: offered back, which forgets the own one.
-  $("bot-built-in-btn").classList.toggle("hidden", state.bot_built_in == null);
-  if (state.bot_built_in != null) $("bot-built-in-btn").textContent = "Бот зі збірки (чат " + state.bot_built_in + ")";
+  $("bot-built-in-card").classList.toggle("hidden", state.bot_built_in == null);
+  if (state.bot_built_in != null) $("bot-built-in-chat").textContent = state.bot_built_in;
   if (!messagesFilled) fillMessages(state.messages);
   $("fw-version").textContent = state.firmware.version || "—";
   $("fw-built").textContent = state.firmware.built || "—";
@@ -1647,11 +1653,12 @@ actionButton($("test-btn"), async () => {
 }, {msg: "test-msg"});
 
 actionButton($("bot-built-in-btn"), async () => {
-  say("test-msg", "");
+  say("bot-built-in-msg", "");
   await api("/api/bot/forget", {});
-  say("test-msg", "Повернуто бота зі збірки.", "ok");
   await refreshState();
-}, {msg: "test-msg"});
+  show("dashboard");
+  say("test-msg", "Повернуто бота зі збірки: повідомлення йдуть у чат " + state.chat_id + ".", "ok");
+}, {msg: "bot-built-in-msg"});
 
 function fillMessages(messages) {
   messagesFilled = true;

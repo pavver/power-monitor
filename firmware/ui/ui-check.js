@@ -675,17 +675,24 @@ async function runBuiltInBot() {
   await route(page, dev);
   await page.goto("http://192.168.1.50/");
   await page.waitForSelector("#s-dashboard.on");
-  await page.waitForFunction(() => !document.getElementById("bot-built-in-btn").classList.contains("hidden"), null, { timeout: 6000 });
-  const label = await page.$eval("#bot-built-in-btn", n => n.textContent.trim());
+  // Not on the dashboard: it belongs with the bot.
+  await page.waitForFunction(() => document.getElementById("d-chat").textContent === "222851064", null, { timeout: 6000 });
+  const onDashboard = await page.$$eval("#s-dashboard button", ns => ns.some(n => /збірки/.test(n.textContent) && n.offsetParent));
+  await page.click('#s-dashboard [data-go="bot"]');
+  await page.waitForSelector("#s-bot.on");
+  await page.waitForFunction(() => !document.getElementById("bot-built-in-card").classList.contains("hidden"), null, { timeout: 6000 });
+  const text = await page.$eval("#bot-built-in-card", n => n.innerText.replace(/\s+/g, " ").trim());
   await page.screenshot({ path: OUT + "/bot-built-in.png" });
   await page.click("#bot-built-in-btn");
-  await page.waitForFunction(() => document.getElementById("test-msg").textContent === "Повернуто бота зі збірки.", null, { timeout: 6000 });
-  await page.waitForFunction(() => document.getElementById("bot-built-in-btn").classList.contains("hidden"), null, { timeout: 6000 });
+  await page.waitForSelector("#s-dashboard.on", { timeout: 6000 });
+  await page.waitForFunction(() => document.getElementById("test-msg").textContent.startsWith("Повернуто бота зі збірки"), null, { timeout: 6000 });
+  await page.waitForFunction(() => document.getElementById("d-chat").textContent === "-5341119753", null, { timeout: 6000 });
   const chat = await page.$eval("#d-chat", n => n.textContent);
   await browser.close();
-  const ok = errors.length === 0 && label === "Бот зі збірки (чат -5341119753)" && dev.forgot && chat === "-5341119753";
+  const label = text;
+  const ok = errors.length === 0 && !onDashboard && text.includes("-5341119753") && text.includes("власний бот") && dev.forgot && chat === "-5341119753";
   if (!ok) process.exitCode = 1;
-  console.log((ok ? "PASS " : "FAIL ") + "built-in-bot", JSON.stringify({ label, forgot: dev.forgot, chat, errors }));
+  console.log((ok ? "PASS " : "FAIL ") + "built-in-bot", JSON.stringify({ onDashboard, label, forgot: dev.forgot, chat, errors }));
 }
 
 async function runMqtt() {
