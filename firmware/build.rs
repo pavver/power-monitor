@@ -27,6 +27,8 @@ const ESP_IDF_CFGS: [&str; 10] = [
 
 fn main() {
     embuild::espidf::sysenv::output();
+    // The panic handler records the crash first (src/crash.rs).
+    println!("cargo:rustc-link-arg=-Wl,--wrap=esp_panic_handler");
     for cfg in ESP_IDF_CFGS {
         println!("cargo::rustc-check-cfg=cfg({cfg})");
     }

@@ -55,6 +55,7 @@ pub fn view() -> Value {
     json!({
         "uptime_s": crate::status::now_ms() / 1000,
         "reset_reason": format!("{:?}", esp_idf_svc::hal::reset::ResetReason::get()),
+        "last_crash": crate::crash::take(),
         "rssi": rssi(),
         "cpu": load.map(|l| l.cores),
         "tasks": tasks,
