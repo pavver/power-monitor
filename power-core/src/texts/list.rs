@@ -13,7 +13,7 @@ pub fn place_automation(
 ) -> Result<(), TextsError> {
     match index {
         Some(i) => *list.get_mut(i).ok_or(TextsError::MissingField("index"))? = automation,
-        None if list.len() >= MAX_AUTOMATIONS => return Err(TextsError::TooManyTemplates),
+        None if list.len() >= MAX_AUTOMATIONS => return Err(TextsError::TooManyAutomations),
         None => list.push(automation),
     }
     Ok(())
@@ -56,7 +56,7 @@ mod tests {
         list.resize(MAX_AUTOMATIONS, every(9));
         assert_eq!(
             place_automation(&mut list, None, every(4)),
-            Err(TextsError::TooManyTemplates)
+            Err(TextsError::TooManyAutomations)
         );
         assert_eq!(list.len(), MAX_AUTOMATIONS);
     }
