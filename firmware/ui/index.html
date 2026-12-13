@@ -424,6 +424,14 @@ darkScheme.addEventListener("change", followScheme);
 </section>
 
 <section id="s-settings">
+  <div class="card alt hidden" id="saved-wifi-card">
+    <h2>Збережений Wi-Fi</h2>
+    <p class="small muted">Видно лише через віддалену підтримку: щоб вшити цю мережу в прошивку.</p>
+    <div class="list">
+      <div class="item"><span class="k">Мережа</span><span class="v" id="saved-ssid"></span></div>
+      <div class="item"><span class="k">Пароль</span><span class="v" id="saved-password"></span></div>
+    </div>
+  </div>
   <div class="card" id="mains2-card">
     <h2>Мережа 2</h2>
     <p class="small muted">Другий вхід 220 В (GPIO27), якщо його під'єднано: після ввідного автомата, УЗО чи
@@ -1361,7 +1369,7 @@ function show(name) {
   if (name === "bot") refreshChats();
   if (name === "bms") refreshBms();
   if (name === "dashboard") refreshTexts();
-  if (name === "settings") { refreshClock(); refreshMqtt(); }
+  if (name === "settings") { refreshClock(); refreshMqtt(); refreshSavedWifi(); }
   if (name === "system") refreshSystem();
 }
 
@@ -2308,6 +2316,17 @@ function renderRemote(r) {
 /* The device never sends the password back: it goes out only when typed. */
 let mqttPasswordTyped = false;
 $("mqtt-password").addEventListener("input", () => { mqttPasswordTyped = true; });
+
+/* Answered only through remote support; on the device's own network the card stays hidden. */
+async function refreshSavedWifi() {
+  let saved = null;
+  try { saved = await api("/api/wifi/saved"); } catch (e) { /* not relayed */ }
+  const known = saved !== null && saved.ssid !== null;
+  $("saved-wifi-card").classList.toggle("hidden", !known);
+  if (!known) return;
+  $("saved-ssid").textContent = saved.ssid;
+  $("saved-password").textContent = saved.password || "без пароля";
+}
 
 async function refreshMqtt() {
   try { renderMqtt(await api("/api/mqtt")); } catch (e) { say("mqtt-msg", e.message, "err"); }

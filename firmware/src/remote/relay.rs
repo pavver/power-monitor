@@ -8,7 +8,23 @@ use embedded_svc::io::{Read, Write};
 use esp_idf_svc::http::client::EspHttpConnection;
 use power_core::remote::{self, Identity, Method, Server, TunnelRequest};
 
+use std::sync::LazyLock;
+
+use power_core::relay_key::{self, RelayKey};
+
 use super::{new_client, read_all, HttpClient, MAX_ANSWER};
+
+/// This start's key for relayed requests (see `power_core::relay_key`).
+static KEY: LazyLock<RelayKey> = LazyLock::new(|| {
+    let mut random = [0u8; 16];
+    // SAFETY: fills the buffer it is given, of the length given.
+    unsafe { esp_idf_svc::sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
+    RelayKey::new(random)
+});
+
+pub fn key() -> &'static RelayKey {
+    &KEY
+}
 
 /// Relayed bodies pass through in pieces this big: a whole page does not
 /// fit in memory next to two HTTP clients, and the heap is tight with TLS
@@ -26,7 +42,10 @@ pub(super) fn serve(
 ) -> Result<(), String> {
     let url = format!("http://127.0.0.1{}", request.path);
     let length = request.body_len.to_string();
-    let mut headers = vec![("content-length", length.as_str())];
+    let mut headers = vec![
+        ("content-length", length.as_str()),
+        (relay_key::HEADER, key().value()),
+    ];
     if let Some(cookie) = &request.cookie {
         headers.push(("cookie", cookie));
     }

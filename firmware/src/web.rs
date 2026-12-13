@@ -236,6 +236,30 @@ where
     serve_get(server, auth, uri, Box::new(move |_, _| handler()))
 }
 
+/// Like `get`, answered only to the support server's relay: what a phone
+/// on the open setup network must not read.
+fn get_relayed<F>(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    handler: F,
+) -> anyhow::Result<()>
+where
+    F: Fn() -> Reply + Send + Sync + 'static,
+{
+    let auth = auth.clone();
+    server.fn_handler::<anyhow::Error, _>(uri, Method::Get, move |req| {
+        if !auth.allows(req.header("Cookie")) {
+            return deny(req);
+        }
+        if !crate::remote::relay_key().admits(req.header(power_core::relay_key::HEADER)) {
+            return respond(req, Err("Видно лише через віддалену підтримку.".into()));
+        }
+        respond(req, handler())
+    })?;
+    Ok(())
+}
+
 fn serve_get(
     server: &mut EspHttpServer<'static>,
     auth: &Arc<Auth>,

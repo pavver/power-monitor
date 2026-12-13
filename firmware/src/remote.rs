@@ -31,6 +31,7 @@ const FAILURES_TO_END: u32 = 3;
 const MAX_ANSWER: usize = 4096;
 
 mod relay;
+pub use relay::key as relay_key;
 use relay::serve;
 
 type HttpClient = Client<EspHttpConnection>;

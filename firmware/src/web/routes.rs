@@ -17,8 +17,8 @@ use power_core::remote::RemoteSettings;
 use power_core::settings::{Battery, Bot, Divider, WifiCredentials};
 
 use super::{
-    accept, deny, get, json, json_text, login, planned_restart, post, post_text, read_body,
-    respond, restart_soon, token, Answer, Auth, MAX_FORM,
+    accept, deny, get, get_relayed, json, json_text, login, planned_restart, post, post_text,
+    read_body, respond, restart_soon, token, Answer, Auth, MAX_FORM,
 };
 use crate::bms::Bms;
 use crate::network::Command;
@@ -99,6 +99,16 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
             .send(Command::Connect(credentials))
             .map_err(|e| e.to_string())?;
         json(&"connecting")
+    })?;
+
+    let dev = d.clone();
+    // For building it into a new image; only through remote support.
+    get_relayed(server, auth, "/api/wifi/saved", move || {
+        let saved = dev.settings.wifi();
+        json(&serde_json::json!({
+            "ssid": saved.as_ref().map(WifiCredentials::ssid),
+            "password": saved.as_ref().map(WifiCredentials::password),
+        }))
     })
 }
 

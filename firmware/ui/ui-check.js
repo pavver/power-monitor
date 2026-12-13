@@ -142,6 +142,11 @@ function route(page, dev) {
     }
     if (url.pathname === "/api/remote/connect") { dev.remote = { ...dev.remote, phase: "session", next_in_s: null, last_contact_s: 0 }; return json("connecting"); }
     if (url.pathname === "/api/remote/end") { dev.remote = { ...dev.remote, phase: "waiting", next_in_s: 3600 }; dev.remoteEnded = true; return json("ended"); }
+    if (url.pathname === "/api/wifi/saved") {
+      // Answered only to the support server's relay.
+      if (!dev.relayed) return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "Видно лише через віддалену підтримку." }) });
+      return json({ ssid: "Home", password: "secret 123" });
+    }
     if (url.pathname === "/api/bot/forget") { dev.chatId = dev.botBuiltIn; dev.botBuiltIn = null; dev.forgot = true; return json("forgotten"); }
     if (url.pathname === "/api/mains2") {
       // The restart is instant here: back at once with the new choice.
@@ -662,6 +667,38 @@ async function runMains2() {
   console.log((ok ? "PASS " : "FAIL ") + "mains2", JSON.stringify({ one, hiddenWithOne, offWithOne, rows, badge, wired, onWithTwo, posted, offAfter, hiddenAfter, errors }));
 }
 
+/* The saved Wi-Fi: shown on the settings screen only through remote support. */
+async function runSavedWifi() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const errors = [];
+  const seen = {};
+  for (const relayed of [false, true]) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    page.on("pageerror", e => errors.push(e.message));
+    const dev = device();
+    dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+    dev.relayed = relayed;
+    await route(page, dev);
+    await page.goto("http://192.168.1.50/");
+    await page.waitForSelector("#s-dashboard.on");
+    await page.click('#s-dashboard [data-go="settings"]');
+    await page.waitForSelector("#s-settings.on");
+    if (relayed) {
+      await page.waitForFunction(() => !document.getElementById("saved-wifi-card").classList.contains("hidden"), null, { timeout: 6000 });
+      await page.screenshot({ path: OUT + "/saved-wifi.png" });
+    } else {
+      await page.waitForTimeout(1500);
+    }
+    seen[relayed ? "relayed" : "local"] = await page.$eval("#saved-wifi-card", n => n.classList.contains("hidden") ? null : n.innerText.replace(/\s+/g, " ").trim());
+    await page.close();
+  }
+  await browser.close();
+  const ok = errors.length === 0 && seen.local === null
+    && seen.relayed && seen.relayed.includes("Home") && seen.relayed.includes("secret 123");
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "saved-wifi", JSON.stringify({ seen, errors }));
+}
+
 /* Home Assistant: defaults shown, the switch saves, the password goes out only when typed. */
 /* An own bot over the build's: the dashboard offers the build's back, once. */
 async function runBuiltInBot() {
@@ -890,6 +927,7 @@ if (require.main === module) (async () => {
   await runRemote();
   await runMains2();
   await runBuiltInBot();
+  await runSavedWifi();
   await runMqtt();
   await runSystem();
   await runOpenedOnScreen();

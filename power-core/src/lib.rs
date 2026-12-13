@@ -24,6 +24,7 @@ pub mod power;
 pub mod preset;
 pub mod probation;
 pub mod radio;
+pub mod relay_key;
 pub mod remote;
 pub mod reset;
 pub mod settings;
