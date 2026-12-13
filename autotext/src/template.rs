@@ -60,9 +60,12 @@ pub enum TemplateError {
 impl fmt::Display for TemplateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TemplateError::TooLong => f.write_str("текст довший за 256 символів"),
+            TemplateError::TooLong => write!(f, "текст довший за {MAX_CHARS} символів"),
             TemplateError::TooBig => {
-                f.write_str("текст займає понад 512 байтів (емодзі — по 4 байти)")
+                write!(
+                    f,
+                    "текст займає понад {MAX_BYTES} байтів (емодзі — по 4 байти)"
+                )
             }
             TemplateError::NotHere(name) => {
                 write!(f, "змінна {{{name}}} у цьому тексті недоступна")
@@ -334,83 +337,100 @@ fn walk_until<'a>(
     section: &mut dyn FnMut(&Condition<'a>) -> bool,
 ) -> Option<&'a str> {
     while let Some(at) = rest.find(|c| c == '{' || (inside && c == '}')) {
-        let text = &rest[..at];
-        if active && !text.is_empty() {
-            on(Event::Text(text));
-        }
+        show_text(active, &rest[..at], on);
         let after = &rest[at + 1..];
         if rest[at..].starts_with('}') {
             return Some(after);
         }
-        if let Some((cond_res, body)) = section_start(after) {
-            // A dry walk first: an unclosed section's body is plain text, so
-            // nothing of it is shown before it is known to close.
-            let Some(tail) = walk_until(body, true, false, on, section) else {
-                // A section running to the end leaves every section around it
-                // unclosed too: each would read the same rest. Going back up at
-                // once keeps nested sections from multiplying the work.
-                if inside {
-                    return None;
+        rest = match section_at(after, inside, active, on, section) {
+            Some(Some(tail)) => tail,
+            Some(None) => return None,
+            None => match call_at(after, active, on).or_else(|| value_at(after, active, on)) {
+                Some(tail) => tail,
+                None => {
+                    show_text(active, "{", on);
+                    after
                 }
-                if active {
-                    if let Err(err) = cond_res {
-                        on(Event::Error(err));
-                    }
-                    on(Event::Unclosed);
-                }
-                rest = after;
-                continue;
-            };
-            if active {
-                match cond_res {
-                    Ok(condition) => {
-                        if section(&condition) {
-                            walk_until(body, true, true, on, section);
-                        }
-                    }
-                    Err(err) => {
-                        on(Event::Error(err));
-                    }
-                }
-            }
-            rest = tail;
-            continue;
-        }
-        if let Some(call_after) = after.strip_prefix('@') {
-            if let Some(close) = call_after.find('}') {
-                let name = &call_after[..close];
-                if !name.contains('{') {
-                    let tail = &call_after[close + 1..];
-                    if template_name(name) {
-                        if active {
-                            on(Event::Call(name));
-                        }
-                    } else if active {
-                        on(Event::Error(TemplateError::BadTemplateName));
-                    }
-                    rest = tail;
-                    continue;
-                }
-            }
-        }
-        if let Some((name, tail)) =
-            condition::name_at(after).and_then(|(name, tail)| Some((name, tail.strip_prefix('}')?)))
-        {
-            if active {
-                on(Event::Value(name));
-            }
-            rest = tail;
-            continue;
+            },
+        };
+    }
+    show_text(active, rest, on);
+    None
+}
+
+/// Plain text, when the walk shows what it reads and there is some.
+fn show_text<'a>(active: bool, text: &'a str, on: &mut dyn FnMut(Event<'a>)) {
+    if active && !text.is_empty() {
+        on(Event::Text(text));
+    }
+}
+
+/// A section `{name?…}` starting at `after`, if one does: where the walk
+/// goes on, or `Some(None)` when it runs to the end inside another section.
+fn section_at<'a>(
+    after: &'a str,
+    inside: bool,
+    active: bool,
+    on: &mut dyn FnMut(Event<'a>),
+    section: &mut dyn FnMut(&Condition<'a>) -> bool,
+) -> Option<Option<&'a str>> {
+    let (cond_res, body) = section_start(after)?;
+    // A dry walk first: an unclosed section's body is plain text, so
+    // nothing of it is shown before it is known to close.
+    let Some(tail) = walk_until(body, true, false, on, section) else {
+        // A section running to the end leaves every section around it
+        // unclosed too: each would read the same rest. Going back up at
+        // once keeps nested sections from multiplying the work.
+        if inside {
+            return Some(None);
         }
         if active {
-            on(Event::Text("{"));
+            if let Err(err) = cond_res {
+                on(Event::Error(err));
+            }
+            on(Event::Unclosed);
         }
-        rest = after;
+        return Some(Some(after));
+    };
+    if active {
+        match cond_res {
+            Ok(condition) => {
+                if section(&condition) {
+                    walk_until(body, true, true, on, section);
+                }
+            }
+            Err(err) => on(Event::Error(err)),
+        }
     }
-    if active && !rest.is_empty() {
-        on(Event::Text(rest));
+    Some(Some(tail))
+}
+
+/// A call `{@name}` at `after`, if there is one: the text after it.
+fn call_at<'a>(after: &'a str, active: bool, on: &mut dyn FnMut(Event<'a>)) -> Option<&'a str> {
+    let call = after.strip_prefix('@')?;
+    let close = call.find('}')?;
+    let name = &call[..close];
+    if name.contains('{') {
+        return None;
     }
-    None
+    if active {
+        on(if template_name(name) {
+            Event::Call(name)
+        } else {
+            Event::Error(TemplateError::BadTemplateName)
+        });
+    }
+    Some(&call[close + 1..])
+}
+
+/// A value `{name}` at `after`, if there is one: the text after it.
+fn value_at<'a>(after: &'a str, active: bool, on: &mut dyn FnMut(Event<'a>)) -> Option<&'a str> {
+    let (name, tail) = condition::name_at(after)?;
+    let tail = tail.strip_prefix('}')?;
+    if active {
+        on(Event::Value(name));
+    }
+    Some(tail)
 }
 
 /// The condition and body of a section that starts right after a `{`.
@@ -425,13 +445,8 @@ fn section_start(after: &str) -> Option<(Result<Condition<'_>, TemplateError>, &
     let after_bang = cond_text.strip_prefix('!').unwrap_or(cond_text);
     let (_name, tail) = condition::name_at(after_bang)?;
 
-    let is_op = tail.is_empty()
-        || tail.starts_with("!=")
-        || tail.starts_with("<=")
-        || tail.starts_with(">=")
-        || tail.starts_with('=')
-        || tail.starts_with('<')
-        || tail.starts_with('>');
+    // `<=` and `>=` start with `<` and `>`.
+    let is_op = tail.is_empty() || tail.starts_with("!=") || tail.starts_with(['=', '<', '>']);
 
     if !is_op {
         return None;
@@ -443,6 +458,34 @@ fn section_start(after: &str) -> Option<(Result<Condition<'_>, TemplateError>, &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_error_tells_the_owner_what_to_fix() {
+        let cases = [
+            (
+                TemplateError::TooLong,
+                format!("довший за {MAX_CHARS} символів"),
+            ),
+            (TemplateError::TooBig, format!("понад {MAX_BYTES} байтів")),
+            (
+                TemplateError::NotHere("ip"),
+                "змінна {ip} у цьому тексті недоступна".into(),
+            ),
+            (TemplateError::Unknown, "невідома змінна".into()),
+            (TemplateError::Unclosed, "не закрито дужкою }".into()),
+            (TemplateError::Blank, "не можна залишити порожнім".into()),
+            (TemplateError::NotANumber, "має бути число".into()),
+            (
+                TemplateError::NoTemplate,
+                "шаблону з такою назвою немає".into(),
+            ),
+            (TemplateError::BadTemplateName, "до 15 символів".into()),
+        ];
+        for (error, part) in cases {
+            let text = error.to_string();
+            assert!(text.contains(&part), "{error:?}: {text}");
+        }
+    }
 
     const VALUES: [(&str, Option<&str>); 3] = [
         ("name", Some("Дім")),
@@ -984,5 +1027,35 @@ mod tests {
         let nested_lib = [("outer", "{@inner}"), ("inner", "{secret}")];
         assert!(uses_with("{@outer}", &nested_lib, &|n| n == "secret"));
         assert!(!uses_with("{@outer}", &nested_lib, &|n| n == "other"));
+    }
+
+    #[test]
+    fn uses_with_looks_as_deep_as_rendering_goes() {
+        // `{secret}` at the end of a chain of calls `levels` deep.
+        let chain = |levels: usize| -> Vec<(String, String)> {
+            (1..=levels)
+                .map(|i| {
+                    let text = if i == levels {
+                        "{secret}".to_string()
+                    } else {
+                        format!("{{@t{}}}", i + 1)
+                    };
+                    (format!("t{i}"), text)
+                })
+                .collect()
+        };
+        for (levels, shown) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false)] {
+            let lib = chain(levels);
+            let lib: Vec<(&str, &str)> =
+                lib.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+            let mut out = String::new();
+            render_with("{@t1}", &[("secret", Some("S"))], &lib.as_slice(), &mut out).unwrap();
+            assert_eq!(out.contains('S'), shown, "{levels}: {out}");
+            assert_eq!(
+                uses_with("{@t1}", &lib.as_slice(), &|n| n == "secret"),
+                shown,
+                "{levels}"
+            );
+        }
     }
 }
