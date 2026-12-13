@@ -124,6 +124,7 @@ fn live_form_round_trip_distinguishing_none_and_empty() {
             None,
             Some("".to_string()),
             Some("192.168.1.1".to_string()),
+            Some(r"a,b\c\,".to_string()),
         ],
         updated_ms: 50_000,
         at_bottom: true,
@@ -135,4 +136,85 @@ fn live_form_round_trip_distinguishing_none_and_empty() {
     assert_eq!(decoded.snapshot, live.snapshot);
     assert_eq!(decoded.updated_ms, 0);
     assert_eq!(decoded.at_bottom, true);
+}
+
+#[test]
+fn every_trigger_goes_through_its_form_and_back() {
+    let sensor = || "battery_soc".to_string();
+    let triggers = [
+        Trigger::StartUp,
+        Trigger::Change { sensor: sensor() },
+        Trigger::Becomes {
+            sensor: "mains1".to_string(),
+            value: "off".to_string(),
+        },
+        Trigger::Step {
+            sensor: sensor(),
+            step: 2.5,
+        },
+        Trigger::Below {
+            sensor: sensor(),
+            threshold: 20.0,
+            hysteresis: 2.0,
+        },
+        Trigger::Above {
+            sensor: sensor(),
+            threshold: 90.0,
+            hysteresis: 1.5,
+        },
+        Trigger::At { minute: 0 },
+        Trigger::At {
+            minute: 23 * 60 + 59,
+        },
+        Trigger::Every { seconds: 900 },
+    ];
+    for trigger in triggers {
+        let auto = Automation {
+            trigger,
+            conditions: vec!["mains1=off".to_string()],
+            action: Action::Send,
+            text: "{device}".to_string(),
+        };
+        let encoded = automation_to_form(&auto);
+        assert_eq!(
+            automation_from_form(&encoded, &NoTemplates, &|_| false),
+            Ok(auto),
+            "{encoded}"
+        );
+    }
+}
+
+#[test]
+fn a_form_missing_or_spoiling_a_field_says_which() {
+    let read = |body: &str| automation_from_form(body, &NoTemplates, &|_| false).unwrap_err();
+    assert_eq!(read("do=send"), TextsError::MissingField("on"));
+    for on in ["change", "becomes", "step", "below", "above"] {
+        assert_eq!(
+            read(&format!("on={on}&step=1&threshold=1&hysteresis=1&do=send")),
+            TextsError::MissingField("sensor"),
+            "{on}"
+        );
+    }
+    let bad = |text: &str| TextsError::InvalidNumber(text.to_string());
+    assert_eq!(read("on=step&sensor=battery_soc&step=x&do=send"), bad("x"));
+    assert_eq!(
+        read("on=below&sensor=battery_soc&threshold=1&hysteresis=y&do=send"),
+        bad("y")
+    );
+    assert_eq!(
+        read("on=above&sensor=battery_soc&threshold=z&hysteresis=1&do=send"),
+        bad("z")
+    );
+    assert_eq!(read("on=every&every=-5&do=send"), bad("-5"));
+    for at in ["8", "x:30", "08:y", "24:00", "23:60"] {
+        assert_eq!(
+            read(&format!("on=at&at={at}&do=send")),
+            TextsError::InvalidTime(at.to_string()),
+            "{at}"
+        );
+    }
+    assert_eq!(
+        read("on=start&do=later"),
+        TextsError::UnknownAction("later".to_string())
+    );
 }

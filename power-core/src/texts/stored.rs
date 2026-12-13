@@ -35,52 +35,7 @@ pub fn check_template(name: &str, text: &str, library: &dyn Library) -> Result<(
 ///
 /// Conditions are represented by repeating the `if` field.
 pub fn automation_to_form(a: &Automation) -> String {
-    let mut pairs: Vec<(&str, String)> = Vec::new();
-    match &a.trigger {
-        Trigger::StartUp => pairs.push(("on", "start".to_string())),
-        Trigger::Change { sensor } => {
-            pairs.push(("on", "change".to_string()));
-            pairs.push(("sensor", sensor.clone()));
-        }
-        Trigger::Becomes { sensor, value } => {
-            pairs.push(("on", "becomes".to_string()));
-            pairs.push(("sensor", sensor.clone()));
-            pairs.push(("value", value.clone()));
-        }
-        Trigger::Step { sensor, step } => {
-            pairs.push(("on", "step".to_string()));
-            pairs.push(("sensor", sensor.clone()));
-            pairs.push(("step", step.to_string()));
-        }
-        Trigger::Below {
-            sensor,
-            threshold,
-            hysteresis,
-        } => {
-            pairs.push(("on", "below".to_string()));
-            pairs.push(("sensor", sensor.clone()));
-            pairs.push(("threshold", threshold.to_string()));
-            pairs.push(("hysteresis", hysteresis.to_string()));
-        }
-        Trigger::Above {
-            sensor,
-            threshold,
-            hysteresis,
-        } => {
-            pairs.push(("on", "above".to_string()));
-            pairs.push(("sensor", sensor.clone()));
-            pairs.push(("threshold", threshold.to_string()));
-            pairs.push(("hysteresis", hysteresis.to_string()));
-        }
-        Trigger::At { minute } => {
-            pairs.push(("on", "at".to_string()));
-            pairs.push(("at", format!("{:02}:{:02}", minute / 60, minute % 60)));
-        }
-        Trigger::Every { seconds } => {
-            pairs.push(("on", "every".to_string()));
-            pairs.push(("every", seconds.to_string()));
-        }
-    }
+    let mut pairs = trigger_fields(&a.trigger);
     for cond in &a.conditions {
         pairs.push(("if", cond.clone()));
     }
@@ -95,6 +50,45 @@ pub fn automation_to_form(a: &Automation) -> String {
     form::encode(&borrowed)
 }
 
+/// The `on` field and the trigger's own, as `trigger_from_form` reads them.
+fn trigger_fields(trigger: &Trigger) -> Vec<(&'static str, String)> {
+    let on =
+        |kind: &str, sensor: &str| vec![("on", kind.to_string()), ("sensor", sensor.to_string())];
+    let bounds = |kind, sensor, threshold: &f64, hysteresis: &f64| {
+        let mut fields = on(kind, sensor);
+        fields.push(("threshold", threshold.to_string()));
+        fields.push(("hysteresis", hysteresis.to_string()));
+        fields
+    };
+    match trigger {
+        Trigger::StartUp => vec![("on", "start".to_string())],
+        Trigger::Change { sensor } => on("change", sensor),
+        Trigger::Becomes { sensor, value } => {
+            [on("becomes", sensor), vec![("value", value.clone())]].concat()
+        }
+        Trigger::Step { sensor, step } => {
+            [on("step", sensor), vec![("step", step.to_string())]].concat()
+        }
+        Trigger::Below {
+            sensor,
+            threshold,
+            hysteresis,
+        } => bounds("below", sensor, threshold, hysteresis),
+        Trigger::Above {
+            sensor,
+            threshold,
+            hysteresis,
+        } => bounds("above", sensor, threshold, hysteresis),
+        Trigger::At { minute } => vec![
+            ("on", "at".to_string()),
+            ("at", format!("{:02}:{:02}", minute / 60, minute % 60)),
+        ],
+        Trigger::Every { seconds } => {
+            vec![("on", "every".to_string()), ("every", seconds.to_string())]
+        }
+    }
+}
+
 /// Parses and validates an automation rule from form-urlencoded body.
 pub fn automation_from_form(
     body: &str,
@@ -102,132 +96,104 @@ pub fn automation_from_form(
     has_template: &dyn Fn(&str) -> bool,
 ) -> Result<Automation, TextsError> {
     let pairs = form::parse(body);
-    let on = form::field(&pairs, "on");
-    if on.is_empty() {
-        return Err(TextsError::MissingField("on"));
-    }
-    let sensor = form::field(&pairs, "sensor");
-
-    let parse_num = |field_name: &'static str| -> Result<f64, TextsError> {
-        let val = form::field(&pairs, field_name);
-        val.parse::<f64>()
-            .map_err(|_| TextsError::InvalidNumber(val.to_string()))
-    };
-
-    let trigger = match on {
-        "start" => Trigger::StartUp,
-        "change" => {
-            if sensor.is_empty() {
-                return Err(TextsError::MissingField("sensor"));
-            }
-            Trigger::Change {
-                sensor: sensor.to_string(),
-            }
-        }
-        "becomes" => {
-            if sensor.is_empty() {
-                return Err(TextsError::MissingField("sensor"));
-            }
-            let value = form::field(&pairs, "value").to_string();
-            Trigger::Becomes {
-                sensor: sensor.to_string(),
-                value,
-            }
-        }
-        "step" => {
-            if sensor.is_empty() {
-                return Err(TextsError::MissingField("sensor"));
-            }
-            let step = parse_num("step")?;
-            Trigger::Step {
-                sensor: sensor.to_string(),
-                step,
-            }
-        }
-        "below" => {
-            if sensor.is_empty() {
-                return Err(TextsError::MissingField("sensor"));
-            }
-            Trigger::Below {
-                sensor: sensor.to_string(),
-                threshold: parse_num("threshold")?,
-                hysteresis: parse_num("hysteresis")?,
-            }
-        }
-        "above" => {
-            if sensor.is_empty() {
-                return Err(TextsError::MissingField("sensor"));
-            }
-            Trigger::Above {
-                sensor: sensor.to_string(),
-                threshold: parse_num("threshold")?,
-                hysteresis: parse_num("hysteresis")?,
-            }
-        }
-        "at" => {
-            let at_str = form::field(&pairs, "at");
-            let (h_str, m_str) = at_str
-                .split_once(':')
-                .ok_or_else(|| TextsError::InvalidTime(at_str.to_string()))?;
-            let h: u16 = h_str
-                .parse()
-                .map_err(|_| TextsError::InvalidTime(at_str.to_string()))?;
-            let m: u16 = m_str
-                .parse()
-                .map_err(|_| TextsError::InvalidTime(at_str.to_string()))?;
-            if h >= 24 || m >= 60 {
-                return Err(TextsError::InvalidTime(at_str.to_string()));
-            }
-            Trigger::At { minute: h * 60 + m }
-        }
-        "every" => {
-            let ev_str = form::field(&pairs, "every");
-            let seconds: u32 = ev_str
-                .parse()
-                .map_err(|_| TextsError::InvalidNumber(ev_str.to_string()))?;
-            Trigger::Every { seconds }
-        }
-        other => return Err(TextsError::UnknownTrigger(other.to_string())),
-    };
-
-    let conditions: Vec<String> = pairs
-        .iter()
-        .filter(|(k, _)| k == "if")
-        .map(|(_, v)| v.clone())
-        .collect();
-
-    let do_field = form::field(&pairs, "do");
-    let action = match do_field {
-        "send" => Action::Send,
-        "status" => Action::UpdateStatus,
-        other => return Err(TextsError::UnknownAction(other.to_string())),
-    };
-
-    let text = form::field(&pairs, "text").to_string();
     let automation = Automation {
-        trigger,
-        conditions,
-        action,
-        text,
+        trigger: trigger_from_form(&pairs)?,
+        conditions: pairs
+            .iter()
+            .filter(|(k, _)| k == "if")
+            .map(|(_, v)| v.clone())
+            .collect(),
+        action: action_from_form(form::field(&pairs, "do"))?,
+        text: form::field(&pairs, "text").to_string(),
     };
-
-    autotext::automation::validate(&automation, &values::known).map_err(TextsError::Automation)?;
-
-    template::validate(
-        &automation.text,
-        &|var| {
-            if values::known(var) {
-                None
-            } else {
-                Some(TemplateError::Unknown)
-            }
-        },
-        has_template,
-    )
-    .map_err(TextsError::Template)?;
-
-    library::check_calls("", &automation.text, library).map_err(TextsError::Call)?;
+    check_automation(&automation, library, has_template)?;
     Ok(automation)
+}
+
+/// The `on` field and the fields that trigger needs.
+fn trigger_from_form(pairs: &[(String, String)]) -> Result<Trigger, TextsError> {
+    let field = |name: &'static str| form::field(pairs, name);
+    match field("on") {
+        "" => Err(TextsError::MissingField("on")),
+        "start" => Ok(Trigger::StartUp),
+        "at" => Ok(Trigger::At {
+            minute: minute_of_day(field("at"))?,
+        }),
+        "every" => Ok(Trigger::Every {
+            seconds: field("every")
+                .parse()
+                .map_err(|_| TextsError::InvalidNumber(field("every").to_string()))?,
+        }),
+        on => sensor_trigger(on, pairs),
+    }
+}
+
+/// A trigger on a sensor: the `sensor` field, and the ones its kind needs.
+fn sensor_trigger(on: &str, pairs: &[(String, String)]) -> Result<Trigger, TextsError> {
+    let field = |name: &'static str| form::field(pairs, name);
+    let sensor = || match field("sensor") {
+        "" => Err(TextsError::MissingField("sensor")),
+        sensor => Ok(sensor.to_string()),
+    };
+    let number = |name: &'static str| {
+        let text = field(name);
+        text.parse::<f64>()
+            .map_err(|_| TextsError::InvalidNumber(text.to_string()))
+    };
+    Ok(match on {
+        "change" => Trigger::Change { sensor: sensor()? },
+        "becomes" => Trigger::Becomes {
+            sensor: sensor()?,
+            value: field("value").to_string(),
+        },
+        "step" => Trigger::Step {
+            sensor: sensor()?,
+            step: number("step")?,
+        },
+        "below" => Trigger::Below {
+            sensor: sensor()?,
+            threshold: number("threshold")?,
+            hysteresis: number("hysteresis")?,
+        },
+        "above" => Trigger::Above {
+            sensor: sensor()?,
+            threshold: number("threshold")?,
+            hysteresis: number("hysteresis")?,
+        },
+        other => return Err(TextsError::UnknownTrigger(other.to_string())),
+    })
+}
+
+/// `ГГ:ХХ` as minutes since midnight.
+fn minute_of_day(text: &str) -> Result<u16, TextsError> {
+    let invalid = || TextsError::InvalidTime(text.to_string());
+    let (hours, minutes) = text.split_once(':').ok_or_else(invalid)?;
+    let hours: u16 = hours.parse().map_err(|_| invalid())?;
+    let minutes: u16 = minutes.parse().map_err(|_| invalid())?;
+    if hours >= 24 || minutes >= 60 {
+        return Err(invalid());
+    }
+    Ok(hours * 60 + minutes)
+}
+
+fn action_from_form(field: &str) -> Result<Action, TextsError> {
+    match field {
+        "send" => Ok(Action::Send),
+        "status" => Ok(Action::UpdateStatus),
+        other => Err(TextsError::UnknownAction(other.to_string())),
+    }
+}
+
+/// The automation's sensors, its text's values, and the templates it calls.
+fn check_automation(
+    automation: &Automation,
+    library: &dyn Library,
+    has_template: &dyn Fn(&str) -> bool,
+) -> Result<(), TextsError> {
+    autotext::automation::validate(automation, &values::known).map_err(TextsError::Automation)?;
+    let known = |var: &str| (!values::known(var)).then_some(TemplateError::Unknown);
+    template::validate(&automation.text, &known, has_template).map_err(TextsError::Template)?;
+    library::check_calls("", &automation.text, library).map_err(TextsError::Call)
 }
 
 /// Encodes a `StatusConfig` into form-urlencoded format.
