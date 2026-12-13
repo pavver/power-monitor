@@ -150,6 +150,12 @@ impl Ha {
 
     /// Disconnects; when asked, first says "offline" (switched off is not
     /// "dropped off").
+    /// Says "offline" and lets go of the broker for a firmware update.
+    pub fn stand_down(&mut self, status: &Status) {
+        self.stop(Farewell::Say);
+        status.set_mqtt("зупинено на час оновлення");
+    }
+
     fn stop(&mut self, farewell: Farewell) {
         if let Some(mut link) = self.link.take() {
             if farewell == Farewell::Say && link.events.connected.load(Ordering::Relaxed) {

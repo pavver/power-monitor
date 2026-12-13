@@ -47,6 +47,17 @@ struct State {
     error: Option<String>,
     device: Option<DeviceInfo>,
     reading: Option<(Instant, Reading)>,
+    radio: Radio,
+}
+
+/// A firmware update takes Bluetooth's memory: the reader lets go of the
+/// BMS and parks for good, then the stack is shut down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Radio {
+    #[default]
+    Running,
+    Asked,
+    Parked,
 }
 
 struct Shared {
@@ -152,6 +163,33 @@ impl Bms {
 
     /// A BMS that is out of reach, or busy with another client, holds the
     /// link in `connect` for up to 30 s; nothing else gets the radio then.
+    /// For a firmware update: lets go of the BMS and shuts Bluetooth down,
+    /// giving its memory back until the restart. A reader that does not
+    /// stop within `limit` keeps the radio: shutting it under them would crash.
+    pub fn stand_down(&self, limit: Duration) {
+        if !self.bluetooth {
+            return;
+        }
+        self.update(|state| state.radio = Radio::Asked);
+        self.stop_connecting();
+        let state = self.lock();
+        let (state, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(state, limit, |s| s.radio != Radio::Parked)
+            .unwrap();
+        let parked = state.radio == Radio::Parked;
+        drop(state);
+        if !parked {
+            log::warn!("bms: the reader did not stop, Bluetooth stays on");
+            return;
+        }
+        match BLEDevice::deinit() {
+            Ok(()) => log::info!("bms: Bluetooth shut down for the update"),
+            Err(error) => log::warn!("bms: Bluetooth did not shut down: {error}"),
+        }
+    }
+
     fn stop_connecting(&self) {
         if self.lock().link == Link::Connecting {
             // SAFETY: NimBLE takes its own lock; the stack is up while a
@@ -195,6 +233,15 @@ impl Bms {
     fn next_job(&self) -> Job {
         let mut state = self.lock();
         loop {
+            if state.radio != Radio::Running {
+                // Parked until the restart: the stack goes away under it.
+                state.radio = Radio::Parked;
+                state.link = Link::Off;
+                self.shared.changed.notify_all();
+                loop {
+                    state = self.shared.changed.wait(state).unwrap();
+                }
+            }
             if state.scan_asked {
                 state.scan_asked = false;
                 state.scanning = true;
@@ -212,7 +259,7 @@ impl Bms {
     /// Whether the link should stay up for `battery`.
     fn keep(&self, battery: &Battery) -> bool {
         let state = self.lock();
-        !state.scan_asked && self.is_saved(battery)
+        state.radio == Radio::Running && !state.scan_asked && self.is_saved(battery)
     }
 
     async fn session(&self, client: &mut BLEClient, battery: &Battery) {
@@ -239,7 +286,9 @@ impl Bms {
                 drop(
                     self.shared
                         .changed
-                        .wait_timeout_while(state, RETRY, |s| !s.scan_asked && same())
+                        .wait_timeout_while(state, RETRY, |s| {
+                            s.radio == Radio::Running && !s.scan_asked && same()
+                        })
                         .unwrap(),
                 );
             }

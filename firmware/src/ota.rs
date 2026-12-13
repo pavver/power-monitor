@@ -112,11 +112,17 @@ fn roll_back() {
 /// Refused while the running image is on probation: the idle slot holds
 /// the image it would roll back to, the only one known to work. Refused
 /// too once an image is written, until the restart that starts it: another
-/// upload would erase it again.
-pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
+/// upload would erase it again. `stand_down` runs once the header passed,
+/// before the slot is touched: the services let go of their memory.
+pub fn update<R: Read>(
+    body: &mut R,
+    size: usize,
+    stand_down: impl FnOnce(),
+) -> Result<ImageInfo, String> {
     may_update()?;
     let mut header = [0u8; HEADER_LEN];
     let info = read_header(body, size, &mut header)?;
+    stand_down();
 
     let mut ota = EspOta::new().map_err(|e| format!("OTA недоступне: {e}"))?;
     let mut update = ota

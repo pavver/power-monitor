@@ -5,6 +5,8 @@ pub(super) use texts::texts;
 
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use embedded_svc::http::{Headers, Method};
 use esp_idf_svc::http::server::EspHttpServer;
@@ -354,13 +356,32 @@ fn firmware(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::R
             return deny(req);
         }
         let size = req.content_len().unwrap_or(0) as usize;
-        let reply = ota::update(&mut req, size).and_then(|info| {
-            planned_restart(&dev.settings, &dev.status);
+        let reply = ota::update(&mut req, size, || stand_down(&dev)).and_then(|info| {
             json(&serde_json::json!({ "version": info.version, "built": info.built }))
         });
+        // Written or not, the services stood down come back only with a restart.
+        if dev.status.standing_down() {
+            planned_restart(&dev.settings, &dev.status);
+        }
         respond(req, reply)
     })?;
     Ok(())
+}
+
+/// How long the BMS reader and the notifier get to let go before an update.
+const STAND_DOWN: Duration = Duration::from_secs(15);
+
+/// Before an update is written: Bluetooth, MQTT and Telegram let go of
+/// their connections and memory, so the image has room to come in even
+/// through remote support (TLS to the server and the relay held at once).
+fn stand_down(dev: &Device) {
+    dev.status.stand_down();
+    let until = Instant::now() + STAND_DOWN;
+    dev.bms.stand_down(STAND_DOWN);
+    while !dev.status.notifier_down() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(100));
+    }
+    log::info!("ota: services stood down");
 }
 
 /// Time zone and wall-clock time.

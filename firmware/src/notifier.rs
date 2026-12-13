@@ -108,6 +108,14 @@ impl Notifier {
     }
 
     fn tick(&mut self, notices: &Receiver<Notice>) {
+        if self.status.standing_down() {
+            if !self.status.notifier_down() {
+                self.ha.stand_down(&self.status);
+                self.status.set_telegram("зупинено на час оновлення");
+                self.status.set_notifier_down();
+            }
+            return;
+        }
         notices.try_iter().for_each(|notice| self.take(notice));
         // Taken once: the two passes of a streamed request render the same text.
         let values = self.measure();

@@ -2,7 +2,7 @@
 //! power — sensor; link, setup_ap, networks — network; telegram, mqtt, pending — notifier.
 //! The firmware description is fixed at start-up.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use power_core::api::{self, Firmware, Link, Mains2, Network, Power, SetupAp};
@@ -36,6 +36,11 @@ pub struct Status {
     pending: AtomicUsize,
     firmware: Firmware,
     startup: Startup,
+    /// A firmware update is about to be written: the services let go of
+    /// their connections and memory, and the device restarts after it.
+    standing_down: AtomicBool,
+    /// The notifier has stopped Telegram and MQTT for it.
+    notifier_down: AtomicBool,
 }
 
 impl Status {
@@ -67,6 +72,25 @@ impl Status {
             self.startup.done(power_core::startup::Step::Wifi);
         }
         *self.link.lock().unwrap() = link;
+    }
+
+    /// Asks the services to stand down for a firmware update. There is no
+    /// way back but the restart that follows the update, written or not.
+    pub fn stand_down(&self) {
+        self.standing_down.store(true, Ordering::SeqCst);
+    }
+
+    pub fn standing_down(&self) -> bool {
+        self.standing_down.load(Ordering::SeqCst)
+    }
+
+    /// The notifier's answer: nothing more goes out until the restart.
+    pub fn set_notifier_down(&self) {
+        self.notifier_down.store(true, Ordering::SeqCst);
+    }
+
+    pub fn notifier_down(&self) -> bool {
+        self.notifier_down.load(Ordering::SeqCst)
     }
 
     pub fn startup(&self) -> &Startup {
