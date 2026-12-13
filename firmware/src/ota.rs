@@ -141,10 +141,10 @@ pub fn update<R: Read>(
     Ok(info)
 }
 
-/// Writes the image after its header to the slot in small pieces: it goes
-/// to flash as it comes, never whole in memory.
+/// Writes the image after its header to the slot a flash sector at a time:
+/// it goes to flash as it comes, never whole in memory.
 fn write_rest<R: Read>(body: &mut R, update: &mut EspOtaUpdate, size: usize) -> Result<(), String> {
-    let mut chunk = vec![0u8; 1024];
+    let mut chunk = vec![0u8; 4096];
     let mut written = HEADER_LEN;
     while written < size {
         let len = chunk.len().min(size - written);

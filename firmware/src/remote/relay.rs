@@ -27,9 +27,9 @@ pub fn key() -> &'static RelayKey {
 }
 
 /// Relayed bodies pass through in pieces this big: a whole page does not
-/// fit in memory next to two HTTP clients, and the heap is tight with TLS
-/// and Bluetooth up.
-const CHUNK: usize = 1024;
+/// fit in memory next to two HTTP clients. An update has the memory it
+/// needs: the services stand down before it is written (web::routes).
+const CHUNK: usize = 4096;
 
 /// Runs `request` against this panel and streams the answer back. A panel
 /// that fails before answering is still answered (502), so the browser is
