@@ -3,12 +3,13 @@
 //! and never waits for the BMS. One thread owns the radio link; everyone
 //! else talks to it through `Bms`. The Bluetooth stack starts on first demand.
 
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use esp32_nimble::{BLEClient, BLEDevice};
 use esp_idf_svc::hal::task::block_on;
-use power_core::jk::{self, DeviceInfo, Found, Frame, Reading, Request};
+use power_core::jk::{self, DeviceInfo, Found, Frame, Layout, Reading, Request};
 use power_core::settings::Battery;
 use serde::Serialize;
 
@@ -201,7 +202,7 @@ impl Bms {
     /// Whether the link should stay up for `battery`.
     fn keep(&self, battery: &Battery) -> bool {
         let state = self.lock();
-        !state.scan_asked && self.settings.battery().as_ref() == Some(battery)
+        !state.scan_asked && self.is_saved(battery)
     }
 
     async fn session(&self, client: &mut BLEClient, battery: &Battery) {
@@ -224,7 +225,7 @@ impl Bms {
                 // Not straight back at a BMS that is out of reach; a search
                 // or another BMS chosen does not wait.
                 let state = self.lock();
-                let same = || self.settings.battery().as_ref() == Some(battery);
+                let same = || self.is_saved(battery);
                 drop(
                     self.shared
                         .changed
@@ -233,7 +234,7 @@ impl Bms {
                 );
             }
             // Another BMS chosen: `forget` has set the link for it already.
-            _ if self.settings.battery().as_ref() != Some(battery) => {}
+            _ if !self.is_saved(battery) => {}
             _ => self.update(|state| state.link = Link::Off),
         }
     }
@@ -242,6 +243,19 @@ impl Bms {
         if !self.keep(battery) {
             return Ok(());
         }
+        match self.connect(client, battery).await? {
+            Some((frames, layout)) => self.stream(client, battery, &frames, layout).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Opens the link and shows the BMS on the page; `None` when the BMS
+    /// was forgotten meanwhile.
+    async fn connect(
+        &self,
+        client: &mut BLEClient,
+        battery: &Battery,
+    ) -> Result<Option<(Receiver<Frame>, Layout)>, String> {
         let (frames, device) = within(SETUP, open(client, battery))
             .await
             .ok_or("BMS не відповіла вчасно")??;
@@ -254,15 +268,25 @@ impl Bms {
         );
         {
             let mut state = self.lock();
-            if self.settings.battery().as_ref() != Some(battery) {
-                return Ok(());
+            if !self.is_saved(battery) {
+                return Ok(None);
             }
             state.device = Some(device);
             state.link = Link::Connected;
         }
         self.shared.changed.notify_all();
+        Ok(Some((frames, layout)))
+    }
 
-        // From here on the BMS sends cell info about once a second.
+    /// Asks for the cell info, then keeps each reading it sends, about once
+    /// a second, while this BMS is wanted.
+    async fn stream(
+        &self,
+        client: &mut BLEClient,
+        battery: &Battery,
+        frames: &Receiver<Frame>,
+        layout: Layout,
+    ) -> Result<(), String> {
         within(ANSWER, command(client, Request::CellInfo))
             .await
             .ok_or("BMS не прийняла запит")??;
@@ -270,7 +294,7 @@ impl Bms {
             if !client.connected() {
                 return Err("з'єднання обірвалось".into());
             }
-            let Some(bytes) = wait_for(&frames, |frame| match frame {
+            let Some(bytes) = wait_for(frames, |frame| match frame {
                 Frame::CellInfo(bytes) => Some(bytes),
                 _ => None,
             }) else {
@@ -279,16 +303,28 @@ impl Bms {
                 log::info!("bms {}: stream ended, reconnecting", battery.address_text());
                 return Ok(());
             };
-            let reading = jk::reading(&bytes, layout);
-            // Checked under the lock: a BMS forgotten meanwhile has its say no more.
-            let mut state = self.lock();
-            if self.settings.battery().as_ref() != Some(battery) {
+            if !self.keep_reading(battery, jk::reading(&bytes, layout)) {
                 break;
             }
-            state.reading = Some((Instant::now(), reading));
-            drop(state);
-            self.shared.changed.notify_all();
         }
         Ok(())
+    }
+
+    /// Keeps `reading` unless the BMS was forgotten meanwhile, checked under
+    /// the lock: a forgotten one has its say no more.
+    fn keep_reading(&self, battery: &Battery, reading: Reading) -> bool {
+        let mut state = self.lock();
+        if !self.is_saved(battery) {
+            return false;
+        }
+        state.reading = Some((Instant::now(), reading));
+        drop(state);
+        self.shared.changed.notify_all();
+        true
+    }
+
+    /// Whether `battery` is still the one saved.
+    fn is_saved(&self, battery: &Battery) -> bool {
+        self.settings.battery().as_ref() == Some(battery)
     }
 }
