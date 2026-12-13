@@ -2,6 +2,7 @@
 //! confirming a freshly booted image so the bootloader does not roll it back.
 
 use core::ffi::CStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -68,6 +69,14 @@ pub fn probation(health: impl Fn() -> Health + Send + 'static) -> anyhow::Result
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 
+/// An image was written in this run; the restart into it is under way.
+static WRITTEN: AtomicBool = AtomicBool::new(false);
+
+const WRITTEN_ALREADY: &str = "Нову прошивку вже записано, пристрій перезапускається.";
+
+const ON_PROBATION: &str = "Нова прошивка ще перевіряє, чи пристрій на зв'язку (до 10 хвилин). \
+     Оновити можна після цього: зараз у другому слоті лежить попередня, робоча прошивка.";
+
 fn on_probation() -> bool {
     let mut state: esp_ota_img_states_t = 0;
     // SAFETY: the running partition is a static table entry; `state` is ours.
@@ -100,7 +109,17 @@ fn roll_back() {
 
 /// Streams an image of `size` bytes from `body` into the idle slot and makes
 /// it the boot slot. Nothing changes unless the whole image is written and valid.
+/// Refused while the running image is on probation: the idle slot holds
+/// the image it would roll back to, the only one known to work. Refused
+/// too once an image is written, until the restart that starts it: another
+/// upload would erase it again.
 pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
+    if on_probation() {
+        return Err(ON_PROBATION.to_string());
+    }
+    if WRITTEN.load(Ordering::SeqCst) {
+        return Err(WRITTEN_ALREADY.to_string());
+    }
     let mut header = [0u8; HEADER_LEN];
     let header_len = HEADER_LEN.min(size);
     body.read_exact(&mut header[..header_len])
@@ -131,6 +150,7 @@ pub fn update<R: Read>(body: &mut R, size: usize) -> Result<ImageInfo, String> {
     update
         .complete()
         .map_err(|e| format!("Прошивка пошкоджена: {e}"))?;
+    WRITTEN.store(true, Ordering::SeqCst);
     log::info!("ota: {} written, restarting", info.version);
     Ok(info)
 }
