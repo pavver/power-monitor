@@ -1,0 +1,69 @@
+//! Start-up one step at a time (see `power_core::startup`): each task
+//! waits for its turn, and says when its step is done. Each step has one
+//! writer: Wi-Fi — the network thread (through `Status::set_link`), the BMS
+//! — the bms thread, the server — the remote thread.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use power_core::startup::{self, Done, Plan, Step};
+
+use crate::status::now_ms;
+
+/// How often a task waiting for its turn looks again.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+
+pub struct Startup {
+    state: Mutex<(Plan, Done)>,
+}
+
+impl Default for Startup {
+    fn default() -> Self {
+        // Every step until main says which ones this device has.
+        let plan = Plan {
+            bms: true,
+            server: true,
+        };
+        Self {
+            state: Mutex::new((plan, Done::default())),
+        }
+    }
+}
+
+impl Startup {
+    pub fn set_plan(&self, plan: Plan) {
+        self.state.lock().unwrap().0 = plan;
+    }
+
+    /// The step is done now; the first time counts.
+    pub fn done(&self, step: Step) {
+        let mut state = self.state.lock().unwrap();
+        let slot = match step {
+            Step::Wifi => &mut state.1.wifi,
+            Step::Bms => &mut state.1.bms,
+            Step::Server => &mut state.1.server,
+            Step::Telegram => return,
+        };
+        if slot.is_none() {
+            *slot = Some(now_ms());
+            log::info!("startup: {step:?} done");
+        }
+    }
+
+    pub fn turn(&self) -> Step {
+        let (plan, done) = *self.state.lock().unwrap();
+        startup::turn(plan, done, now_ms())
+    }
+
+    /// Whether `step` may go on: every step before it is over.
+    pub fn may(&self, step: Step) -> bool {
+        self.turn() >= step
+    }
+
+    /// Blocks until `step` may go on.
+    pub fn wait_for(&self, step: Step) {
+        while !self.may(step) {
+            std::thread::sleep(LOOK_EVERY);
+        }
+    }
+}

@@ -2,6 +2,7 @@
 //! messages: ticks once a second, waits for Wi-Fi and the bot, retries
 //! failed sends.
 
+use power_core::startup::Step as Starting;
 use std::fmt;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -111,6 +112,14 @@ impl Notifier {
         // Taken once: the two passes of a streamed request render the same text.
         let values = self.measure();
         let values = values.as_slice();
+        let turn = self.status.startup().turn();
+        if turn < Starting::Telegram {
+            // The first message waits for the battery's values, and its TLS
+            // for the other connections to be set up.
+            self.status.set_telegram(starting(turn));
+            self.waiting = true;
+            return;
+        }
         self.run_automations(&values);
         if telegram::sent_count() != self.seen_sent {
             self.live.other_sent();
@@ -292,5 +301,14 @@ impl Notifier {
         self.settings
             .save_live(self.live.live())
             .map_err(|e| e.to_string())
+    }
+}
+
+/// What Telegram waits for while the device starts.
+fn starting(turn: Starting) -> &'static str {
+    match turn {
+        Starting::Wifi => "чекає на Wi-Fi",
+        Starting::Bms => "чекає на дані BMS",
+        Starting::Server | Starting::Telegram => "чекає на сервер підтримки",
     }
 }

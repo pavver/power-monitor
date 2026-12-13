@@ -12,6 +12,7 @@ use embedded_svc::io::{Read, Write};
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use power_core::api::Link;
 use power_core::remote::{self, Due, Identity, Next, Phase, Schedule, Server};
+use power_core::startup::Step;
 use serde_json::json;
 
 use crate::settings::Settings;
@@ -23,6 +24,8 @@ const SERVER_TIMEOUT: Duration = Duration::from_secs(40);
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(90);
 const NO_WIFI_RETRY_MS: u64 = 60_000;
 const FAILED_POLL_RETRY_MS: u64 = 5_000;
+/// How often the first check-in looks whether its turn has come.
+const STARTUP_LOOK_MS: u64 = 250;
 /// Polls failing in a row before the session is given up.
 const FAILURES_TO_END: u32 = 3;
 const MAX_ANSWER: usize = 4096;
@@ -180,6 +183,11 @@ impl Remote {
             self.sleep(Some(NO_WIFI_RETRY_MS));
             return None;
         }
+        if due == Due::CheckIn && !self.status.startup().may(Step::Server) {
+            // Wi-Fi and the BMS first: one connection setting up at a time.
+            self.sleep(Some(STARTUP_LOOK_MS));
+            return None;
+        }
         match self.settings.identity() {
             Ok(identity) => Some((server, identity, due)),
             Err(error) => {
@@ -198,6 +206,7 @@ impl Remote {
                 .schedule
                 .checked_in(answer.map_err(|_| remote::RemoteError::BadAnswer), now_ms())
         });
+        self.status.startup().done(Step::Server);
     }
 
     /// One long poll of the session, and what it brings.

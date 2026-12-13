@@ -15,6 +15,7 @@ mod pins;
 mod remote;
 mod sensor;
 mod settings;
+mod startup;
 mod status;
 mod system;
 mod tasks;
@@ -22,6 +23,7 @@ mod telegram;
 mod voltmeter;
 mod web;
 
+use power_core::startup::{Plan, Step};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
@@ -92,6 +94,14 @@ fn load(nvs: &EspDefaultNvsPartition) -> anyhow::Result<(Arc<Settings>, Arc<Stat
     count_quick_boot(&settings)?;
     let status = Arc::new(Status::new(ota::running()));
     status.set_telegram(telegram_at_start(&settings));
+    status.startup().set_plan(Plan {
+        bms: settings.battery().is_some(),
+        server: settings.remote().active_server().is_some(),
+    });
+    if settings.wifi().is_none() {
+        // No network to join: the setup access point is the next thing.
+        status.startup().done(Step::Wifi);
+    }
     Ok((settings, status))
 }
 
@@ -107,7 +117,7 @@ fn watch(
     voltmeter::Voltmeter,
     mpsc::Sender<power_core::message::Notice>,
 )> {
-    let bms = bms::Bms::start(settings.clone(), keep_bluetooth(settings)?)?;
+    let bms = bms::Bms::start(settings.clone(), status.clone(), keep_bluetooth(settings)?)?;
     let (mains1, mains2, battery) = pins::take(pins);
     let voltmeter = voltmeter::Voltmeter::new(adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();

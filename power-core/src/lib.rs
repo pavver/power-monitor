@@ -27,5 +27,6 @@ pub mod radio;
 pub mod remote;
 pub mod reset;
 pub mod settings;
+pub mod startup;
 pub mod telegram;
 pub mod texts;

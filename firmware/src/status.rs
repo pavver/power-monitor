@@ -9,6 +9,7 @@ use power_core::api::{self, Firmware, Link, Mains2, Network, Power, SetupAp};
 use power_core::power::{Line, PowerState};
 
 use crate::settings::Settings;
+use crate::startup::Startup;
 
 /// Milliseconds since boot.
 pub fn now_ms() -> u64 {
@@ -34,6 +35,7 @@ pub struct Status {
     mqtt: Mutex<String>,
     pending: AtomicUsize,
     firmware: Firmware,
+    startup: Startup,
 }
 
 impl Status {
@@ -61,7 +63,14 @@ impl Status {
     }
 
     pub fn set_link(&self, link: Link) {
+        if matches!(link, Link::Connected { .. }) {
+            self.startup.done(power_core::startup::Step::Wifi);
+        }
         *self.link.lock().unwrap() = link;
+    }
+
+    pub fn startup(&self) -> &Startup {
+        &self.startup
     }
 
     pub fn link(&self) -> Link {

@@ -11,9 +11,11 @@ use esp32_nimble::{BLEClient, BLEDevice};
 use esp_idf_svc::hal::task::block_on;
 use power_core::jk::{self, DeviceInfo, Found, Frame, Layout, Reading, Request};
 use power_core::settings::Battery;
+use power_core::startup::Step;
 use serde::Serialize;
 
 use crate::settings::Settings;
+use crate::status::Status;
 
 mod gatt;
 use gatt::{command, disconnect, open, scan, wait_for, within};
@@ -61,13 +63,18 @@ enum Job {
 pub struct Bms {
     shared: Arc<Shared>,
     settings: Arc<Settings>,
+    status: Arc<Status>,
     /// Whether this start kept Bluetooth (see main::keep_bluetooth).
     bluetooth: bool,
 }
 
 impl Bms {
     /// Without `bluetooth` nothing is ever read: a search needs a restart.
-    pub fn start(settings: Arc<Settings>, bluetooth: bool) -> anyhow::Result<Self> {
+    pub fn start(
+        settings: Arc<Settings>,
+        status: Arc<Status>,
+        bluetooth: bool,
+    ) -> anyhow::Result<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
@@ -75,6 +82,7 @@ impl Bms {
         let bms = Self {
             shared,
             settings,
+            status,
             bluetooth,
         };
         if bluetooth {
@@ -172,6 +180,8 @@ impl Bms {
                     });
                 }
                 Job::Read(battery) => {
+                    // After Wi-Fi: the two do not start on the radio together.
+                    self.status.startup().wait_for(Step::Bms);
                     // A fresh client each time: one keeps the services it
                     // found, even an empty list from a discovery cut short.
                     let mut client = BLEDevice::take().new_client();
@@ -319,6 +329,7 @@ impl Bms {
         }
         state.reading = Some((Instant::now(), reading));
         drop(state);
+        self.status.startup().done(Step::Bms);
         self.shared.changed.notify_all();
         true
     }
