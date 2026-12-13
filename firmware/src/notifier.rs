@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autotext::automation::{Action, Automation, Engine, LocalTime, Now};
-use autotext::status::{Status as LiveStatus, Step};
+use autotext::status::{Status as LiveStatus, StatusConfig, Step};
 use autotext::template::render_with;
 use power_core::api::Link;
 use power_core::message::Notice;
@@ -31,6 +31,9 @@ const OUTBOX_CAPACITY: usize = 8;
 /// Battery values this old still go into a message. The BMS streams them
 /// every second while connected; older ones mean the link is down.
 pub const BMS_MAX_AGE: Duration = Duration::from_secs(60);
+
+/// Writes the status message's text.
+type Render<'a> = dyn Fn(&mut dyn fmt::Write) -> fmt::Result + 'a;
 
 pub fn spawn(
     notices: Receiver<Notice>,
@@ -250,26 +253,40 @@ impl Notifier {
         let settings = self.settings.clone();
         let render = |out: &mut dyn fmt::Write| render_with(&template, values, &*settings, out);
         match step {
-            Step::Wait => return Ok(()),
-            Step::Edit(id) => match telegram::edit_with(bot, id, render)? {
-                Outcome::Done => {
-                    self.live.edited(now_ms());
-                    self.status.set_telegram("повідомлення оновлено");
-                    return Ok(());
-                }
-                // Deleted in the chat: the next tick sends a new one.
-                Outcome::Gone => {
-                    self.live.gone();
-                    return self.settings.save_live(None).map_err(|e| e.to_string());
-                }
-            },
+            Step::Wait => Ok(()),
+            Step::Edit(id) => self.edit_status(bot, id, &render),
             Step::Replace(id) => {
                 telegram::delete(bot, id)?;
+                self.send_status(bot, &config, values, &render)
             }
-            Step::Send => {}
+            Step::Send => self.send_status(bot, &config, values, &render),
         }
+    }
+
+    fn edit_status(&mut self, bot: &Bot, id: i64, render: &Render) -> Result<(), String> {
+        match telegram::edit_with(bot, id, render)? {
+            Outcome::Done => {
+                self.live.edited(now_ms());
+                self.status.set_telegram("повідомлення оновлено");
+                Ok(())
+            }
+            // Deleted in the chat: the next tick sends a new one.
+            Outcome::Gone => {
+                self.live.gone();
+                self.settings.save_live(None).map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    fn send_status(
+        &mut self,
+        bot: &Bot,
+        config: &StatusConfig,
+        values: &[(&str, Option<&str>)],
+        render: &Render,
+    ) -> Result<(), String> {
         let id = telegram::send_with(bot, render)?;
-        self.live.sent(id, now_ms(), &config, values);
+        self.live.sent(id, now_ms(), config, values);
         self.seen_sent = telegram::sent_count();
         self.status.set_telegram("останнє повідомлення доставлено");
         self.settings
