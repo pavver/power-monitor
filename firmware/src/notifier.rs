@@ -142,9 +142,29 @@ impl Notifier {
             None => Ok(()),
         };
         if let Err(error) = result {
+            if let Some(chat) = power_core::telegram::moved_chat(&error) {
+                self.follow(&bot, chat);
+                return;
+            }
             log::warn!("telegram: {error}");
             self.status.set_telegram(format!("помилка: {error}"));
             self.retry_at_ms = now_ms() + RETRY_MS;
+        }
+    }
+
+    /// The group became a supergroup: the bot writes there from now on,
+    /// starting with the next tick.
+    fn follow(&mut self, bot: &Bot, chat: i64) {
+        log::info!("telegram: the chat moved to {chat}");
+        match self.settings.save_bot(bot.moved_to(chat)) {
+            Ok(()) => self
+                .status
+                .set_telegram(format!("група стала супергрупою, тепер чат {chat}")),
+            Err(error) => {
+                log::warn!("telegram: keeping the new chat: {error}");
+                self.status.set_telegram(format!("помилка: {error}"));
+                self.retry_at_ms = now_ms() + RETRY_MS;
+            }
         }
     }
 

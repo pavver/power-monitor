@@ -127,9 +127,11 @@ fn method_url(token: &BotToken, method: &str) -> String {
 /// Keys kept from a reply: what `getMe`, `getUpdates`, `sendMessage` and an error need.
 /// Everything else — message texts, entities, photos — is skipped as it
 /// is read and never held in memory.
-const KEPT: [&str; 22] = [
+const KEPT: [&str; 24] = [
     "ok",
     "description",
+    "parameters",
+    "migrate_to_chat_id",
     "result",
     "username",
     "message",
@@ -247,6 +249,7 @@ fn read_with(
 ) -> Result<(), String> {
     let unclear = || format!("Telegram: незрозуміла відповідь (код {status})");
     let (mut ok, mut description, mut has_result) = (false, String::new(), false);
+    let mut moved = None;
     let mut reader = Reader::new(input);
     reader
         .object(&mut |r, key| match key {
@@ -256,6 +259,9 @@ fn read_with(
             "description" => r.value(&kept, MAX_KEPT_STRING).map(|value| {
                 description = value.as_str().unwrap_or_default().to_string();
             }),
+            "parameters" => r
+                .value(&kept, 0)
+                .map(|value| moved = value["migrate_to_chat_id"].as_i64()),
             "result" => {
                 has_result = true;
                 read_result(r)
@@ -267,7 +273,19 @@ fn read_with(
     if ok {
         return if has_result { Ok(()) } else { Err(unclear()) };
     }
-    Err(refusal(status, &description))
+    Err(match moved {
+        Some(chat) => format!("{CHAT_MOVED} {chat}"),
+        None => refusal(status, &description),
+    })
+}
+
+/// A group made a supergroup has a new id; Telegram names it in the refusal.
+const CHAT_MOVED: &str = "Група стала супергрупою, її новий Chat ID:";
+
+/// The new chat named by a refusal: the group the bot writes to became a
+/// supergroup, and messages go there now.
+pub fn moved_chat(error: &str) -> Option<i64> {
+    error.strip_prefix(CHAT_MOVED)?.trim().parse().ok()
 }
 
 /// What Telegram's refusal means for the owner.
@@ -403,6 +421,25 @@ fn chat_title(chat: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn a_group_made_a_supergroup_names_its_new_chat() {
+        let reply = br#"{"ok":false,"error_code":400,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-1005831411747}}"#;
+        let error = read_reply(400, &mut reply.as_slice()).unwrap_err();
+        assert!(error.contains("-1005831411747"), "{error}");
+        assert_eq!(moved_chat(&error), Some(-1005831411747));
+    }
+
+    #[test]
+    fn other_refusals_name_no_new_chat() {
+        let reply = br#"{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}"#;
+        let error = read_reply(400, &mut reply.as_slice()).unwrap_err();
+        assert_eq!(moved_chat(&error), None);
+        let reply = br#"{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 5","parameters":{"retry_after":5}}"#;
+        let error = read_reply(429, &mut reply.as_slice()).unwrap_err();
+        assert_eq!(moved_chat(&error), None);
+        assert_eq!(moved_chat("Telegram: Bad Request"), None);
+    }
 
     const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 

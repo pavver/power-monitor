@@ -370,11 +370,36 @@ impl Bot {
     pub fn destination(&self) -> Destination {
         self.to
     }
+
+    /// The same bot writing to `chat_id`: the group became a supergroup.
+    pub fn moved_to(&self, chat_id: i64) -> Self {
+        Self {
+            token: self.token.clone(),
+            to: Destination { chat_id, ..self.to },
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bot_moved_to_a_new_chat_keeps_its_token_and_thread() {
+        let bot = Bot::from_form(
+            "token=123456:ABCdefGHIjklMNOpqrSTUvwxYZ0123456789&chat_id=-5425209987&thread_id=7",
+        )
+        .unwrap();
+        let moved = bot.moved_to(-1005831411747);
+        assert_eq!(moved.token(), bot.token());
+        assert_eq!(
+            moved.destination(),
+            Destination {
+                chat_id: -1005831411747,
+                thread_id: Some(7)
+            }
+        );
+    }
 
     #[test]
     fn a_bms_is_the_saved_one_none_when_forgotten_else_the_built_in() {
