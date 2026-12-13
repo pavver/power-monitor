@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use autotext::automation::{Automation, MAX_AUTOMATIONS};
+use autotext::automation::Automation;
 use autotext::library::Library;
 use autotext::status::{Live, StatusConfig};
 use esp_idf_svc::nvs::{EspNvs, NvsDefault};
@@ -39,50 +39,16 @@ impl Settings {
         auto: &EspNvs<NvsDefault>,
         nvs: &EspNvs<NvsDefault>,
     ) -> anyhow::Result<(Templates, Vec<Automation>, StatusConfig)> {
-        let names_stored = read(tpl, NAMES_KEY, |s| Ok::<_, ()>(s.to_string()));
-        match names_stored {
-            None => {
-                // First boot or update from old firmware: install defaults
-                let mut tmpls = Templates::new();
-                for (name, text) in texts::default_templates() {
-                    tpl.set_str(name, text)?;
-                    let _ = tmpls.add(name);
-                }
-                tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
-
-                let default_autos = texts::default_automations();
-                auto.set_u32(N_KEY, default_autos.len() as u32)?;
-                for (i, a) in default_autos.iter().enumerate() {
-                    let form = texts::automation_to_form(a);
-                    auto.set_str(&format!("a{i}"), &form)?;
-                }
-
-                let default_cfg = texts::default_status_config();
-                let form = texts::status_config_to_form(&default_cfg);
-                nvs.set_str(STATUS_CFG, &form)?;
-
-                Ok((tmpls, default_autos, default_cfg))
-            }
+        match read(tpl, NAMES_KEY, |s| Ok::<_, ()>(s.to_string())) {
+            // First boot or update from old firmware: install defaults
+            None => install_defaults(tpl, auto, nvs),
             Some(stored) => {
                 let tmpls = Templates::from_stored(&stored);
                 let n = auto.get_u32(N_KEY).ok().flatten().unwrap_or(0);
                 migrate(tpl, auto, nvs, &tmpls, n)?;
-                let mut autos = Vec::new();
-                let lib = TplNvsLib(tpl);
-                for i in 0..n {
-                    if let Some(form) = read(auto, &format!("a{i}"), |s| Ok::<_, ()>(s.to_string()))
-                    {
-                        if let Ok(a) =
-                            texts::automation_from_form(&form, &lib, &|name| tmpls.contains(name))
-                        {
-                            autos.push(a);
-                        }
-                    }
-                }
-
+                let autos = read_automations(tpl, auto, &tmpls, n);
                 let status_config = read(nvs, STATUS_CFG, texts::status_config_from_form)
                     .unwrap_or_else(texts::default_status_config);
-
                 Ok((tmpls, autos, status_config))
             }
         }
@@ -184,50 +150,28 @@ impl Settings {
             Ok(a) => a,
             Err(e) => return Ok(Err(e)),
         };
-        let mut autos = self.automations.write().unwrap();
-        let old_count = autos.len();
-        match index {
-            Some(i) => {
-                if i >= autos.len() {
-                    return Ok(Err(TextsError::MissingField("index")));
-                }
-                autos[i] = auto;
-            }
-            None => {
-                if autos.len() >= MAX_AUTOMATIONS {
-                    return Ok(Err(TextsError::TooManyTemplates));
-                }
-                autos.push(auto);
-            }
-        }
-        let nvs = self.auto.lock().unwrap();
-        nvs.set_u32(N_KEY, autos.len() as u32)?;
-        for (i, a) in autos.iter().enumerate() {
-            let form_str = texts::automation_to_form(a);
-            nvs.set_str(&format!("a{i}"), &form_str)?;
-        }
-        if old_count > autos.len() {
-            for i in autos.len()..old_count {
-                let _ = nvs.remove(&format!("a{i}"));
-            }
-        }
-        self.auto_generation.fetch_add(1, Ordering::Relaxed);
-        Ok(Ok(()))
+        self.change_automations(|autos| texts::place_automation(autos, index, auto))
     }
 
-    /// Deletes an automation by index.
     pub fn delete_automation(&self, index: usize) -> anyhow::Result<Result<(), TextsError>> {
+        self.change_automations(|autos| texts::remove_automation(autos, index))
+    }
+
+    /// Changes the list and, when the change is made, stores the list,
+    /// removes what is left past its end and tells the notifier.
+    fn change_automations(
+        &self,
+        change: impl FnOnce(&mut Vec<Automation>) -> Result<(), TextsError>,
+    ) -> anyhow::Result<Result<(), TextsError>> {
         let mut autos = self.automations.write().unwrap();
-        if index >= autos.len() {
-            return Ok(Err(TextsError::MissingField("index")));
-        }
         let old_count = autos.len();
-        autos.remove(index);
+        if let Err(e) = change(&mut autos) {
+            return Ok(Err(e));
+        }
         let nvs = self.auto.lock().unwrap();
         nvs.set_u32(N_KEY, autos.len() as u32)?;
         for (i, a) in autos.iter().enumerate() {
-            let form_str = texts::automation_to_form(a);
-            nvs.set_str(&format!("a{i}"), &form_str)?;
+            nvs.set_str(&format!("a{i}"), &texts::automation_to_form(a))?;
         }
         for i in autos.len()..old_count {
             let _ = nvs.remove(&format!("a{i}"));
@@ -332,4 +276,48 @@ fn migrate(
         nvs.set_str(STATUS_CFG, &form)?;
     }
     Ok(())
+}
+
+/// The default templates, automations and status policy, stored.
+fn install_defaults(
+    tpl: &EspNvs<NvsDefault>,
+    auto: &EspNvs<NvsDefault>,
+    nvs: &EspNvs<NvsDefault>,
+) -> anyhow::Result<(Templates, Vec<Automation>, StatusConfig)> {
+    let mut tmpls = Templates::new();
+    for (name, text) in texts::default_templates() {
+        tpl.set_str(name, text)?;
+        let _ = tmpls.add(name);
+    }
+    tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
+
+    let default_autos = texts::default_automations();
+    auto.set_u32(N_KEY, default_autos.len() as u32)?;
+    for (i, a) in default_autos.iter().enumerate() {
+        let form = texts::automation_to_form(a);
+        auto.set_str(&format!("a{i}"), &form)?;
+    }
+
+    let default_cfg = texts::default_status_config();
+    let form = texts::status_config_to_form(&default_cfg);
+    nvs.set_str(STATUS_CFG, &form)?;
+
+    Ok((tmpls, default_autos, default_cfg))
+}
+
+/// The `n` stored automations that still read; one that does not is left
+/// out.
+fn read_automations(
+    tpl: &EspNvs<NvsDefault>,
+    auto: &EspNvs<NvsDefault>,
+    tmpls: &Templates,
+    n: u32,
+) -> Vec<Automation> {
+    let lib = TplNvsLib(tpl);
+    (0..n)
+        .filter_map(|i| read(auto, &format!("a{i}"), |s| Ok::<_, ()>(s.to_string())))
+        .filter_map(|form| {
+            texts::automation_from_form(&form, &lib, &|name| tmpls.contains(name)).ok()
+        })
+        .collect()
 }
