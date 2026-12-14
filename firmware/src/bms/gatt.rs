@@ -17,6 +17,8 @@ use power_core::settings::Battery;
 use super::ANSWER;
 
 const SCAN_MS: i32 = 5_000;
+/// The search ends itself after `SCAN_MS`; past this it is stopped here.
+const SCAN_LIMIT: Duration = Duration::from_millis(SCAN_MS as u64 + 3_000);
 
 /// Connects, subscribes and asks who the BMS is.
 pub(super) async fn open(
@@ -59,8 +61,9 @@ pub(super) async fn within<T>(limit: Duration, work: impl Future<Output = T>) ->
 
 /// Ends the link, or the attempt at one, and waits until the stack has let
 /// go of it: connecting again before that fails, and the stack calls back
-/// into the client until then.
-pub(super) fn disconnect(client: &mut BLEClient) {
+/// into the client until then. `false`: it still holds the link, so it may
+/// still call into the client — which must then stay where it is, for good.
+pub(super) fn disconnect(client: &mut BLEClient) -> bool {
     if client.connected() {
         let _ = client.disconnect();
     } else {
@@ -69,10 +72,15 @@ pub(super) fn disconnect(client: &mut BLEClient) {
         unsafe { esp_idf_svc::sys::ble_gap_conn_cancel() };
     }
     let deadline = Instant::now() + ANSWER;
-    // SAFETY: only reads whether a connect procedure is under way.
-    while (client.connected() || unsafe { esp_idf_svc::sys::ble_gap_conn_active() } != 0)
-        && Instant::now() < deadline
-    {
+    loop {
+        // SAFETY: only reads whether a connect procedure is under way.
+        let held = client.connected() || unsafe { esp_idf_svc::sys::ble_gap_conn_active() } != 0;
+        if !held {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
         thread::sleep(Duration::from_millis(50));
     }
 }
@@ -160,12 +168,16 @@ pub(super) fn wait_for<T>(
     }
 }
 
-pub(super) async fn scan() -> Vec<Found> {
+/// Looks for devices nearby for `SCAN_MS`. A search the stack does not end
+/// in time is stopped here; one that will not stop either means Bluetooth
+/// is stuck: `stuck` is called (it restarts the device) and this never
+/// returns, so the search the stack may still write into stays where it is.
+pub(super) async fn scan(stuck: impl FnOnce()) -> Vec<Found> {
     let device = BLEDevice::take();
     let mut heard = Vec::new();
-    let result = BLEScan::new()
-        .active_scan(true)
-        .start(device, SCAN_MS, |seen, data| {
+    {
+        let mut scanner = BLEScan::new();
+        let mut search = pin!(scanner.active_scan(true).start(device, SCAN_MS, |seen, data| {
             let address = seen.addr();
             heard.push(Found {
                 name: data.name().map(|n| n.to_string()).unwrap_or_default(),
@@ -178,10 +190,30 @@ pub(super) async fn scan() -> Vec<Found> {
                 service: data.is_advertising_service(&uuid16(jk::SERVICE)),
             });
             None::<()>
-        })
-        .await;
-    if let Err(error) = result {
-        log::warn!("bms scan: {error:?}");
+        }));
+        match within(SCAN_LIMIT, search.as_mut()).await {
+            Some(Ok(_)) => {}
+            Some(Err(error)) => log::warn!("bms scan: {error:?}"),
+            None if stop_search() => {
+                log::warn!("bms scan: not ended in time, stopped");
+                // A report already being handed over finishes first.
+                thread::sleep(Duration::from_millis(100));
+            }
+            None => {
+                log::error!("bms scan: stuck, restarting");
+                stuck();
+                loop {
+                    thread::sleep(Duration::from_secs(60));
+                }
+            }
+        }
     }
     jk::candidates(heard)
+}
+
+/// Ends a search the stack did not end itself; `false`: it would not stop.
+fn stop_search() -> bool {
+    // SAFETY: NimBLE takes its own lock; without a search it only says so.
+    let rc = unsafe { esp_idf_svc::sys::ble_gap_disc_cancel() };
+    rc == 0 || rc == esp_idf_svc::sys::BLE_HS_EALREADY as i32
 }

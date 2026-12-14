@@ -378,9 +378,10 @@ fn read_body(req: &mut Req, limit: usize) -> Result<String, String> {
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
-/// A restart the owner asked for: the next start goes on from the power
-/// states seen now instead of announcing itself in Telegram.
-fn planned_restart(settings: &Settings, status: &Status) {
+/// A restart asked for, by the owner or by the device itself: the next
+/// start goes on from the power states seen now instead of announcing
+/// itself in Telegram.
+pub(crate) fn planned_restart(settings: &Settings, status: &Status) {
     for line in [Line::Mains, Line::Mains2] {
         let Some(state) = status.power(line) else {
             continue;

@@ -211,7 +211,7 @@ impl Bms {
         loop {
             match self.next_job() {
                 Job::Scan => {
-                    let found = scan().await;
+                    let found = scan(|| self.restart_with_bluetooth()).await;
                     self.update(|state| {
                         state.scanning = false;
                         state.found = found;
@@ -222,8 +222,13 @@ impl Bms {
                     self.status.startup().wait_for(Step::Bms);
                     // A fresh client each time: one keeps the services it
                     // found, even an empty list from a discovery cut short.
-                    let mut client = BLEDevice::take().new_client();
-                    self.session(&mut client, &battery).await;
+                    // On the heap: the stack calls back into it by address.
+                    let mut client = Box::new(BLEDevice::take().new_client());
+                    if !self.session(&mut client, &battery).await {
+                        // A late call from the stack must find it still there.
+                        log::warn!("bms: the stack still holds the link, its client is kept");
+                        Box::leak(client);
+                    }
                 }
             }
         }
@@ -262,13 +267,14 @@ impl Bms {
         state.radio == Radio::Running && !state.scan_asked && self.is_saved(battery)
     }
 
-    async fn session(&self, client: &mut BLEClient, battery: &Battery) {
+    /// `false`: the stack did not let go of the client (see `disconnect`).
+    async fn session(&self, client: &mut BLEClient, battery: &Battery) -> bool {
         self.update(|state| {
             state.link = Link::Connecting;
             state.error = None;
         });
         let result = self.serve(client, battery).await;
-        disconnect(client);
+        let released = disconnect(client);
         if let Err(error) = &result {
             log::warn!("bms {}: {error}", battery.address_text());
         }
@@ -296,6 +302,15 @@ impl Bms {
             _ if !self.is_saved(battery) => {}
             _ => self.update(|state| state.link = Link::Off),
         }
+        released
+    }
+
+    /// Bluetooth is stuck: a restart with it on, so a search works again.
+    fn restart_with_bluetooth(&self) {
+        if let Err(error) = self.settings.ask_bluetooth_once() {
+            log::error!("bms: asking for Bluetooth after the restart: {error}");
+        }
+        crate::web::planned_restart(&self.settings, &self.status);
     }
 
     async fn serve(&self, client: &mut BLEClient, battery: &Battery) -> Result<(), String> {
