@@ -8,7 +8,8 @@
 //! makes its id and secret, and the firmware is built with them. Devices
 //! from before that registered themselves; they keep working, known by a
 //! hash of their secret. Unknown devices are refused. Everything else needs
-//! the admin cookie (or, for `/build/…`, the build token). Any other path
+//! the admin cookie (or the build token: `/build/…`, adding a device and changing
+//! its build). Any other path
 //! goes to the device picked with "Відкрити панель".
 
 mod admin;
@@ -20,6 +21,7 @@ mod device;
 mod label;
 pub mod relay;
 pub mod sessions;
+mod update;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -133,9 +135,9 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        label::routes(build::routes(admin::routes(device::routes(
+        update::routes(label::routes(build::routes(admin::routes(device::routes(
             assets::routes(Router::new()),
-        ))))
+        )))))
         .fallback(relay)
         .with_state(self)
     }

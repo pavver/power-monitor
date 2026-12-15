@@ -2113,3 +2113,96 @@ async fn the_boards_pins_go_into_the_build_and_a_wrong_one_is_refused() {
         );
     }
 }
+
+/// A build script's call: the build token, and a body as it is.
+fn script(method: &str, uri: String, token: &str, body: impl Into<Body>) -> Request<Body> {
+    from_outside(
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body.into())
+            .unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn a_build_script_changes_an_added_devices_build_with_the_build_token() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let token = build_token(&app, &cookies).await;
+    let id = add_device(&app, &cookies, "pin_mains1=27&pin_mains2=4&pin_battery=34").await;
+    let uri = format!("/admin/devices/{id}/build");
+    let swapped = "pin_mains1=4&pin_mains2=27&pin_battery=34&mains2=1";
+
+    let (status, _, _) = call(&app, script("POST", uri.clone(), "wrong", swapped)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(&app, script("POST", uri, &token, swapped)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, _, body) = call(&app, script("GET", format!("/build/{id}"), &token, "")).await;
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.contains("MAINS2=1\n"), "{text}");
+    assert!(!text.contains("PIN_MAINS1=27"), "{text}");
+}
+
+#[tokio::test]
+async fn a_build_script_sends_a_device_its_own_image_through_a_session() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let token = build_token(&app, &cookies).await;
+    let id = add_device(&app, &cookies, "").await;
+    let env = listed(&app, &cookies, &id).await["build"]["env"].clone();
+    let secret = env[2][1].as_str().unwrap().to_string();
+    let uri = format!("/build/{id}/image");
+    let image = format!("\u{1}firmware {id} more");
+
+    let (status, _, _) = call(&app, script("POST", uri.clone(), "wrong", image.clone())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Built for another device: it would take that one's identity.
+    let (status, _, _) = call(&app, script("POST", uri.clone(), &token, "firmware")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(listed(&app, &cookies, &id).await["requested"], false);
+    // One that registered itself has no build.
+    let own = format!("firmware {ID}");
+    let (status, _, _) = call(
+        &app,
+        script("POST", format!("/build/{ID}/image"), &token, own),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Out of a session: one is asked for, the script comes back later.
+    let (status, _, _) = call(&app, script("POST", uri.clone(), &token, image.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(listed(&app, &cookies, &id).await["requested"], true);
+
+    let device_side = {
+        let (app, id) = (app.clone(), id.clone());
+        tokio::spawn(async move {
+            let (_, _, job) = call(&app, device_as("GET", "/device/next", &id, &secret)).await;
+            let job = json(&job);
+            let rid = job["rid"].as_str().unwrap().to_string();
+            let body = format!("/device/body/{rid}");
+            let (_, _, body) = call(&app, device_as("GET", &body, &id, &secret)).await;
+            let mut reply = device_as("POST", &format!("/device/reply/{rid}"), &id, &secret);
+            reply
+                .headers_mut()
+                .insert("x-status", "200".parse().unwrap());
+            *reply.body_mut() =
+                Body::from("content-type: application/json\n\n{\"version\":\"v9\"}");
+            call(&app, reply).await;
+            (job, body)
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let (status, _, body) = call(&app, script("POST", uri, &token, image.clone())).await;
+    let (job, sent) = device_side.await.unwrap();
+    assert_eq!(
+        (&job["method"], &job["path"]),
+        (&"POST".into(), &"/api/ota".into())
+    );
+    assert_eq!(sent, image.as_bytes());
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json(&body)["version"], "v9");
+}

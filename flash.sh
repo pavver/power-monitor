@@ -16,6 +16,8 @@
 #   ./flash.sh --device ID     build with that device's values from the support server
 #                              (POWER_MONITOR_SERVER, default https://iot.pavver.net; token in
 #                              POWER_MONITOR_BUILD_TOKEN or ~/.config/power-monitor/build-token)
+#   ./flash.sh --device ID --send
+#                              build it and send it to that device through remote support
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -23,6 +25,7 @@ PORT_ARGS=()
 ERASE="otadata" # boot the freshly flashed ota_0 even after an OTA update
 MONITOR=(--monitor)
 IMAGE_ONLY=0
+SEND=0
 DEVICE=""
 
 while [[ $# -gt 0 ]]; do
@@ -32,10 +35,13 @@ while [[ $# -gt 0 ]]; do
     --no-monitor) MONITOR=(); shift ;;
     --image) IMAGE_ONLY=1; shift ;;
     --device) DEVICE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    --send) SEND=1; IMAGE_ONLY=1; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Невідомий параметр: $1 (див. --help)" >&2; exit 1 ;;
   esac
 done
+
+[[ $SEND == 0 || -n $DEVICE ]] || { echo "--send потребує --device ID" >&2; exit 1; }
 
 # The device's build from the support server: only the known variables,
 # exported for the firmware's build script, which checks their values.
@@ -97,6 +103,24 @@ if [[ $IMAGE_ONLY == 1 ]]; then
     "$ELF" "$ROOT/power-monitor-full.bin"
   echo "==> Готово: $ROOT/power-monitor.bin — завантажте його на панелі пристрою, розділ «Прошивка»."
   echo "    $ROOT/power-monitor-full.bin — повний образ для першої прошивки з адреси 0x0."
+  [[ $SEND == 1 ]] || exit 0
+
+  # 409: no session yet; the device opens one at its next check-in (every
+  # 2 minutes while it is waited for, else hourly).
+  echo "==> Надсилаю пристрою $DEVICE через віддалену підтримку"
+  REPLY_FILE="$(mktemp)"
+  trap 'rm -f "$REPLY_FILE"' EXIT
+  for _ in {1..40}; do
+    STATUS="$(curl -sS -o "$REPLY_FILE" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+      -H 'Content-Type: application/octet-stream' --data-binary "@$ROOT/power-monitor.bin" \
+      "$SERVER/build/$DEVICE/image")"
+    [[ $STATUS == 409 ]] || break
+    echo "    чекаю на сеанс…"
+    sleep 15
+  done
+  cat "$REPLY_FILE"; echo
+  [[ $STATUS == 200 ]] || { echo "Не надіслано: $STATUS" >&2; exit 1; }
+  echo "==> Пристрій прийняв образ і перезапускається."
   exit 0
 fi
 

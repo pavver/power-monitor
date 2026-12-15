@@ -435,6 +435,16 @@ async fn post(link: Arc<Link>, path: String, id: &str, request: Request) -> Resp
     let Ok(body) = to_bytes(request.into_body(), remote::MAX_BODY).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "Завеликий запит.").into_response();
     };
+    outcome_to_response(change(&link, path, content_type, body).await, id)
+}
+
+/// Hands the panel a change and waits for its answer.
+pub(crate) async fn change(
+    link: &Link,
+    path: String,
+    content_type: Option<String>,
+    body: Bytes,
+) -> RelayOutcome {
     let waiters = Arc::new(AtomicUsize::new(1));
     let _guard = WaiterGuard(Arc::clone(&waiters));
     let job = TunnelRequest {
@@ -445,10 +455,10 @@ async fn post(link: Arc<Link>, path: String, id: &str, request: Request) -> Resp
         content_type,
         body_len: body.len(),
     };
-    let outcome = ask(&link, job, body, waiters).await;
+    let outcome = ask(link, job, body, waiters).await;
     // After any POST, drop that device's cache so the next read is fresh.
     link.drop_cache();
-    outcome_to_response(outcome, id)
+    outcome
 }
 
 #[cfg(test)]

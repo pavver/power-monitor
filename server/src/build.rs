@@ -3,7 +3,8 @@
 //! optionally, the settings to build in for the installer (the preset). The
 //! build's variables are then on the admin page and, for a build script,
 //! at `/build/{id}` with the build token the server made for itself. With
-//! that token a build script can add a device too.
+//! that token a build script can also add a device, change its build and
+//! send it the image (`update`).
 
 use axum::extract::{Form, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -213,7 +214,7 @@ async fn show_token(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 /// The call carries the build token (`Authorization: Bearer …`): a build script.
-fn has_build_token(app: &App, headers: &HeaderMap) -> bool {
+pub(crate) fn has_build_token(app: &App, headers: &HeaderMap) -> bool {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -252,15 +253,15 @@ async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddFor
     Json(serde_json::json!({ "id": id })).into_response()
 }
 
-/// The admin changes what an added device is built with; its identity
-/// stays. The next image built for it carries the change.
+/// The admin, or a build script with the build token, changes what an added
+/// device is built with; its identity stays. The next image built for it carries the change.
 async fn change(
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Form(form): Form<AddForm>,
 ) -> Response {
-    if !app.is_admin(&headers) {
+    if !app.is_admin(&headers) && !has_build_token(&app, &headers) {
         return crate::admin::login_first();
     }
     let parts = match Parts::from_form(&form) {
