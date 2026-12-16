@@ -16,7 +16,7 @@ const DEFAULT_TEMPLATES = [
   { name: "runtime", text: "{bms_runtime?\n⏳ Вистачить на ~{bms_runtime}}{bms_charge_time?\n⏳ До повного ~{bms_charge_time}}" },
   { name: "load", text: "{bms_current>0?📈 Заряджається: {bms_current} А ({bms_power} Вт)}{bms_current<0?📉 Розряджається: {bms_current} А ({bms_power} Вт)}{@runtime}" },
   { name: "update_time", text: "{time?🕒 Оновлено о {time}}" },
-  { name: "status", text: "{device}: {@svitlo}\n{@battery}{bms_current?\n{@load}}{time?\n\n{@update_time}}" },
+  { name: "status", text: "{device}: {@svitlo}\n\n{@battery}{bms_current?\n{@load}}{time?\n\n{@update_time}}" },
 ];
 
 const DEFAULT_AUTOMATIONS = [

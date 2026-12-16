@@ -12,7 +12,7 @@ const RENAMED: [(&str, &str); 1] = [("mains", "mains1")];
 /// Placeholders dropped since, with the text that stands in for them.
 const DROPPED: [(&str, &str); 1] = [("{mains2_name}", "Мережа 2")];
 /// Default templates since replaced: an untouched one becomes the new default.
-const RETIRED_DEFAULTS: [(&str, &str); 3] = [
+const RETIRED_DEFAULTS: [(&str, &str); 4] = [
     (
         "svitlo",
         "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
@@ -24,6 +24,10 @@ const RETIRED_DEFAULTS: [(&str, &str); 3] = [
     (
         "svitlo",
         "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?{mains1=on? (не було {mains1_was})}{mains1=off? (була {mains1_was})}}",
+    ),
+    (
+        crate::texts::library::STATUS_TEMPLATE,
+        "{device}: {@svitlo}\n{@battery}{bms_current?\n{@load}}{time?\n\n{@update_time}}",
     ),
 ];
 
@@ -169,11 +173,14 @@ mod tests {
 
     #[test]
     fn every_retired_default_becomes_the_current_one() {
-        let (_, new) = crate::texts::DEFAULT_TEMPLATES[0];
         for (name, old) in RETIRED_DEFAULTS {
-            assert_eq!(template(name, old).as_deref(), Some(new));
+            let (_, new) = crate::texts::DEFAULT_TEMPLATES
+                .into_iter()
+                .find(|&(default, _)| default == name)
+                .unwrap();
+            assert_eq!(template(name, old).as_deref(), Some(new), "{name}");
         }
-        assert_eq!(RETIRED_DEFAULTS.len(), 3, "the mains1 svitlo retired too");
+        assert_eq!(RETIRED_DEFAULTS.len(), 4, "svitlo twice more, and status");
     }
 
     #[test]

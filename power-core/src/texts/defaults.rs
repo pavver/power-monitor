@@ -31,7 +31,7 @@ pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     ),
     (
         crate::texts::library::STATUS_TEMPLATE,
-        "{device}: {@svitlo}\n{@battery}{bms_current?\n{@load}}{time?\n\n{@update_time}}",
+        "{device}: {@svitlo}\n\n{@battery}{bms_current?\n{@load}}{time?\n\n{@update_time}}",
     ),
 ];
 
@@ -156,7 +156,7 @@ mod tests {
         };
 
         let rendered = render_status(&snap);
-        let expected = "Дім: Мережа увімкнена ✅\n\
+        let expected = "Дім: Мережа увімкнена ✅\n\n\
                         🔋 92% (6.38 кВт·год)\n\
                         📈 Заряджається: 12.5 А (665 Вт)\n⏳ До повного ~6 год 24 хв\n\n\
                         🕒 Оновлено о 14:30";
@@ -186,7 +186,7 @@ mod tests {
         };
 
         let rendered = render_status(&snap);
-        let expected = "Дім: Мережа вимкнена ❌\n\
+        let expected = "Дім: Мережа вимкнена ❌\n\n\
                         🪫 45% (3.05 кВт·год)\n\
                         📉 Розряджається: -6.2 А (-315 Вт)\n⏳ Вистачить на ~9 год 40 хв\n\n\
                         🕒 Оновлено о 18:00";
@@ -208,7 +208,7 @@ mod tests {
         };
 
         let rendered = render_status(&snap);
-        let expected = "Дім: Мережа увімкнена ✅\n\
+        let expected = "Дім: Мережа увімкнена ✅\n\n\
                         🔋 12.45 В\n\n\
                         🕒 Оновлено о 10:15";
         assert_eq!(rendered, expected);
@@ -229,7 +229,7 @@ mod tests {
         };
 
         let rendered = render_status(&snap);
-        let expected = "Дім: ⚠️ Датчик мережі недоступний\n\
+        let expected = "Дім: ⚠️ Датчик мережі недоступний\n\n\
                         ❔ ⚠️ Дані батареї недоступні";
         assert_eq!(rendered, expected);
     }
@@ -244,10 +244,10 @@ mod tests {
                 ..divider_snapshot(PowerState::Absent, None)
             })
         };
-        assert_eq!(at(12_450), "Дім: Мережа вимкнена ❌\n🔋 84% (12.45 В)");
-        assert_eq!(at(12_100), "Дім: Мережа вимкнена ❌\n🔋½ 53% (12.10 В)");
-        assert_eq!(at(11_700), "Дім: Мережа вимкнена ❌\n🪫 27% (11.70 В)");
-        assert_eq!(at(11_000), "Дім: Мережа вимкнена ❌\n🪫‼️ 6% (11.00 В)");
+        assert_eq!(at(12_450), "Дім: Мережа вимкнена ❌\n\n🔋 84% (12.45 В)");
+        assert_eq!(at(12_100), "Дім: Мережа вимкнена ❌\n\n🔋½ 53% (12.10 В)");
+        assert_eq!(at(11_700), "Дім: Мережа вимкнена ❌\n\n🪫 27% (11.70 В)");
+        assert_eq!(at(11_000), "Дім: Мережа вимкнена ❌\n\n🪫‼️ 6% (11.00 В)");
     }
 
     fn divider_snapshot<'a>(mains: PowerState, mains2: Option<PowerState>) -> Snapshot<'a> {
@@ -274,7 +274,7 @@ mod tests {
             PowerState::Present,
             uzo(PowerState::Absent),
         ));
-        assert_eq!(rendered, "Дім: Мережа 2 вимкнена ❗\n🔋 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа 2 вимкнена ❗\n\n🔋 12.45 В");
     }
 
     #[test]
@@ -283,7 +283,7 @@ mod tests {
             PowerState::Present,
             uzo(PowerState::Present),
         ));
-        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n\n🔋 12.45 В");
     }
 
     #[test]
@@ -293,13 +293,13 @@ mod tests {
             PowerState::Absent,
             uzo(PowerState::Absent),
         ));
-        assert_eq!(rendered, "Дім: Мережа вимкнена ❌\n🔋 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа вимкнена ❌\n\n🔋 12.45 В");
     }
 
     #[test]
     fn mains_is_on_while_the_second_input_is_not_built_in_or_not_yet_known() {
         let rendered = render_status(&divider_snapshot(PowerState::Present, None));
-        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n🔋 12.45 В");
+        assert_eq!(rendered, "Дім: Мережа увімкнена ✅\n\n🔋 12.45 В");
     }
 
     #[test]
@@ -376,7 +376,7 @@ mod tests {
             };
             let rendered = render_status(&discharging_snapshot(&idle, PowerState::Absent, None));
             assert_eq!(
-                rendered, "Дім: Мережа вимкнена ❌\n🪫 45% (3.05 кВт·год)",
+                rendered, "Дім: Мережа вимкнена ❌\n\n🪫 45% (3.05 кВт·год)",
                 "{power_mw} mW"
             );
         }
@@ -423,15 +423,15 @@ mod tests {
         let lasted = Some((3 * 60 + 10) * 60_000);
         assert_eq!(
             status(PowerState::Present, lasted),
-            "Дім: Мережа увімкнена ✅\n⏱ Мережі не було 3 год 10 хв\n🔋 12.45 В"
+            "Дім: Мережа увімкнена ✅\n⏱ Мережі не було 3 год 10 хв\n\n🔋 12.45 В"
         );
         assert_eq!(
             status(PowerState::Absent, lasted),
-            "Дім: Мережа вимкнена ❌\n⏱ Мережа була 3 год 10 хв\n🔋 12.45 В"
+            "Дім: Мережа вимкнена ❌\n⏱ Мережа була 3 год 10 хв\n\n🔋 12.45 В"
         );
         assert_eq!(
             status(PowerState::Present, None),
-            "Дім: Мережа увімкнена ✅\n🔋 12.45 В",
+            "Дім: Мережа увімкнена ✅\n\n🔋 12.45 В",
             "unknown: no word on it"
         );
     }
