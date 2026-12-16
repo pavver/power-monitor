@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 8] = [
+pub const CATALOG: [Feature; 10] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -236,7 +236,33 @@ pub const CATALOG: [Feature; 8] = [
             flash_kb: 26,
             heap_kb: 10,
         }),
+    },    // Anenji's 6.2 kW (power_core::anenji::six), RS232.
+    Feature {
+        id: "inverter-anenji-6k",
+        title: "Інвертор Anenji 6,2 кВт (RS232)",
+        group: Some(Group::Inverter),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 10 s with no inverter on the line, as Deye's.
+        cost: Some(Cost {
+            flash_kb: 26,
+            heap_kb: 10,
+        }),
     },
+    // Anenji's 11 kW (power_core::anenji::eleven), RS232.
+    Feature {
+        id: "inverter-anenji-11k",
+        title: "Інвертор Anenji 11 кВт (RS232)",
+        group: Some(Group::Inverter),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 10 s with no inverter on the line, as Deye's.
+        cost: Some(Cost {
+            flash_kb: 26,
+            heap_kb: 10,
+        }),
+    },
+
 ];
 
 /// The image every build has: its size, and the lowest free heap it

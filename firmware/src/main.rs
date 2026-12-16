@@ -19,9 +19,9 @@ mod ota;
 mod pins;
 #[cfg(feature = "remote")]
 mod remote;
-#[cfg(feature = "uart")]
-mod rs485;
 mod sensor;
+#[cfg(feature = "uart")]
+mod serial;
 mod settings;
 mod startup;
 mod status;
@@ -69,12 +69,12 @@ fn main() -> anyhow::Result<()> {
     let sys_loop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
     let (settings, status) = load(&nvs)?;
-    let (bms, voltmeter, notices, rs485) =
+    let (bms, voltmeter, notices, serial) =
         watch(peripherals.pins, peripherals.adc1, &settings, &status)?;
     #[cfg(not(inverter))]
-    let () = rs485;
+    let () = serial;
     #[cfg(inverter)]
-    let inverter = inverter::Inverter::start(peripherals.uart2, rs485)?;
+    let inverter = inverter::Inverter::start(peripherals.uart2, serial)?;
     let network = network::start(
         peripherals.modem,
         sys_loop,
@@ -169,10 +169,10 @@ fn watch(
     battery::Bms,
     voltmeter::Voltmeter,
     mpsc::Sender<power_core::message::Notice>,
-    pins::Rs485,
+    pins::Serial,
 )> {
     let bms = battery::start(settings, status)?;
-    let (mains1, mains2, battery, rs485) = pins::take(pins);
+    let (mains1, mains2, battery, serial) = pins::take(pins);
     let voltmeter = voltmeter::Voltmeter::new(adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(settings)?;
@@ -195,7 +195,7 @@ fn watch(
         voltmeter.clone(),
         kept,
     )?;
-    Ok((bms, voltmeter, notices, rs485))
+    Ok((bms, voltmeter, notices, serial))
 }
 
 /// What the panel says of Telegram before anything is sent.

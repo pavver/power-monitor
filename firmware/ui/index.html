@@ -370,8 +370,8 @@ darkScheme.addEventListener("change", followScheme);
     <div class="power hidden" id="mains2-row"><span class="badge big pending" id="mains2-badge"></span>
       <div><b id="mains2-text"></b><span class="muted small" id="mains2-for"></span></div></div>
   </div>
-  <!-- The inverter, read over RS485 every 10 s -->
-  <div class="card" id="inverter-card" data-feature="inverter-deye-3p">
+  <!-- The inverter, read over its serial line every 10 s -->
+  <div class="card" id="inverter-card" data-feature="inverter-deye-3p inverter-anenji-6k inverter-anenji-11k">
     <div class="power"><span class="badge big pending" id="inv-badge"></span>
       <div><b id="inv-head">ІНВЕРТОР</b><span class="muted small" id="inv-sub"></span></div></div>
     <div class="list" id="inv-values"></div>
@@ -2189,7 +2189,7 @@ let bms = null, divider = null;
 /* ---------- inverter ---------- */
 let inverter = null;
 async function refreshInverter() {
-  if (view !== "dashboard" || !hasAny("inverter-deye-3p")) return;
+  if (view !== "dashboard" || !hasAny("inverter-deye-3p inverter-anenji-6k inverter-anenji-11k")) return;
   try { inverter = await api("/api/inverter"); } catch (e) { return; }
   renderInverter();
 }

@@ -53,6 +53,8 @@ pub struct Feature {
 | `bms-felicity` | `bms` | — | батарея Felicity по Wi-Fi: знаходить, додає в домашню мережу, читає |
 | `bms-probe` | `bms` | `bluetooth` | нічого не читає, лише визначає, яка BMS поруч (і Felicity) |
 | `inverter-deye-3p` | `inverter` | `uart` | трифазний Deye по RS485 (див. [inverters.md](inverters.md)) |
+| `inverter-anenji-6k` | `inverter` | `uart` | Anenji 6,2 кВт по RS232 |
+| `inverter-anenji-11k` | `inverter` | `uart` | Anenji 11 кВт по RS232 |
 
 `texts` (autotext: шаблони, умови, автоматизації) — основа, а не база: пристрою лише з MQTT
 форматування текстів не потрібне.
@@ -171,6 +173,8 @@ WIFI_SSID=… WIFI_PASSWORD=… MAC=aa:bb:… MQTT_HOST=… BMS_ADDRESS=… REMO
 | `bms-felicity` (читає щодесять секунд, батарея зникала й шукалась у мережі) | 1 196 256 | 165 824 |
 | (база, 2026-12-17) | 1 100 592 | 182 008 |
 | `inverter-deye` (`inverter-deye-3p`; питає щодесять секунд, інвертора на лінії немає) | 1 126 832 | 172 252 |
+| `inverter-anenji-6k` (так само) | 1 126 528 | 172 096 |
+| `inverter-anenji-11k` (так само) | 1 126 528 | 172 132 |
 | повний (з ботом) | 1 716 512 | 46 404 |
 | `bms-ant` (читає ANT 16S) | 1 378 288 | 132 192 |
 | повний з `bms-ant` замість `bms-jk` | 1 720 112 | 91 100 |

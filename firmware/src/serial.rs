@@ -1,6 +1,7 @@
-//! The RS485 line (the `uart` base): UART2 through a transceiver that
-//! turns itself round (no direction pin), 9600 baud 8N1, the way Deye and
-//! most inverters talk. One owner asks and waits for the answer.
+//! The serial line to an inverter (the `uart` base): UART2 at 9600 baud
+//! 8N1, through an RS485 transceiver that turns itself round (no direction
+//! pin; Deye) or an RS232 one (MAX3232; Anenji). One owner asks and waits
+//! for the answer.
 
 use std::time::{Duration, Instant};
 
@@ -9,18 +10,18 @@ use esp_idf_svc::hal::gpio::AnyIOPin;
 use esp_idf_svc::hal::uart::{config, UartDriver, UART2};
 use esp_idf_svc::hal::units::Hertz;
 
-use crate::pins::Rs485;
+use crate::pins::Serial;
 
 const BAUD: u32 = 9600;
 /// The longest silence inside an answer before it is given up on.
 const READ_WAIT: Duration = Duration::from_millis(100);
 
-pub struct Bus {
+pub struct Line {
     uart: UartDriver<'static>,
 }
 
-impl Bus {
-    pub fn open(uart: UART2<'static>, (tx, rx): Rs485) -> anyhow::Result<Self> {
+impl Line {
+    pub fn open(uart: UART2<'static>, (tx, rx): Serial) -> anyhow::Result<Self> {
         let config = config::Config::new().baudrate(Hertz(BAUD));
         let uart = UartDriver::new(
             uart,
@@ -53,9 +54,9 @@ impl Bus {
             }
             if started.elapsed() >= within {
                 return Err(if received.is_empty() {
-                    "немає відповіді по RS485 (перевірте A/B і адресу)".into()
+                    "інвертор не відповідає (перевірте дроти й адресу)".into()
                 } else {
-                    "відповідь по RS485 обірвалась".into()
+                    "відповідь інвертора обірвалась".into()
                 });
             }
             let wait = TickType::from(READ_WAIT).ticks();

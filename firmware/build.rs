@@ -199,9 +199,9 @@ fn board_pins() {
         power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
             .unwrap_or_else(|error| panic!("{error}"));
     let channel = power_core::pins::adc1_channel(pins.battery()).expect("checked");
-    // The RS485 line takes UART2's usual pins: TX GPIO17, RX GPIO16.
-    let rs485 = env::var("CARGO_FEATURE_UART").is_ok();
-    if rs485 {
+    // The inverter's serial line takes UART2's usual pins: TX GPIO17, RX GPIO16.
+    let serial = env::var("CARGO_FEATURE_UART").is_ok();
+    if serial {
         for (name, pin) in [
             ("PIN_MAINS1", pins.mains1()),
             ("PIN_MAINS2", pins.mains2()),
@@ -209,11 +209,11 @@ fn board_pins() {
         ] {
             assert!(
                 !matches!(pin, 16 | 17),
-                "{name}=GPIO{pin} is the RS485 line's (GPIO16/17)"
+                "{name}=GPIO{pin} is the inverter line's (GPIO16/17)"
             );
         }
     }
-    let (rs485_type, rs485_pins) = if rs485 {
+    let (serial_type, serial_pins) = if serial {
         (
             "(gpio::Gpio17<'static>, gpio::Gpio16<'static>)",
             "(pins.gpio17, pins.gpio16)",
@@ -229,9 +229,9 @@ fn board_pins() {
          pub const MAINS1: u8 = {m1};\n\
          pub const MAINS2: u8 = {m2};\n\
          pub const BATTERY: u8 = {b};\n\
-         /// The RS485 line's TX and RX, in a build with the `uart` base.\n\
-         pub type Rs485 = {rs485_type};\n\
-         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery, Rs485) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b}, {rs485_pins})\n}}\n",
+         /// The inverter line's TX and RX, in a build with the `uart` base.\n\
+         pub type Serial = {serial_type};\n\
+         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery, Serial) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b}, {serial_pins})\n}}\n",
         m1 = pins.mains1(),
         m2 = pins.mains2(),
         b = pins.battery(),

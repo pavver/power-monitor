@@ -86,7 +86,9 @@ mod tests {
                 "bms-ant",
                 "bms-felicity",
                 "bms-probe",
-                "inverter-deye-3p"
+                "inverter-deye-3p",
+                "inverter-anenji-6k",
+                "inverter-anenji-11k"
             ]
         );
         assert_eq!(all["features"][3]["group"]["id"], "bms");
