@@ -84,6 +84,12 @@ fn check_features() -> Set {
     if set.has("mqtt") || set.has("telegram") {
         println!("cargo::rustc-cfg=notifier");
     }
+    // `bms`: a driver reads the BMS the owner chooses (one of the group
+    // that takes BMS_ADDRESS; not the search-only bms-probe).
+    println!("cargo::rustc-check-cfg=cfg(bms)");
+    if set.features().any(|f| f.variables.contains(&"BMS_ADDRESS")) {
+        println!("cargo::rustc-cfg=bms");
+    }
     set
 }
 

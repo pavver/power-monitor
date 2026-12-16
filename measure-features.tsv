@@ -8,3 +8,5 @@ telegram,mqtt,remote,bms-jk	1716448	50748	51080
 telegram	1383216	156212	171496
 telegram,remote	1432912	150568	159908
 telegram,mqtt,remote,bms-jk	1716512	46404	49584
+bms-ant	1378288	132192	135820
+telegram,mqtt,remote,bms-ant	1720112	91100	99180

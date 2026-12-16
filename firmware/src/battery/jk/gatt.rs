@@ -4,28 +4,19 @@
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Instant;
 
-use esp32_nimble::{BLEAddress, BLEAddressType, BLEClient};
+use esp32_nimble::BLEClient;
 use power_core::jk::{self, Assembler, DeviceInfo, Frame, Request};
 use power_core::settings::Battery;
 
-use super::ANSWER;
-use crate::battery::ble::uuid16;
+use crate::battery::ble::{self, uuid16};
+use crate::battery::reader::ANSWER;
 
 /// Connects, subscribes and asks who the BMS is.
 pub(super) async fn open(
     client: &mut BLEClient,
     battery: &Battery,
 ) -> Result<(Receiver<Frame>, DeviceInfo), String> {
-    let kind = if battery.random {
-        BLEAddressType::Random
-    } else {
-        BLEAddressType::Public
-    };
-    let address = BLEAddress::from_be_bytes(battery.address, kind);
-    client
-        .connect(&address)
-        .await
-        .map_err(|e| format!("не вдалося з'єднатися ({e:?})"))?;
+    ble::connect(client, battery).await?;
     let frames = subscribe(client).await?;
     command(client, Request::DeviceInfo).await?;
     let device = wait_for(&frames, |frame| match frame {

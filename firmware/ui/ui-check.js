@@ -781,7 +781,7 @@ async function runProbe() {
   const browser = await chromium.launch({ executablePath: exe });
   const errors = [];
   const found = [
-    { name: "ANT-BLE16ZMUB", address: "16:AA:22:02:23:45", random: false, rssi: -79, likely: true, kind: "ant", confirmed: true, title: "ANT BMS", feature: null },
+    { name: "ANT-BLE16ZMUB", address: "16:AA:22:02:23:45", random: false, rssi: -79, likely: true, kind: "ant", confirmed: true, title: "ANT BMS", feature: "bms-ant" },
     { name: "JK-B2A24S", address: "C8:47:8C:F2:7E:03", random: false, rssi: -60, likely: true, kind: "jk", confirmed: true, title: "JK BMS", feature: "bms-jk" },
     { name: "Battery", address: "28:D4:1E:37:E8:CE", random: false, rssi: -89, likely: true, kind: null, confirmed: false, title: null, feature: null },
   ];
@@ -811,7 +811,7 @@ async function runProbe() {
   await browser.close();
   const ok = errors.length === 0 && probe.intro && !jk.intro
     && probe.rows.every(([choose]) => !choose)
-    && probe.rows[0][1].includes("це ANT BMS · драйвера ще немає")
+    && probe.rows[0][1].includes("це ANT BMS · фіча «bms-ant»")
     && probe.rows[1][1].includes("це JK BMS · фіча «bms-jk»")
     && probe.rows[2][1].includes("схоже на BMS")
     && !jk.rows[0][0] && jk.rows[1][0] && jk.rows[2][0]

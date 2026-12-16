@@ -4,7 +4,7 @@
 //! — the bms thread, the server — the remote thread.
 
 use std::sync::Mutex;
-#[cfg(feature = "bms-jk")]
+#[cfg(bms)]
 use std::time::Duration;
 
 use power_core::startup::{Done, Plan, Step};
@@ -12,7 +12,7 @@ use power_core::startup::{Done, Plan, Step};
 use crate::status::now_ms;
 
 /// How often a task waiting for its turn looks again.
-#[cfg(feature = "bms-jk")]
+#[cfg(bms)]
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 pub struct Startup {
@@ -54,20 +54,20 @@ impl Startup {
 
     /// The step whose turn it is: for what waits its turn (Telegram, the
     /// support server, a BMS driver).
-    #[cfg(any(feature = "telegram", feature = "remote", feature = "bms-jk"))]
+    #[cfg(any(feature = "telegram", feature = "remote", bms))]
     pub fn turn(&self) -> Step {
         let (plan, done) = *self.state.lock().unwrap();
         power_core::startup::turn(plan, done, now_ms())
     }
 
     /// Whether `step` may go on: every step before it is over.
-    #[cfg(any(feature = "remote", feature = "bms-jk"))]
+    #[cfg(any(feature = "remote", bms))]
     pub fn may(&self, step: Step) -> bool {
         self.turn() >= step
     }
 
     /// Blocks until `step` may go on: for a BMS driver's own thread.
-    #[cfg(feature = "bms-jk")]
+    #[cfg(bms)]
     pub fn wait_for(&self, step: Step) {
         while !self.may(step) {
             std::thread::sleep(LOOK_EVERY);

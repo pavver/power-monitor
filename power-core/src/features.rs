@@ -114,7 +114,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 5] = [
+pub const CATALOG: [Feature; 6] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -165,6 +165,21 @@ pub const CATALOG: [Feature; 5] = [
         // In the Bluetooth base's.
         cost: Some(Cost {
             flash_kb: 0,
+            heap_kb: 0,
+        }),
+    },
+    // The newer ANT modules (ANT-BLE…ZMUB): Bluetooth with its own
+    // protocol (power_core::ant).
+    Feature {
+        id: "bms-ant",
+        title: "ANT BMS (Bluetooth)",
+        group: Some(Group::Bms),
+        needs: &[Base::Bluetooth],
+        variables: &["BMS_ADDRESS", "BMS_NAME"],
+        // Measured reading a 16S module: 3 KB over the Bluetooth base's
+        // flash, and 49 KB of heap, within its 94.
+        cost: Some(Cost {
+            flash_kb: 3,
             heap_kb: 0,
         }),
     },
@@ -355,16 +370,16 @@ impl Set {
     /// Refuses a variable of a feature the build has not; others are not
     /// this module's to judge.
     pub fn allows(&self, variable: &str) -> Result<(), Error> {
-        match self
-            .catalog
-            .iter()
-            .find(|f| f.variables.contains(&variable))
-        {
-            Some(feature) if !self.has(feature.id) => Err(Error::Without {
+        let takes = |f: &&Feature| f.variables.contains(&variable);
+        if self.features.iter().any(takes) {
+            return Ok(());
+        }
+        match self.catalog.iter().find(takes) {
+            Some(feature) => Err(Error::Without {
                 variable: variable.to_string(),
                 feature: feature.id,
             }),
-            _ => Ok(()),
+            None => Ok(()),
         }
     }
 

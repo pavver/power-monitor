@@ -3,8 +3,6 @@
 //! 300-byte frames split into notifications; a frame is
 //! `55 AA EB 90 <type> <counter> <payload…> <sum of the first 299 bytes>`.
 
-use serde::Serialize;
-
 use crate::battery::Reading;
 
 /// GATT service and characteristic the BMS talks through.
@@ -83,13 +81,7 @@ impl Assembler {
     }
 }
 
-/// Model and versions from the device info frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DeviceInfo {
-    pub model: String,
-    pub hardware: String,
-    pub software: String,
-}
+pub use crate::battery::DeviceInfo;
 
 /// Where the cell info fields sit: hardware 11 and later report up to 32
 /// cells, which moves everything after the cell list.

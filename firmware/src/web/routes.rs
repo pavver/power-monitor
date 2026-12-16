@@ -24,7 +24,7 @@ use power_core::pack::Pack;
 use power_core::power::Line;
 #[cfg(feature = "remote")]
 use power_core::remote::RemoteSettings;
-#[cfg(feature = "bms-jk")]
+#[cfg(bms)]
 use power_core::settings::Battery;
 #[cfg(feature = "telegram")]
 use power_core::settings::Bot;

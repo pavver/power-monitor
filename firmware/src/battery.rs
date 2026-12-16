@@ -2,8 +2,9 @@
 //! (power_core::features), or none. The rest of the firmware sees `Bms`
 //! and what `Source` gives; only the page's BMS screen knows the driver.
 //!
-//! A new driver: a module here behind its feature, `Source` for its type,
-//! and its arm in `Bms` and `start`.
+//! A new Bluetooth BMS: a module here behind its feature with a
+//! `reader::Driver`, its arm in `Bms`, its `Kind` in power_core::bms and
+//! its feature in power_core::features (with BMS_ADDRESS).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,10 +17,14 @@ use crate::status::Status;
 
 #[cfg(feature = "bluetooth")]
 mod ble;
+#[cfg(feature = "bms-ant")]
+mod ant;
 #[cfg(feature = "bms-jk")]
-pub mod jk;
+mod jk;
 #[cfg(feature = "bms-probe")]
 pub mod probe;
+#[cfg(bms)]
+pub mod reader;
 
 /// Battery values this old still go into a message. A BMS streams them
 /// about every second while connected; older ones mean the link is down.
@@ -39,16 +44,18 @@ pub trait Source {
 }
 
 #[cfg(feature = "bms-jk")]
-pub type Bms = jk::Bms;
+pub type Bms = reader::Bms<jk::Jk>;
+#[cfg(feature = "bms-ant")]
+pub type Bms = reader::Bms<ant::Ant>;
 #[cfg(feature = "bms-probe")]
 pub type Bms = probe::Bms;
-#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
+#[cfg(not(any(bms, feature = "bms-probe")))]
 pub type Bms = NoBms;
 
 /// Starts the build's driver.
-#[cfg(feature = "bms-jk")]
+#[cfg(bms)]
 pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
-    jk::Bms::start(settings.clone(), status.clone())
+    Bms::start(settings.clone(), status.clone())
 }
 
 #[cfg(feature = "bms-probe")]
@@ -56,29 +63,29 @@ pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<B
     probe::Bms::start(settings.clone(), status.clone())
 }
 
-#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
+#[cfg(not(any(bms, feature = "bms-probe")))]
 pub fn start(_: &Arc<Settings>, _: &Arc<Status>) -> anyhow::Result<Bms> {
     Ok(NoBms)
 }
 
 /// Whether a BMS is chosen: start-up waits for it (see
 /// power_core::startup) and Home Assistant shows the charge.
-#[cfg(feature = "bms-jk")]
+#[cfg(bms)]
 pub fn chosen(settings: &Settings) -> bool {
     settings.battery().is_some()
 }
 
-#[cfg(not(feature = "bms-jk"))]
+#[cfg(not(bms))]
 pub fn chosen(_: &Settings) -> bool {
     false
 }
 
 /// A build with no BMS driver: nothing is ever read.
-#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
+#[cfg(not(any(bms, feature = "bms-probe")))]
 #[derive(Clone)]
 pub struct NoBms;
 
-#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
+#[cfg(not(any(bms, feature = "bms-probe")))]
 impl Source for NoBms {
     #[cfg(notifier)]
     fn recent_reading(&self, _: Duration) -> Option<Reading> {

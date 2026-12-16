@@ -32,7 +32,7 @@ impl Kind {
     pub fn feature(self) -> Option<&'static str> {
         match self {
             Kind::Jk => Some("bms-jk"),
-            Kind::Ant => None,
+            Kind::Ant => Some("bms-ant"),
         }
     }
 
@@ -56,8 +56,7 @@ impl Kind {
     pub fn probe(self) -> Vec<u8> {
         match self {
             Kind::Jk => crate::jk::command(crate::jk::Request::DeviceInfo).to_vec(),
-            // Read the status (function 0x01, register 0, 0xBE bytes).
-            Kind::Ant => ant_frame(&[0xA1, 0x01, 0x00, 0x00, 0xBE]),
+            Kind::Ant => crate::ant::status_request(),
         }
     }
 
@@ -71,24 +70,6 @@ impl Kind {
         };
         received.windows(start.len()).any(|window| window == start)
     }
-}
-
-/// `7E <body> <CRC-16/MODBUS of body, little-endian> AA 55`.
-fn ant_frame(body: &[u8]) -> Vec<u8> {
-    let crc = body.iter().fold(0xFFFF_u16, |crc, &byte| {
-        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
-            if crc & 1 == 1 {
-                (crc >> 1) ^ 0xA001
-            } else {
-                crc >> 1
-            }
-        })
-    });
-    let mut frame = vec![0x7E];
-    frame.extend_from_slice(body);
-    frame.extend_from_slice(&crc.to_le_bytes());
-    frame.extend_from_slice(&[0xAA, 0x55]);
-    frame
 }
 
 /// A Bluetooth device heard while looking for the BMS.
@@ -208,7 +189,6 @@ mod tests {
                 );
             }
         }
-        assert_eq!(Kind::Ant.feature(), None);
     }
 
     #[test]
@@ -243,7 +223,7 @@ mod tests {
         let view = ant.view();
         assert_eq!(view["kind"], "ant");
         assert_eq!(view["title"], "ANT BMS");
-        assert_eq!(view["feature"], serde_json::Value::Null);
+        assert_eq!(view["feature"], "bms-ant");
         assert_eq!(view["confirmed"], true);
         assert_eq!(view["likely"], true);
         assert_eq!(view["address"], "16:AA:22:02:23:45");

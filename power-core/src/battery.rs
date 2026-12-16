@@ -15,6 +15,14 @@ pub struct Reading {
     pub power_mw: i32,
 }
 
+/// What a BMS says it is, for the page: model and versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceInfo {
+    pub model: String,
+    pub hardware: String,
+    pub software: String,
+}
+
 /// Template variables for a reading, in the order the page lists them.
 pub const VARIABLES: [&str; 5] = [
     "battery_soc",

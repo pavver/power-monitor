@@ -122,6 +122,17 @@ fn a_variable_needs_its_feature_in_the_build() {
 }
 
 #[test]
+fn a_variable_every_driver_of_a_group_takes_goes_with_any_of_them() {
+    let ant = Set::parse("bms-ant").unwrap();
+    assert_eq!(ant.allows("BMS_ADDRESS"), Ok(()));
+    assert_eq!(ant.allows("BMS_NAME"), Ok(()));
+    assert!(Set::parse("bms-probe")
+        .unwrap()
+        .allows("BMS_ADDRESS")
+        .is_err());
+}
+
+#[test]
 fn every_base_is_counted_once_in_the_cost() {
     let cost = |id: &str| CATALOG.iter().find(|f| f.id == id).unwrap().cost.unwrap();
     let (telegram, remote) = (cost("telegram"), cost("remote"));

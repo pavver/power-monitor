@@ -675,23 +675,23 @@ darkScheme.addEventListener("change", followScheme);
   </div>
 </section>
 
-<!-- Battery: a JK BMS read over Bluetooth while this screen is open -->
+<!-- Battery: a BMS read over Bluetooth while this screen is open -->
 <section id="s-bms">
-  <div class="card hidden" id="bms-live" data-feature="bms-jk">
+  <div class="card hidden" id="bms-live" data-feature="bms-jk bms-ant">
     <div class="power"><span class="badge big pending" id="bms-badge"></span>
       <div><b id="bms-head">—</b><span class="muted small" id="bms-sub"></span></div></div>
     <p class="small muted">Натисніть рядок, щоб скопіювати змінну для тексту повідомлення.</p>
     <div class="list" id="bms-values"></div>
     <p class="small muted" id="bms-device"></p>
   </div>
-  <div class="card" data-feature="bms-jk bms-probe">
+  <div class="card" data-feature="bms-jk bms-ant bms-probe">
     <h2>BMS</h2>
-    <p class="small muted" id="bms-chosen" data-feature="bms-jk"></p>
+    <p class="small muted" id="bms-chosen" data-feature="bms-jk bms-ant"></p>
     <p class="small muted" data-feature="bms-probe">Ця прошивка не читає BMS, а лише визначає, яка BMS поруч:
       шукає пристрої Bluetooth і питає схожі на BMS кожним відомим протоколом. Під кожною знайденою
       написано, з якою фічею збирати прошивку, щоб її читати.</p>
-    <p class="small muted" data-feature="bms-jk">Пристрій лише читає дані BMS і нічого в ній не змінює. Поки BMS вибрано,
-      пристрій тримає з'єднання з нею, тож застосунок JK на телефоні до неї не підключиться — для нього
+    <p class="small muted" data-feature="bms-jk bms-ant">Пристрій лише читає дані BMS і нічого в ній не змінює. Поки BMS вибрано,
+      пристрій тримає з'єднання з нею, тож застосунок BMS на телефоні до неї не підключиться — для нього
       натисніть «Забути BMS».</p>
     <div class="actions">
       <button class="btn" type="button" id="bms-scan-btn">Шукати поруч</button>
@@ -2170,7 +2170,7 @@ actionButton($("a-delete"), async () => {
   }
 }, {msg: "a-msg", danger: true});
 
-/* ---------- battery (JK BMS) ---------- */
+/* ---------- battery (BMS) ---------- */
 const BMS_VARS = [["battery_soc", "Заряд"], ["bms_voltage", "Напруга"], ["bms_energy", "Енергія в батареї"]];
 
 /* Only this screen asks for the values: each request keeps the link up a little longer. */
@@ -2179,7 +2179,7 @@ async function refreshBms() {
   if (view !== "bms") return;
   // A build without a BMS driver or the search has only the divider.
   const noBms = Promise.resolve({bluetooth: false, battery: null, found: [], link: "off", reading: null});
-  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-probe") ? api("/api/bms") : noBms, api("/api/divider")]); }
+  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-ant bms-probe") ? api("/api/bms") : noBms, api("/api/divider")]); }
   catch (e) { say("bms-msg", e.message, "err"); return; }
   fillDivider();
   renderBms();
@@ -2283,7 +2283,7 @@ function bmsRow(f) {
     await refreshBms();
   }, {msg: "bms-msg"});
   // A BMS this build does not read is not offered.
-  const readable = has("bms-jk") && !(f.confirmed && f.kind !== "jk");
+  const readable = hasAny("bms-jk bms-ant") && !(f.confirmed && !has(f.feature));
   return opListItem({title: f.name, subtitle: f.address + " · " + f.rssi + " дБм" + bmsKindText(f), trailing: readable ? choose : undefined});
 }
 

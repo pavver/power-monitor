@@ -12,6 +12,8 @@ use esp32_nimble::utilities::BleUuid;
 use esp32_nimble::{BLEAddress, BLEAddressType, BLEClient, BLEDevice, BLEScan};
 use esp_idf_svc::timer::EspTaskTimerService;
 use power_core::bms::{self, Found, Kind};
+#[cfg(bms)]
+use power_core::settings::Battery;
 
 const SCAN_MS: i32 = 5_000;
 /// The search ends itself after `SCAN_MS`; past this it is stopped here.
@@ -89,6 +91,21 @@ pub fn disconnect(client: &mut BLEClient) -> bool {
         }
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Connects to the saved `battery`.
+#[cfg(bms)]
+pub async fn connect(client: &mut BLEClient, battery: &Battery) -> Result<(), String> {
+    let kind = if battery.random {
+        BLEAddressType::Random
+    } else {
+        BLEAddressType::Public
+    };
+    let address = BLEAddress::from_be_bytes(battery.address, kind);
+    client
+        .connect(&address)
+        .await
+        .map_err(|e| format!("не вдалося з'єднатися ({e:?})"))
 }
 
 pub fn uuid16(uuid: u16) -> BleUuid {
@@ -213,7 +230,7 @@ async fn ask(client: &mut BLEClient, found: &Found) -> Result<Option<Kind>, Stri
 }
 
 /// Subscribes to FFE1 and returns where its bytes gather.
-async fn listen(client: &mut BLEClient) -> Result<Arc<Mutex<Vec<u8>>>, String> {
+pub async fn listen(client: &mut BLEClient) -> Result<Arc<Mutex<Vec<u8>>>, String> {
     let received = Arc::new(Mutex::new(Vec::new()));
     let service = client
         .get_service(uuid16(bms::SERVICE))
@@ -241,7 +258,7 @@ async fn listen(client: &mut BLEClient) -> Result<Arc<Mutex<Vec<u8>>>, String> {
 }
 
 /// Writes `bytes` to FFE1 without a reply, as BMS modules take requests.
-async fn write(client: &mut BLEClient, bytes: &[u8]) -> Result<(), String> {
+pub async fn write(client: &mut BLEClient, bytes: &[u8]) -> Result<(), String> {
     let service = client
         .get_service(uuid16(bms::SERVICE))
         .await

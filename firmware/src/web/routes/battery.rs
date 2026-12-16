@@ -1,4 +1,4 @@
-//! The battery: the JK BMS, and the voltage through the divider.
+//! The battery: the BMS, and the voltage through the divider.
 
 use super::*;
 
@@ -8,15 +8,15 @@ pub(in crate::web) fn battery(
     auth: &Arc<Auth>,
     d: &Arc<Device>,
 ) -> anyhow::Result<()> {
-    #[cfg(any(feature = "bms-jk", feature = "bms-probe"))]
+    #[cfg(any(bms, feature = "bms-probe"))]
     search(server, auth, d)?;
-    #[cfg(feature = "bms-jk")]
+    #[cfg(bms)]
     bms(server, auth, d)?;
     divider(server, auth, d)
 }
 
 /// The BMS screen and the search for BMS nearby, which says which kind each is.
-#[cfg(any(feature = "bms-jk", feature = "bms-probe"))]
+#[cfg(any(bms, feature = "bms-probe"))]
 fn search(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     // Asking for the values is what keeps the BMS link up: the battery
     // screen polls this while it is open.
@@ -29,8 +29,8 @@ fn search(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Res
     })
 }
 
-/// The JK BMS over Bluetooth: choosing it and forgetting it.
-#[cfg(feature = "bms-jk")]
+/// The BMS to read: choosing it and forgetting it.
+#[cfg(bms)]
 fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/bms", move |body| {

@@ -3,7 +3,7 @@
 //! password, BMS, divider, second mains input, MQTT, remote support: the web server; the remote
 //! identity: the remote thread, once.
 
-#[cfg(feature = "bms-jk")]
+#[cfg(bms)]
 mod bms;
 mod built_in;
 #[cfg(feature = "remote")]
@@ -68,7 +68,7 @@ pub struct Settings {
     messages: RwLock<Messages>,
     password: RwLock<Option<PasswordHash>>,
     last_ip: RwLock<Option<String>>,
-    #[cfg(feature = "bms-jk")]
+    #[cfg(bms)]
     battery: RwLock<Option<power_core::settings::Battery>>,
     divider: RwLock<Option<Divider>>,
     pack: RwLock<Option<Pack>>,
@@ -106,7 +106,7 @@ impl Settings {
         let kept = read(&nvs, PASSWORD, |s| Ok::<_, ()>(s.to_string()));
         let password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
-        #[cfg(feature = "bms-jk")]
+        #[cfg(bms)]
         let battery = bms::load(&nvs, preset.bms.clone());
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
@@ -136,7 +136,7 @@ impl Settings {
             messages: RwLock::new(messages),
             password: RwLock::new(password),
             last_ip: RwLock::new(last_ip),
-            #[cfg(feature = "bms-jk")]
+            #[cfg(bms)]
             battery: RwLock::new(battery),
             divider: RwLock::new(divider),
             pack: RwLock::new(pack),
