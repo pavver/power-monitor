@@ -236,7 +236,8 @@ pub const CATALOG: [Feature; 10] = [
             flash_kb: 26,
             heap_kb: 10,
         }),
-    },    // Anenji's 6.2 kW (power_core::anenji::six), RS232.
+    },
+    // Anenji's 6.2 kW (power_core::anenji::six), RS232.
     Feature {
         id: "inverter-anenji-6k",
         title: "Інвертор Anenji 6,2 кВт (RS232)",
@@ -262,7 +263,6 @@ pub const CATALOG: [Feature; 10] = [
             heap_kb: 10,
         }),
     },
-
 ];
 
 /// The image every build has: its size, and the lowest free heap it
