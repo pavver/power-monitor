@@ -19,18 +19,20 @@ use power_core::auth::{expired_cookie, NewPassword, PasswordHash};
 use power_core::form;
 use power_core::pack::Pack;
 use power_core::power::Line;
+#[cfg(feature = "remote")]
 use power_core::remote::RemoteSettings;
 use power_core::settings::{Battery, Bot, Divider, WifiCredentials};
 
 use super::{
-    accept, deny, get, get_relayed, json, json_text, login, planned_restart, post, post_text,
-    read_body, respond, restart_soon, token, Answer, Auth, MAX_FORM,
+    accept, deny, get, json, json_text, login, planned_restart, post, post_text, read_body,
+    respond, restart_soon, token, Answer, Auth, MAX_FORM,
 };
 use crate::bms::Bms;
 use crate::network::Command;
 use crate::notifier::BMS_MAX_AGE;
 use crate::ota;
 use crate::random;
+#[cfg(feature = "remote")]
 use crate::remote::Remote;
 use crate::settings::Settings;
 use crate::status::Status;
@@ -46,10 +48,19 @@ pub(super) struct Device {
     pub network: Sender<Command>,
     pub bms: Bms,
     pub voltmeter: Voltmeter,
+    #[cfg(feature = "remote")]
     pub remote: Remote,
 }
 
 impl Device {
+    /// Remote support as the page shows it; null in a build without it.
+    fn remote_view(&self) -> serde_json::Value {
+        #[cfg(feature = "remote")]
+        return self.remote.view();
+        #[cfg(not(feature = "remote"))]
+        serde_json::Value::Null
+    }
+
     /// Sends the test message to `bot`, with the battery and status as it is now.
     fn send_test(&self, bot: &Bot) -> Result<(), String> {
         let status_tpl = self
@@ -75,7 +86,7 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
     // Asked every 2 s while the panel is open: serialized once, not read
     // back into a tree to add to it.
     get(server, auth, "/api/state", move || {
-        let body = dev.status.state_json(&dev.settings, &dev.remote.view());
+        let body = dev.status.state_json(&dev.settings, &dev.remote_view());
         Ok(Answer { body, cookie: None })
     })?;
 
@@ -105,11 +116,19 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
             .send(Command::Connect(credentials))
             .map_err(|e| e.to_string())?;
         json(&"connecting")
-    })?;
+    })
+}
 
+/// The saved Wi-Fi, for building it into a new image; only through remote
+/// support.
+#[cfg(feature = "remote")]
+pub(super) fn saved_wifi(
+    server: &mut Server,
+    auth: &Arc<Auth>,
+    d: &Arc<Device>,
+) -> anyhow::Result<()> {
     let dev = d.clone();
-    // For building it into a new image; only through remote support.
-    get_relayed(server, auth, "/api/wifi/saved", move || {
+    super::get_relayed(server, auth, "/api/wifi/saved", move || {
         let saved = dev.settings.wifi();
         json(&serde_json::json!({
             "ssid": saved.as_ref().map(WifiCredentials::ssid),
@@ -189,6 +208,7 @@ pub(super) fn mains2(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> 
 }
 
 /// Remote support.
+#[cfg(feature = "remote")]
 pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/remote", move |body| {

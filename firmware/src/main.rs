@@ -14,6 +14,7 @@ mod network;
 mod notifier;
 mod ota;
 mod pins;
+#[cfg(feature = "remote")]
 mod remote;
 mod sensor;
 mod settings;
@@ -69,8 +70,19 @@ fn main() -> anyhow::Result<()> {
         status.clone(),
         notices,
     )?;
+    #[cfg(feature = "remote")]
     let remote = support(&settings, &status)?;
-    let server = web::start(settings, status, network, bms, voltmeter, remote)?;
+    #[cfg(not(feature = "remote"))]
+    probation(&settings, &status)?;
+    let server = web::start(
+        settings,
+        status,
+        network,
+        bms,
+        voltmeter,
+        #[cfg(feature = "remote")]
+        remote,
+    )?;
 
     // The work happens in other threads. Returning ends this task and frees
     // its 16 KB stack, which TLS needs while Bluetooth holds its share; the
@@ -89,13 +101,25 @@ fn log_last_crash() {
 
 /// Remote support, and the probation of a freshly updated image, which
 /// watches it among the rest.
+#[cfg(feature = "remote")]
 fn support(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<remote::Remote> {
     let remote = remote::Remote::start(settings.clone(), status.clone())?;
     ota::probation({
         let (settings, status, remote) = (settings.clone(), status.clone(), remote.clone());
-        move || health(&settings, &status, &remote)
+        move || {
+            let server = settings.remote().active_server().map(|_| remote.reached());
+            health(&settings, &status, server)
+        }
     })?;
     Ok(remote)
+}
+
+/// The probation of a freshly updated image, in a build with no remote
+/// support: being on the home network proves it.
+#[cfg(not(feature = "remote"))]
+fn probation(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<()> {
+    let (settings, status) = (settings.clone(), status.clone());
+    ota::probation(move || health(&settings, &status, None))
 }
 
 /// The saved settings, and the status the panel starts from.
@@ -107,7 +131,7 @@ fn load(nvs: &EspDefaultNvsPartition) -> anyhow::Result<(Arc<Settings>, Arc<Stat
     status.set_telegram(telegram_at_start(&settings));
     status.startup().set_plan(Plan {
         bms: settings.battery().is_some(),
-        server: settings.remote().active_server().is_some(),
+        server: remote_on(&settings),
     });
     if settings.wifi().is_none() {
         // No network to join: the setup access point is the next thing.
@@ -169,13 +193,25 @@ fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
     Ok(settings.battery().is_some() || settings.take_bluetooth_once()?)
 }
 
+/// Remote support is on and has a server to call.
+#[cfg(feature = "remote")]
+fn remote_on(settings: &Settings) -> bool {
+    settings.remote().active_server().is_some()
+}
+
+#[cfg(not(feature = "remote"))]
+fn remote_on(_: &Settings) -> bool {
+    false
+}
+
 /// What a freshly updated image shows on probation (see ota::probation).
-fn health(settings: &Settings, status: &Status, remote: &remote::Remote) -> Health {
+/// `server`: whether the support server answered, `None` with no support on.
+fn health(settings: &Settings, status: &Status, server: Option<bool>) -> Health {
     Health {
         wifi_saved: settings.wifi().is_some(),
-        remote_on: settings.remote().active_server().is_some(),
+        remote_on: server.is_some(),
         linked: matches!(status.link(), Link::Connected { .. }),
-        server_reached: remote.reached(),
+        server_reached: server.unwrap_or(false),
         setup_ap_up: status.setup_ap_open(),
     }
 }

@@ -25,6 +25,7 @@ use serde::Serialize;
 use crate::bms::Bms;
 use crate::network::Command;
 use crate::random;
+#[cfg(feature = "remote")]
 use crate::remote::Remote;
 use crate::settings::Settings;
 use crate::status::Status;
@@ -77,7 +78,7 @@ pub fn start(
     network: Sender<Command>,
     bms: Bms,
     voltmeter: Voltmeter,
-    remote: Remote,
+    #[cfg(feature = "remote")] remote: Remote,
 ) -> anyhow::Result<EspHttpServer<'static>> {
     let mut server = EspHttpServer::new(&Configuration {
         uri_match_wildcard: true,
@@ -101,6 +102,7 @@ pub fn start(
         network,
         bms,
         voltmeter,
+        #[cfg(feature = "remote")]
         remote,
     });
     api(&mut server, &auth, &device)?;
@@ -124,7 +126,10 @@ fn api(
     routes::mains2(server, auth, device)?;
     #[cfg(feature = "mqtt")]
     mqtt::routes(server, auth, device)?;
+    #[cfg(feature = "remote")]
     routes::remote(server, auth, device)?;
+    #[cfg(feature = "remote")]
+    routes::saved_wifi(server, auth, device)?;
     routes::clock(server, auth, device)?;
     routes::access(server, auth, device)
 }
@@ -240,6 +245,7 @@ where
 
 /// Like `get`, answered only to the support server's relay: what a phone
 /// on the open setup network must not read.
+#[cfg(feature = "remote")]
 fn get_relayed<F>(
     server: &mut EspHttpServer<'static>,
     auth: &Arc<Auth>,

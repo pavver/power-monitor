@@ -4,6 +4,8 @@
 //! identity: the remote thread, once.
 
 mod built_in;
+#[cfg(feature = "remote")]
+mod remote;
 mod texts;
 
 use std::sync::atomic::AtomicU32;
@@ -17,7 +19,8 @@ use power_core::auth::PasswordHash;
 use power_core::clock::TimeZone;
 use power_core::pack::Pack;
 use power_core::power::{Line, PowerState};
-use power_core::remote::{Identity, RemoteSettings};
+#[cfg(feature = "remote")]
+use power_core::remote::RemoteSettings;
 #[cfg(feature = "mqtt")]
 use power_core::settings::Mqtt;
 use power_core::settings::{
@@ -26,8 +29,7 @@ use power_core::settings::{
 use power_core::texts::Templates;
 
 use built_in::{
-    built_in_divider, built_in_identity, built_in_pack, built_in_password, built_in_preset,
-    built_in_remote, BUILT_IN_MAINS2,
+    built_in_divider, built_in_pack, built_in_password, built_in_preset, BUILT_IN_MAINS2,
 };
 
 const NAMESPACE: &str = "monitor";
@@ -52,8 +54,6 @@ const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
 const PACK: &str = "pack";
 const TZ: &str = "tz";
-const REMOTE: &str = "remote";
-const IDENTITY: &str = "remote_id";
 
 pub struct Settings {
     pub(super) nvs: Mutex<EspNvs<NvsDefault>>,
@@ -73,6 +73,7 @@ pub struct Settings {
     #[cfg(feature = "mqtt")]
     mqtt: RwLock<Mqtt>,
     time_zone: RwLock<TimeZone>,
+    #[cfg(feature = "remote")]
     remote: RwLock<RemoteSettings>,
     pub(super) templates: RwLock<Templates>,
     pub(super) automations: RwLock<Vec<Automation>>,
@@ -114,7 +115,8 @@ impl Settings {
         let time_zone = read(&nvs, TZ, TimeZone::parse)
             .or(preset.time_zone)
             .unwrap_or_default();
-        let remote = read(&nvs, REMOTE, RemoteSettings::from_form).unwrap_or_else(built_in_remote);
+        #[cfg(feature = "remote")]
+        let remote = remote::load(&nvs);
         Ok(Self {
             nvs: Mutex::new(nvs),
             texts: Mutex::new(texts),
@@ -132,6 +134,7 @@ impl Settings {
             #[cfg(feature = "mqtt")]
             mqtt: RwLock::new(mqtt),
             time_zone: RwLock::new(time_zone),
+            #[cfg(feature = "remote")]
             remote: RwLock::new(remote),
             templates: RwLock::new(templates),
             automations: RwLock::new(automations),
@@ -278,10 +281,6 @@ impl Settings {
         self.keep(MQTT, Some(mqtt.to_form()), &self.mqtt, mqtt)
     }
 
-    pub fn remote(&self) -> RemoteSettings {
-        self.remote.read().unwrap().clone()
-    }
-
     pub fn time_zone(&self) -> TimeZone {
         self.time_zone.read().unwrap().clone()
     }
@@ -291,27 +290,6 @@ impl Settings {
         crate::clock::apply(&tz);
         *self.time_zone.write().unwrap() = tz;
         Ok(())
-    }
-
-    pub fn save_remote(&self, remote: RemoteSettings) -> anyhow::Result<()> {
-        self.keep(REMOTE, Some(remote.to_form()), &self.remote, remote)
-    }
-
-    /// Who this device is to the remote server: the one built in for it
-    /// (see `power_core::build`), else an id from the board's MAC with a
-    /// secret made once and kept (see `Identity::bound`).
-    pub fn identity(&self) -> anyhow::Result<Identity> {
-        if let Some(identity) = built_in_identity() {
-            return Ok(identity);
-        }
-        let stored = read(&self.nvs.lock().unwrap(), IDENTITY, |s| {
-            Identity::from_form(s).ok_or(())
-        });
-        let (identity, changed) = Identity::bound(crate::mac(), stored, &crate::random());
-        if changed {
-            self.write(IDENTITY, &identity.to_form())?;
-        }
-        Ok(identity)
     }
 
     /// Quick start-ups in a row before this one (see power_core::reset).

@@ -6,11 +6,13 @@
 use power_core::auth::PasswordHash;
 use power_core::pack::Pack;
 use power_core::preset::Preset;
+#[cfg(feature = "remote")]
 use power_core::remote::{Identity, RemoteSettings};
 use power_core::settings::Divider;
 
 /// `REMOTE_SERVER=https://… cargo build` makes new devices call that
 /// server for remote support; without it support starts switched off.
+#[cfg(feature = "remote")]
 const BUILT_IN_SERVER: Option<&str> = option_env!("REMOTE_SERVER");
 /// `DIVIDER_TOP_OHM=… DIVIDER_BOTTOM_OHM=… cargo build` gives new devices
 /// that divider instead of the one on sheet 1; build.rs has checked the values.
@@ -24,12 +26,14 @@ const BUILT_IN_DIVIDER: [Option<&str>; 2] = [
 const BUILT_IN_PACK: [Option<&str>; 2] = [option_env!("PACK_CHEMISTRY"), option_env!("PACK_CELLS")];
 /// `DEVICE_ID=… DEVICE_SECRET=… cargo build`: the identity the support
 /// server gave this device; build.rs has checked the values.
+#[cfg(feature = "remote")]
 const BUILT_IN_IDENTITY: [Option<&str>; 2] =
     [option_env!("DEVICE_ID"), option_env!("DEVICE_SECRET")];
 /// `MAINS2=1 cargo build`: input 2 is wired on this board, watched until
 /// the owner says otherwise.
 pub(super) const BUILT_IN_MAINS2: bool = cfg!(mains2);
 
+#[cfg(feature = "remote")]
 pub(super) fn built_in_identity() -> Option<Identity> {
     let [id, secret] = BUILT_IN_IDENTITY;
     power_core::build::built_in_identity(id, secret)
@@ -37,6 +41,7 @@ pub(super) fn built_in_identity() -> Option<Identity> {
         .flatten()
 }
 
+#[cfg(feature = "remote")]
 pub(super) fn built_in_remote() -> RemoteSettings {
     RemoteSettings::factory(BUILT_IN_SERVER)
 }
