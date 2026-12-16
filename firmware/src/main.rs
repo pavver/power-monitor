@@ -53,9 +53,7 @@ esp_idf_svc::sys::esp_app_desc!(true);
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
-    if let Some(crash) = crash::take() {
-        log::warn!("crashed before this start: {crash}");
-    }
+    log_last_crash();
 
     let peripherals = Peripherals::take()?;
     let sys_loop = EspSystemEventLoop::take()?;
@@ -78,6 +76,14 @@ fn main() -> anyhow::Result<()> {
     // server lives on, never dropped.
     std::mem::forget(server);
     Ok(())
+}
+
+/// The crash that ended the previous run, if one did: into the log, while
+/// the panel keeps it for /api/system.
+fn log_last_crash() {
+    if let Some(crash) = crash::take() {
+        log::warn!("crashed before this start: {crash}");
+    }
 }
 
 /// Remote support, and the probation of a freshly updated image, which
