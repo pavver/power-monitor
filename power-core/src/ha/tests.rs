@@ -19,6 +19,7 @@ fn snap(mains: Option<PowerState>, mains2: Option<PowerState>) -> Snapshot<'stat
         device: "Дім",
         mains,
         mains2,
+        mains1_was_ms: None,
         ip: None,
         voltage_mv: None,
         bms: None,

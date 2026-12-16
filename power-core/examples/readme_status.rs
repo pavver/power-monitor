@@ -26,6 +26,7 @@ fn main() {
         device: "Дім",
         mains: Some(PowerState::Present),
         mains2: Some(PowerState::Present),
+        mains1_was_ms: None,
         ip: Some("192.168.1.50"),
         voltage_mv: None,
         bms: Some(&BATTERY),

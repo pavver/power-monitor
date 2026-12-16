@@ -64,6 +64,8 @@ struct Notifier {
     mains: Option<PowerState>,
     /// The same for the second input; `None` too while it is switched off.
     mains2: Option<PowerState>,
+    /// How long the mains stayed as it was before its last change, if known.
+    mains1_was_ms: Option<u64>,
     /// Starts as the address last announced, so only a new one is a change.
     ip: Option<String>,
     engine: Engine,
@@ -97,6 +99,7 @@ impl Notifier {
             voltmeter,
             mains: kept.mains,
             mains2: kept.mains2,
+            mains1_was_ms: None,
             engine: Engine::default(),
             generation: None,
             outbox: Outbox::new(OUTBOX_CAPACITY),
@@ -170,7 +173,14 @@ impl Notifier {
 
     fn take(&mut self, notice: Notice) {
         match notice {
-            Notice::Power { line, state } => {
+            Notice::Power {
+                line,
+                state,
+                lasted_ms,
+            } => {
+                if line == Line::Mains {
+                    self.mains1_was_ms = lasted_ms;
+                }
                 *match line {
                     Line::Mains => &mut self.mains,
                     Line::Mains2 => &mut self.mains2,
@@ -205,6 +215,7 @@ impl Notifier {
             device: &device,
             mains: self.mains,
             mains2: self.mains2.filter(|_| self.settings.mains2()),
+            mains1_was_ms: self.mains1_was_ms,
             ip: ip.as_deref(),
             voltage_mv: self.voltmeter.battery_mv(),
             bms: reading.as_ref(),

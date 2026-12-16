@@ -26,6 +26,8 @@ pub struct Status {
     /// Each line's state and when it began, if that was seen.
     power: Mutex<Option<Seen>>,
     power2: Mutex<Option<Seen>>,
+    /// How long the mains stayed as it was before its last change, if known.
+    mains1_was: Mutex<Option<u64>>,
     /// The second input's own reading (`Lines::input2`), for the page only.
     input2: Mutex<Option<PowerState>>,
     link: Mutex<Link>,
@@ -54,6 +56,18 @@ impl Status {
     /// `None`: not known, as for the second input switched off.
     pub fn set_power(&self, line: Line, seen: Option<Seen>) {
         *self.slot(line).lock().unwrap() = seen;
+    }
+
+    /// Only the mains' is kept: the templates have no such value for the
+    /// second input.
+    pub fn set_lasted(&self, line: Line, lasted_ms: Option<u64>) {
+        if line == Line::Mains {
+            *self.mains1_was.lock().unwrap() = lasted_ms;
+        }
+    }
+
+    pub fn mains1_was(&self) -> Option<u64> {
+        *self.mains1_was.lock().unwrap()
     }
 
     pub fn set_input2(&self, reading: Option<PowerState>) {

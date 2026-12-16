@@ -433,6 +433,7 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
             .status
             .power(Line::Mains2)
             .filter(|_| dev.settings.mains2()),
+        mains1_was_ms: dev.status.mains1_was(),
         ip: last_ip.as_deref(),
         voltage_mv: dev.voltmeter.battery_mv(),
         bms: bms_reading.as_ref(),

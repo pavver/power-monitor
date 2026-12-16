@@ -74,6 +74,14 @@ impl PowerEvent {
     pub fn began_ms(&self) -> Option<u64> {
         (self.before != Before::StartUp).then_some(self.at_ms)
     }
+
+    /// How long the state before this one lasted, if the device saw all of it.
+    pub fn lasted_ms(&self) -> Option<u64> {
+        match self.before {
+            Before::Lasted(ms) => Some(ms),
+            Before::StartUp | Before::Unmeasured => None,
+        }
+    }
 }
 
 /// What came before an event.
@@ -349,6 +357,7 @@ mod tests {
                 before: Before::Lasted(4_000)
             }]
         );
+        assert_eq!(events[0].lasted_ms(), Some(4_000));
     }
 
     #[test]
@@ -365,6 +374,7 @@ mod tests {
                 before: Before::Unmeasured
             }]
         );
+        assert_eq!(events[0].lasted_ms(), None);
     }
 
     #[test]

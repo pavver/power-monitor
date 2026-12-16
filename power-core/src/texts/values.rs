@@ -14,6 +14,9 @@ pub struct Snapshot<'a> {
     pub mains: Option<PowerState>,
     /// Input 2: `None` while unknown or not built in.
     pub mains2: Option<PowerState>,
+    /// How long the mains stayed as it was before its last change: `None`
+    /// until a change the device saw both ends of.
+    pub mains1_was_ms: Option<u64>,
     pub ip: Option<&'a str>,
     pub voltage_mv: Option<u32>,
     pub bms: Option<&'a jk::Reading>,
@@ -23,10 +26,11 @@ pub struct Snapshot<'a> {
 }
 
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     "device",
     "mains1",
     "mains2",
+    "mains1_was",
     "ip",
     "battery_voltage",
     "battery_soc",
@@ -48,7 +52,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 14],
+    entries: [(&'static str, Option<String>); 15],
 }
 
 impl Values {
@@ -95,6 +99,7 @@ pub fn values(s: &Snapshot) -> Values {
             ("device", Some(s.device.to_string())),
             ("mains1", mains_str),
             ("mains2", mains2_str),
+            ("mains1_was", s.mains1_was_ms.map(format_duration)),
             ("ip", s.ip.map(ToString::to_string)),
             ("battery_voltage", battery_voltage_str),
             ("battery_soc", battery_soc(s).map(|soc| soc.to_string())),
@@ -162,6 +167,7 @@ mod tests {
             device: "Головний",
             mains: Some(PowerState::Present),
             mains2: Some(PowerState::Absent),
+            mains1_was_ms: None,
             ip: Some("192.168.1.55"),
             voltage_mv: Some(52_400),
             bms: Some(&reading),
@@ -202,6 +208,7 @@ mod tests {
             device: "Дім",
             mains: None,
             mains2: None,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: None,
             bms: None,
@@ -230,6 +237,7 @@ mod tests {
             device: "Д",
             mains: Some(PowerState::Present),
             mains2: None,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: None,
             bms: None,
@@ -242,6 +250,7 @@ mod tests {
             device: "Д",
             mains: Some(PowerState::Absent),
             mains2: None,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: None,
             bms: None,
@@ -266,6 +275,7 @@ mod tests {
             device: "Д",
             mains: None,
             mains2: None,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv,
             bms,
@@ -298,6 +308,7 @@ mod tests {
             device: "Д",
             mains: Some(PowerState::Absent),
             mains2: None,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: None,
             bms: Some(&reading),
@@ -305,5 +316,26 @@ mod tests {
             local: None,
         };
         assert_eq!(values(&snap).get("bms_runtime"), Some("10 год"));
+    }
+
+    #[test]
+    fn how_long_the_mains_stayed_before_its_last_change() {
+        let snap = |mains1_was_ms| Snapshot {
+            device: "Д",
+            mains: Some(PowerState::Present),
+            mains2: None,
+            mains1_was_ms,
+            ip: None,
+            voltage_mv: None,
+            bms: None,
+            pack: None,
+            local: None,
+        };
+        let was = |ms| values(&snap(ms)).get("mains1_was").map(str::to_string);
+        assert_eq!(
+            was(Some((2 * 60 + 15) * 60_000)),
+            Some("2 год 15 хв".into())
+        );
+        assert_eq!(was(None), None, "no change seen from start to end");
     }
 }

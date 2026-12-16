@@ -7,7 +7,7 @@ use autotext::status::StatusConfig;
 pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     (
         "svitlo",
-        "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}",
+        "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?{mains1=on? (не було {mains1_was})}{mains1=off? (була {mains1_was})}}",
     ),
     (
         "battery_icon",
@@ -147,6 +147,7 @@ mod tests {
             device: "Дім",
             mains: Some(PowerState::Present),
             mains2: None,
+            mains1_was_ms: None,
             ip: Some("192.168.1.50"),
             voltage_mv: Some(53_200),
             bms: Some(&bms),
@@ -176,6 +177,7 @@ mod tests {
             device: "Дім",
             mains: Some(PowerState::Absent),
             mains2: None,
+            mains1_was_ms: None,
             ip: Some("192.168.1.50"),
             voltage_mv: Some(50_800),
             bms: Some(&bms),
@@ -197,6 +199,7 @@ mod tests {
             device: "Дім",
             mains: Some(PowerState::Present),
             mains2: None,
+            mains1_was_ms: None,
             ip: Some("192.168.1.50"),
             voltage_mv: Some(12_450),
             bms: None,
@@ -217,6 +220,7 @@ mod tests {
             device: "Дім",
             mains: None,
             mains2: None,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: None,
             bms: None,
@@ -251,6 +255,7 @@ mod tests {
             device: "Дім",
             mains: Some(mains),
             mains2,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: Some(12_450),
             bms: None,
@@ -314,6 +319,7 @@ mod tests {
             device: "Дім",
             mains: Some(mains),
             mains2,
+            mains1_was_ms: None,
             ip: None,
             voltage_mv: None,
             bms: Some(bms),
@@ -403,6 +409,31 @@ mod tests {
         assert!(
             rendered.ends_with("📈 Заряджається: 5.0 А (260 Вт)\n⏳ До повного ~8 год"),
             "{rendered}"
+        );
+    }
+
+    #[test]
+    fn status_tells_how_long_the_mains_stayed_before_the_change() {
+        let status = |mains, was| {
+            render_status(&Snapshot {
+                mains1_was_ms: was,
+                ..divider_snapshot(mains, None)
+            })
+        };
+        let first_line = |text: String| text.lines().next().unwrap().to_string();
+        let lasted = Some((3 * 60 + 10) * 60_000);
+        assert_eq!(
+            first_line(status(PowerState::Present, lasted)),
+            "Дім: Мережа увімкнена ✅ (не було 3 год 10 хв)"
+        );
+        assert_eq!(
+            first_line(status(PowerState::Absent, lasted)),
+            "Дім: Мережа вимкнена ❌ (була 3 год 10 хв)"
+        );
+        assert_eq!(
+            first_line(status(PowerState::Present, None)),
+            "Дім: Мережа увімкнена ✅",
+            "unknown: no word on it"
         );
     }
 }
