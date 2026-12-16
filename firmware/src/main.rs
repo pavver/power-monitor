@@ -45,6 +45,7 @@ use esp_idf_svc::hal::adc::ADC1;
 use esp_idf_svc::hal::gpio::Pins;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::reset::ResetReason;
+use esp_idf_svc::hal::uart::UART2;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use power_core::api::Link;
 use power_core::power::{Kept, Line};
@@ -69,12 +70,15 @@ fn main() -> anyhow::Result<()> {
     let sys_loop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
     let (settings, status) = load(&nvs)?;
-    let (bms, voltmeter, notices, serial) =
-        watch(peripherals.pins, peripherals.adc1, &settings, &status)?;
+    let (bms, voltmeter, notices, inverter) = watch(
+        peripherals.pins,
+        peripherals.adc1,
+        peripherals.uart2,
+        &settings,
+        &status,
+    )?;
     #[cfg(not(inverter))]
-    let () = serial;
-    #[cfg(inverter)]
-    let inverter = inverter::Inverter::start(peripherals.uart2, serial)?;
+    let () = inverter;
     let network = network::start(
         peripherals.modem,
         sys_loop,
@@ -158,21 +162,35 @@ fn load(nvs: &EspDefaultNvsPartition) -> anyhow::Result<(Arc<Settings>, Arc<Stat
     Ok((settings, status))
 }
 
-/// Starts what watches the mains and the battery, and the notifier that
-/// tells of it; returns the notices' sender for the network's own.
+/// The inverter, in a build with one.
+#[cfg(inverter)]
+type Inverter = inverter::Inverter;
+#[cfg(not(inverter))]
+type Inverter = ();
+
+/// Starts what watches the mains, the battery and the inverter, and the
+/// notifier that tells of it; returns the notices' sender for the
+/// network's own.
 fn watch(
     pins: Pins,
     adc1: ADC1<'static>,
+    uart2: UART2<'static>,
     settings: &Arc<Settings>,
     status: &Arc<Status>,
 ) -> anyhow::Result<(
     battery::Bms,
     voltmeter::Voltmeter,
     mpsc::Sender<power_core::message::Notice>,
-    pins::Serial,
+    Inverter,
 )> {
     let bms = battery::start(settings, status)?;
     let (mains1, mains2, battery, serial) = pins::take(pins);
+    #[cfg(inverter)]
+    let inverter = inverter::Inverter::start(uart2, serial)?;
+    #[cfg(not(inverter))]
+    let ((), _) = (serial, uart2);
+    #[cfg(not(inverter))]
+    let inverter = ();
     let voltmeter = voltmeter::Voltmeter::new(adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(settings)?;
@@ -193,9 +211,11 @@ fn watch(
         status.clone(),
         bms.clone(),
         voltmeter.clone(),
+        #[cfg(inverter)]
+        inverter.clone(),
         kept,
     )?;
-    Ok((bms, voltmeter, notices, serial))
+    Ok((bms, voltmeter, notices, inverter))
 }
 
 /// What the panel says of Telegram before anything is sent.

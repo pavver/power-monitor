@@ -314,6 +314,10 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
     let device_name = dev.settings.with_messages(|m| m.device_name().to_string());
     let last_ip = dev.settings.last_ip();
     let bms_reading = dev.bms.recent_reading(BMS_MAX_AGE);
+    #[cfg(inverter)]
+    let inverter = dev.inverter.recent();
+    #[cfg(not(inverter))]
+    let inverter = None;
     let snap = power_core::texts::Snapshot {
         device: &device_name,
         mains: dev.status.power(Line::Mains),
@@ -327,6 +331,7 @@ fn current_values(dev: &Device) -> power_core::texts::Values {
         bms: bms_reading.as_ref(),
         pack: dev.settings.pack(),
         local: crate::clock::local(),
+        inverter: inverter.as_ref(),
     };
     power_core::texts::values(&snap)
 }

@@ -29,6 +29,8 @@ const RETRY_MS: u64 = 30_000;
 pub struct Ha {
     link: Option<Link>,
     pacer: Pacer,
+    /// The inverter's values, on their own topic.
+    inverter_pacer: Pacer,
     /// What the announcements last sent were made from, to send them again
     /// when it changes.
     announced: Option<String>,
@@ -130,6 +132,7 @@ impl Ha {
         }
         if link.events.fresh.swap(false, Ordering::Relaxed) {
             self.pacer.forget();
+            self.inverter_pacer.forget();
             self.announced = None;
             send(&mut link.client, &ha::availability_topic(id), ha::ONLINE);
         }
@@ -144,6 +147,12 @@ impl Ha {
         let state = ha::state(snap);
         if self.pacer.due(&state, now_ms) {
             send(&mut link.client, &ha::state_topic(id), &state.json);
+        }
+        if fitted.inverter_phases > 0 {
+            let state = ha::inverter_state(snap.inverter);
+            if self.inverter_pacer.due(&state, now_ms) {
+                send(&mut link.client, &ha::inverter_topic(id), &state.json);
+            }
         }
         Ok(())
     }
@@ -248,12 +257,19 @@ fn announced<'a>(
         version: &status.firmware().version,
         url: settings.last_ip().map(|ip| format!("http://{ip}/")),
     };
+    #[cfg(inverter)]
+    let inverter_phases = crate::inverter::PHASES;
+    #[cfg(not(inverter))]
+    let inverter_phases = 0;
     let divider = settings.divider().is_some();
-    let charge = crate::battery::chosen(settings) || (divider && settings.pack().is_some());
+    let charge = crate::battery::chosen(settings)
+        || inverter_phases > 0
+        || (divider && settings.pack().is_some());
     let fitted = Fitted {
         mains2: settings.mains2(),
         divider,
         charge,
+        inverter_phases,
     };
     (device, fitted)
 }

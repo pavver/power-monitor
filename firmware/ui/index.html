@@ -767,18 +767,23 @@ const VARS = {
   mains1_was: "скільки тривав попередній стан мережі 1 (немає, поки пристрій не бачив зміни повністю)",
   ip: "IP-адреса панелі",
   battery_voltage: "напруга акумулятора через дільник, В",
-  battery_soc: "заряд акумулятора, %: за BMS, а без неї — оцінка за напругою",
+  battery_soc: "заряд акумулятора, %: за BMS, без неї — за інвертором, а без нього — оцінка за напругою",
   bms_voltage: "напруга за BMS, В",
   bms_energy: "енергія в батареї за BMS, кВт·год",
   bms_current: "струм за BMS, А; немає, поки батарея простоює (менше 20 Вт)",
   bms_power: "потужність за BMS, Вт; немає, поки батарея простоює (менше 20 Вт)",
   bms_runtime: "на скільки вистачить батареї за поточного розряду (за BMS, від 20 Вт)",
   bms_charge_time: "за скільки батарея зарядиться повністю за поточного заряду (за BMS, від 20 Вт)",
+  solar_power: "потужність сонячних панелей за інвертором, Вт",
+  grid_power: "потужність мережі за інвертором, Вт: плюс — купую, мінус — продаю",
+  load_power: "споживання будинку за інвертором, Вт",
+  inverter_battery_power: "потужність акумулятора за інвертором, Вт: плюс — розряд, мінус — заряд",
+  grid_voltage: "напруга мережі за інвертором, В (по фазах через «/»)",
   time: "поточний час (ГГ:ХХ)",
   date: "поточна дата (ДД.ММ.РРРР)",
 };
 // The unit of each measured value, as the pages show it next to the number.
-const UNITS = {battery_voltage: "В", battery_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт"};
+const UNITS = {battery_voltage: "В", battery_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт", solar_power: "Вт", grid_power: "Вт", load_power: "Вт", inverter_battery_power: "Вт", grid_voltage: "В"};
 // Only a number gets one: "шум" or "—" stay as they are.
 const withUnit = (name, value) => value + (UNITS[name] && isFinite(parseFloat(value)) ? " " + UNITS[name] : "");
 let state = null, view = null, picked = null, verifiedToken = null, messagesFilled = false, joining = false;

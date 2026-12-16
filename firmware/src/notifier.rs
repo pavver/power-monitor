@@ -32,11 +32,20 @@ pub fn spawn(
     status: Arc<Status>,
     bms: Bms,
     voltmeter: Voltmeter,
+    #[cfg(inverter)] inverter: crate::inverter::Inverter,
     kept: Kept,
 ) -> anyhow::Result<()> {
     // TLS handshakes need a large stack.
     crate::tasks::spawn("notifier", 7 * 1024, move || {
-        let mut notifier = Notifier::new(settings, status, bms, voltmeter, kept);
+        let mut notifier = Notifier::new(
+            settings,
+            status,
+            bms,
+            voltmeter,
+            #[cfg(inverter)]
+            inverter,
+            kept,
+        );
         loop {
             notifier.tick(&notices);
             std::thread::sleep(TICK);
@@ -50,6 +59,8 @@ struct Notifier {
     status: Arc<Status>,
     bms: Bms,
     voltmeter: Voltmeter,
+    #[cfg(inverter)]
+    inverter: crate::inverter::Inverter,
     /// What the sensor said last; `None` until its first confirmed state.
     mains: Option<PowerState>,
     /// The same for the second input; `None` too while it is switched off.
@@ -70,6 +81,7 @@ impl Notifier {
         status: Arc<Status>,
         bms: Bms,
         voltmeter: Voltmeter,
+        #[cfg(inverter)] inverter: crate::inverter::Inverter,
         kept: Kept,
     ) -> Self {
         Self {
@@ -80,6 +92,8 @@ impl Notifier {
             status,
             bms,
             voltmeter,
+            #[cfg(inverter)]
+            inverter,
             mains: kept.mains,
             mains2: kept.mains2,
             mains1_was_ms: None,
@@ -138,6 +152,10 @@ impl Notifier {
             .with_messages(|messages| messages.device_name().to_string());
         let reading = self.bms.recent_reading(BMS_MAX_AGE);
         let ip = self.ip.clone();
+        #[cfg(inverter)]
+        let inverter = self.inverter.recent();
+        #[cfg(not(inverter))]
+        let inverter = None;
         let snap = Snapshot {
             device: &device,
             mains: self.mains,
@@ -148,6 +166,7 @@ impl Notifier {
             bms: reading.as_ref(),
             pack: self.settings.pack(),
             local: crate::clock::local(),
+            inverter: inverter.as_ref(),
         };
         #[cfg(feature = "mqtt")]
         self.ha.tick(&self.settings, &self.status, &snap, now_ms());

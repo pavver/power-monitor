@@ -19,6 +19,13 @@ mod map;
 
 /// How often the inverter is asked.
 const POLL: Duration = Duration::from_secs(10);
+/// A reading older than this is no longer what the inverter does: six
+/// askings in a row failed.
+#[cfg(any(notifier, feature = "texts"))]
+const MAX_AGE: Duration = Duration::from_secs(60);
+/// The grid phases this build's inverter reads.
+#[cfg(feature = "mqtt")]
+pub const PHASES: u8 = map::MAP.phases;
 #[derive(Default)]
 struct State {
     reading: Option<(Instant, Reading)>,
@@ -40,6 +47,14 @@ impl Inverter {
             |shared| Self { shared },
             move |inverter| inverter.run(line),
         )
+    }
+
+    /// The last reading, unless it is too old to tell what goes on now.
+    #[cfg(any(notifier, feature = "texts"))]
+    pub fn recent(&self) -> Option<Reading> {
+        let state = self.shared.lock();
+        let (at, reading) = state.reading.as_ref()?;
+        (at.elapsed() <= MAX_AGE).then(|| reading.clone())
     }
 
     /// What the page shows.

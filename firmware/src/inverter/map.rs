@@ -17,6 +17,8 @@ const ANSWER: Duration = Duration::from_secs(1);
 /// What a feature reads.
 pub struct Map {
     pub model: &'static str,
+    #[cfg(feature = "mqtt")]
+    pub phases: u8,
     blocks: &'static [(u16, u16)],
     /// Between requests, as the makers' own loggers leave.
     gap: Duration,
@@ -26,6 +28,8 @@ pub struct Map {
 #[cfg(feature = "inverter-deye-3p")]
 pub const MAP: Map = Map {
     model: "Deye (3 фази)",
+    #[cfg(feature = "mqtt")]
+    phases: 3,
     blocks: &power_core::deye::BLOCKS,
     gap: Duration::from_millis(100),
     reading: power_core::deye::reading,
@@ -34,6 +38,8 @@ pub const MAP: Map = Map {
 #[cfg(feature = "inverter-anenji-6k")]
 pub const MAP: Map = Map {
     model: "Anenji 6,2 кВт",
+    #[cfg(feature = "mqtt")]
+    phases: 1,
     blocks: &power_core::anenji::six::BLOCKS,
     gap: Duration::from_millis(200),
     reading: power_core::anenji::six::reading,
@@ -42,6 +48,8 @@ pub const MAP: Map = Map {
 #[cfg(feature = "inverter-anenji-11k")]
 pub const MAP: Map = Map {
     model: "Anenji 11 кВт",
+    #[cfg(feature = "mqtt")]
+    phases: 1,
     blocks: &power_core::anenji::eleven::BLOCKS,
     gap: Duration::from_millis(200),
     reading: power_core::anenji::eleven::reading,
