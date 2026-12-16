@@ -2,6 +2,7 @@
 //! `flash.sh` passes to the build. The support server keeps them per device
 //! and hands them out; the firmware's build script checks them.
 
+use crate::features::Set;
 use crate::pack::Pack;
 use crate::pins::{self, Pins};
 use crate::preset::Preset;
@@ -26,14 +27,17 @@ pub struct Build {
     pub pack: Option<Pack>,
     /// The settings built in for whoever installs it.
     pub preset: Preset,
+    /// What the image has (power_core::features).
+    pub features: Set,
 }
 
 /// The variables of the board a build may be given; with the preset's
 /// (`preset::VARIABLES`), all a script accepts.
-pub const VARIABLES: [&str; 11] = [
+pub const VARIABLES: [&str; 12] = [
     "REMOTE_SERVER",
     "DEVICE_ID",
     "DEVICE_SECRET",
+    "FEATURES",
     "DIVIDER_TOP_OHM",
     "DIVIDER_BOTTOM_OHM",
     "PACK_CHEMISTRY",
@@ -45,14 +49,19 @@ pub const VARIABLES: [&str; 11] = [
 ];
 
 impl Build {
-    /// Each variable with its value, in `VARIABLES` order, then the
-    /// preset's; the ones left at their default are left out.
+    /// Each variable with its value, in `VARIABLES` order, then the preset's; the ones left at
+    /// their default are left out: every feature, and with no remote
+    /// support the server and the identity, which the image would refuse.
     pub fn env(&self) -> Vec<(&'static str, String)> {
-        let mut env = vec![
-            ("REMOTE_SERVER", self.server.as_str().to_string()),
-            ("DEVICE_ID", self.identity.id.clone()),
-            ("DEVICE_SECRET", self.identity.secret.clone()),
-        ];
+        let mut env = Vec::new();
+        if self.features.has("remote") {
+            env.push(("REMOTE_SERVER", self.server.as_str().to_string()));
+            env.push(("DEVICE_ID", self.identity.id.clone()));
+            env.push(("DEVICE_SECRET", self.identity.secret.clone()));
+        }
+        if self.features != Set::full() {
+            env.push(("FEATURES", self.features.list()));
+        }
         if let Some(divider) = self.divider {
             env.push(("DIVIDER_TOP_OHM", divider.top_ohm().to_string()));
             env.push(("DIVIDER_BOTTOM_OHM", divider.bottom_ohm().to_string()));
@@ -127,7 +136,29 @@ mod tests {
             pins: Pins::BREADBOARD,
             pack: None,
             preset: Preset::default(),
+            features: Set::full(),
         }
+    }
+
+    #[test]
+    fn a_build_with_other_features_says_which_and_without_support_has_no_server() {
+        let env = Build {
+            features: Set::parse("mqtt").unwrap(),
+            ..build(None, false)
+        }
+        .env();
+        assert_eq!(env, [("FEATURES", "mqtt".to_string())]);
+        assert!(env.iter().all(|(name, _)| VARIABLES.contains(name)));
+        let with_support = Build {
+            features: Set::parse("remote").unwrap(),
+            ..build(None, false)
+        }
+        .env();
+        let names: Vec<_> = with_support.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            ["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET", "FEATURES"]
+        );
     }
 
     #[test]

@@ -14,6 +14,7 @@ use axum::{Json, Router};
 use std::collections::{BTreeMap, HashMap};
 
 use power_core::build::Build;
+use power_core::features::Set;
 use power_core::pack::Pack;
 use power_core::pins::Pins;
 use power_core::preset::{self, Preset};
@@ -49,6 +50,10 @@ pub(crate) struct Parts {
     /// The preset's variables that were given, by name; checked when given.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     preset: BTreeMap<String, String>,
+    /// The features, as `Set::list` gives them; `None`: all of them, as
+    /// every board had before features.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    features: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -73,6 +78,10 @@ struct AddForm {
     pack_chemistry: String,
     #[serde(default)]
     pack_cells: String,
+    /// The features, comma-separated; empty: none; left out (a form from
+    /// before features): all of them.
+    #[serde(default)]
+    features: Option<String>,
     /// The preset's variables, as lower-case fields (`wifi_ssid`, …).
     #[serde(flatten)]
     rest: HashMap<String, String>,
@@ -117,16 +126,24 @@ impl Parts {
                 .filter(|v| !v.trim().is_empty())
         };
         Preset::from_vars(given)?;
-        let preset = preset::VARIABLES
+        let preset: BTreeMap<String, String> = preset::VARIABLES
             .iter()
             .filter_map(|&name| Some((name.to_string(), given(name)?.to_string())))
             .collect();
+        let features = match &form.features {
+            Some(list) => Set::parse(list).map_err(|e| e.to_string())?,
+            None => Set::full(),
+        };
+        for name in preset.keys() {
+            features.allows(name).map_err(|e| e.to_string())?;
+        }
         Ok(Self {
             divider,
             mains2: form.mains2 == "1",
             pins,
             pack,
             preset,
+            features: form.features.as_ref().map(|_| features.list()),
         })
     }
 
@@ -143,6 +160,14 @@ impl Parts {
         Pack::built_in(Some(chemistry), Some(&cells.to_string()))
             .ok()
             .flatten()
+    }
+
+    /// Kept checked, so it stays valid.
+    fn features(&self) -> Set {
+        self.features
+            .as_deref()
+            .and_then(|list| Set::parse(list).ok())
+            .unwrap_or_else(Set::full)
     }
 
     fn preset(&self) -> Preset {
@@ -170,6 +195,7 @@ pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Bui
         pins: parts.pins(),
         pack: parts.pack(),
         preset: parts.preset(),
+        features: parts.features(),
     })
 }
 
@@ -360,7 +386,8 @@ mod tests {
                 mains2: false,
                 pins: None,
                 pack: None,
-                preset: BTreeMap::new()
+                preset: BTreeMap::new(),
+                features: None
             })
         );
         assert_eq!(
@@ -370,11 +397,47 @@ mod tests {
                 mains2: true,
                 pins: None,
                 pack: None,
-                preset: BTreeMap::new()
+                preset: BTreeMap::new(),
+                features: None
             })
         );
         assert!(Parts::from_form(&form("268600", "", "")).is_err());
         assert!(Parts::from_form(&form("0", "10000", "")).is_err());
+    }
+
+    #[test]
+    fn a_device_has_the_features_it_was_added_with_and_an_old_one_all() {
+        let parts = |features: &str, bot: &str| {
+            Parts::from_form(&AddForm {
+                features: Some(features.into()),
+                rest: HashMap::from([
+                    ("bot_token".to_string(), bot.to_string()),
+                    (
+                        "bot_chat_id".to_string(),
+                        if bot.is_empty() { "" } else { "5" }.to_string(),
+                    ),
+                ]),
+                ..AddForm::default()
+            })
+        };
+        let server = Server::parse("https://iot.example.com").unwrap();
+        let device = |build: Parts| Device {
+            secret: Some("a".repeat(32)),
+            build: Some(build),
+            ..Device::default()
+        };
+        let mqtt = parts(" mqtt ", "").unwrap();
+        let build = build_of("0123456789abcdef", &device(mqtt), &server).unwrap();
+        assert_eq!(build.features.list(), "mqtt");
+        let old = build_of("0123456789abcdef", &device(Parts::default()), &server).unwrap();
+        assert_eq!(old.features, Set::full());
+        assert!(parts("telegram,bms-jk", "").is_ok());
+        assert!(parts("nope", "").is_err());
+        assert!(
+            parts("mqtt", "123456789:AAHabcdefghijklmnopqrstuvwxyz0123").is_err(),
+            "a bot without telegram"
+        );
+        assert!(parts("telegram", "123456789:AAHabcdefghijklmnopqrstuvwxyz0123").is_ok());
     }
 
     #[test]
@@ -392,6 +455,7 @@ mod tests {
                 pins: None,
                 pack: None,
                 preset: BTreeMap::new(),
+                features: None,
             }),
             ..Device::default()
         };
