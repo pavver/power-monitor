@@ -87,81 +87,115 @@ pub fn verdict(body: &Value) -> (Tone, String) {
     }
 }
 
+/// The path that asks the server about `list`; `None`: all of them.
+pub fn path(list: Option<&[String]>) -> String {
+    match list {
+        Some(list) => format!(
+            "/admin/api/features?{}",
+            api::form(&[("list", &list.join(","))])
+        ),
+        None => "/admin/api/features".to_string(),
+    }
+}
+
+/// `chosen`, or every feature of the catalog when nothing was chosen yet.
+pub fn or_all(chosen: Option<Vec<String>>, catalog: &[Feature]) -> Vec<String> {
+    chosen.unwrap_or_else(|| catalog.iter().map(|f| f.id.clone()).collect())
+}
+
+/// The catalog in a reply, if it came, and what to say.
+pub fn answer(reply: Reply) -> (Option<Vec<Feature>>, (Tone, String)) {
+    match reply {
+        Reply::Ok(body) => (Some(catalog(&body)), verdict(&body)),
+        Reply::Login => (None, (Tone::Error, "Потрібно увійти знову".into())),
+        Reply::Failed(error) => (
+            None,
+            (Tone::Error, error.unwrap_or_else(|| "Помилка".into())),
+        ),
+    }
+}
+
+/// The form's features: the chosen ones, the catalog, and what the server
+/// said of the choice.
+#[derive(Clone, Copy)]
+struct Choice {
+    /// `None`: all of them, until the catalog is in.
+    chosen: RwSignal<Option<Vec<String>>>,
+    known: RwSignal<Vec<Feature>>,
+    said: RwSignal<Option<(Tone, String)>>,
+}
+
+impl Choice {
+    /// Asks the server about the choice as it stands.
+    fn ask(self) {
+        let path = path(self.chosen.get_untracked().as_deref());
+        spawn_local(async move { self.heard(api::get(&path).await) });
+    }
+
+    fn heard(self, reply: Reply) {
+        let (features, said) = answer(reply);
+        if let Some(features) = features {
+            let chosen = or_all(self.chosen.get_untracked(), &features);
+            self.chosen.set(Some(chosen));
+            self.known.set(features);
+        }
+        self.said.set(Some(said));
+    }
+
+    fn switch(self, id: &str, on: bool) {
+        let now = self.chosen.get_untracked().unwrap_or_default();
+        self.chosen
+            .set(Some(switch(&self.known.get_untracked(), &now, id, on)));
+        self.ask();
+    }
+}
+
 /// The switches. `chosen` is `None` for all of them (a device from before
 /// features), and becomes the list once the catalog is in.
 #[component]
 pub fn FeatureFields(chosen: RwSignal<Option<Vec<String>>>) -> impl IntoView {
-    let known = RwSignal::new(Vec::<Feature>::new());
-    let said = RwSignal::new(None::<(Tone, String)>);
-    let ask = move || {
-        let list = chosen.get_untracked().map(|list| list.join(","));
-        spawn_local(async move {
-            let path = match &list {
-                Some(list) => format!("/admin/api/features?{}", api::form(&[("list", list)])),
-                None => "/admin/api/features".to_string(),
-            };
-            match api::get(&path).await {
-                Reply::Ok(body) => {
-                    let features = catalog(&body);
-                    if chosen.get_untracked().is_none() {
-                        chosen.set(Some(features.iter().map(|f| f.id.clone()).collect()));
-                    }
-                    known.set(features);
-                    said.set(Some(verdict(&body)));
-                }
-                Reply::Login => said.set(Some((Tone::Error, "Потрібно увійти знову".into()))),
-                Reply::Failed(error) => said.set(Some((
-                    Tone::Error,
-                    error.unwrap_or_else(|| "Помилка".into()),
-                ))),
-            }
-        });
+    let choice = Choice {
+        chosen,
+        known: RwSignal::new(Vec::new()),
+        said: RwSignal::new(None),
     };
-    ask();
-    let rows = move || {
-        known
-            .get()
-            .into_iter()
-            .map(|feature| {
-                let id = feature.id.clone();
-                let checked = Signal::derive({
-                    let id = id.clone();
-                    move || chosen.get().is_some_and(|list| list.contains(&id))
-                });
-                let subtitle = feature
-                    .group
-                    .as_ref()
-                    .map(|(_, title)| format!("{title}: лише одна"))
-                    .unwrap_or_default();
-                let title = feature.title.clone();
+    choice.ask();
+    view! {
+        <label class="admin-label">"Можливості прошивки"</label>
+        {move || choice.known.get().into_iter().map(|feature| view! { <FeatureRow choice feature/> }).collect_view()}
+        {move || choice.said.get().map(|(tone, text)| view! { <Banner tone text=Signal::stored(text)/> })}
+    }
+}
+
+/// One feature's switch; one of a group says so.
+#[component]
+fn FeatureRow(choice: Choice, feature: Feature) -> impl IntoView {
+    let Feature { id, title, group } = feature;
+    let subtitle = group
+        .map(|(_, group)| format!("{group}: лише одна"))
+        .unwrap_or_default();
+    let checked = Signal::derive({
+        let id = id.clone();
+        move || choice.chosen.get().is_some_and(|list| list.contains(&id))
+    });
+    view! {
+        <ListItem
+            title=Signal::stored(title.clone())
+            subtitle=Signal::stored(subtitle)
+            trailing=ViewFn::from(move || {
+                let id = id.clone();
                 view! {
-                    <ListItem
-                        title=Signal::stored(title.clone())
-                        subtitle=Signal::stored(subtitle)
-                        trailing=ViewFn::from(move || {
-                            let id = id.clone();
-                            view! {
-                                <AsyncSwitch
-                                    checked
-                                    on_toggle=AsyncAction::new(move |on: bool| {
-                                        let now = chosen.get_untracked().unwrap_or_default();
-                                        chosen.set(Some(switch(&known.get_untracked(), &now, &id, on)));
-                                        ask();
-                                        async move { ActionResult::Success }
-                                    })
-                                    label=title.clone()
-                                />
-                            }
+                    <AsyncSwitch
+                        checked
+                        on_toggle=AsyncAction::new(move |on: bool| {
+                            choice.switch(&id, on);
+                            async move { ActionResult::Success }
                         })
+                        label=title.clone()
                     />
                 }
             })
-            .collect_view()
-    };
-    view! {
-        <label class="admin-label">"Можливості прошивки"</label>
-        {rows}
-        {move || said.get().map(|(tone, text)| view! { <Banner tone text=Signal::stored(text)/> })}
+        />
     }
 }
 
@@ -203,6 +237,38 @@ mod tests {
             list(&["telegram", "bms-jk"])
         );
         assert_eq!(switch(&known, &jk, "bms-ant", false), jk);
+    }
+
+    #[test]
+    fn a_reply_brings_the_catalog_or_says_what_went_wrong() {
+        let (features, said) = answer(Reply::Ok(json!({"features": [
+            {"id": "mqtt", "title": "MQTT", "group": null}
+        ], "budget": null})));
+        assert_eq!(features.unwrap()[0].id, "mqtt");
+        assert_eq!(said.0, Tone::Info);
+        assert_eq!(
+            answer(Reply::Login),
+            (None, (Tone::Error, "Потрібно увійти знову".into()))
+        );
+        assert_eq!(answer(Reply::Failed(None)).1 .1, "Помилка");
+        assert_eq!(answer(Reply::Failed(Some("ні".into()))).1 .1, "ні");
+    }
+
+    #[test]
+    fn a_device_from_before_features_has_them_all_and_a_choice_stays() {
+        assert_eq!(or_all(None, &known()), ["telegram", "bms-jk", "bms-ant"]);
+        assert_eq!(or_all(Some(vec![]), &known()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn all_of_them_are_asked_about_without_a_list() {
+        assert_eq!(path(None), "/admin/api/features");
+        let list = ["telegram".to_string(), "bms-jk".to_string()];
+        assert_eq!(
+            path(Some(&list)),
+            "/admin/api/features?list=telegram%2Cbms-jk"
+        );
+        assert_eq!(path(Some(&[])), "/admin/api/features?list=");
     }
 
     #[test]

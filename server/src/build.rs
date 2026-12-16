@@ -130,20 +130,14 @@ impl Parts {
             .iter()
             .filter_map(|&name| Some((name.to_string(), given(name)?.to_string())))
             .collect();
-        let features = match &form.features {
-            Some(list) => Set::parse(list).map_err(|e| e.to_string())?,
-            None => Set::full(),
-        };
-        for name in preset.keys() {
-            features.allows(name).map_err(|e| e.to_string())?;
-        }
+        let features = features_of(form.features.as_deref(), &preset)?;
         Ok(Self {
             divider,
             mains2: form.mains2 == "1",
             pins,
             pack,
             preset,
-            features: form.features.as_ref().map(|_| features.list()),
+            features,
         })
     }
 
@@ -173,6 +167,21 @@ impl Parts {
     fn preset(&self) -> Preset {
         Preset::from_vars(|name| self.preset.get(name).map(String::as_str)).unwrap_or_default()
     }
+}
+
+/// The features `list` names, checked with the preset's variables; `None`
+/// (a form from before features) stays `None`: all of them.
+fn features_of(
+    list: Option<&str>,
+    preset: &BTreeMap<String, String>,
+) -> Result<Option<String>, String> {
+    let features = list
+        .map_or_else(|| Ok(Set::full()), Set::parse)
+        .map_err(|e| e.to_string())?;
+    for name in preset.keys() {
+        features.allows(name).map_err(|e| e.to_string())?;
+    }
+    Ok(list.map(|_| features.list()))
 }
 
 /// The build of a device the admin added; `None` for one that registered itself.
