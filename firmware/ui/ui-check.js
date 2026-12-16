@@ -122,7 +122,7 @@ function route(page, dev) {
       dev.bms.scanning = true;
       setTimeout(() => {
         dev.bms.scanning = false;
-        dev.bms.found = [{ name: "JK-B2A24S", address: "C8:47:8C:F2:7E:03", random: false, rssi: -60, likely: true }];
+        dev.bms.found = dev.scanFound || [{ name: "JK-B2A24S", address: "C8:47:8C:F2:7E:03", random: false, rssi: -60, likely: true }];
       }, 1500);
       return json("scanning");
     }
@@ -775,6 +775,51 @@ async function runFeatures() {
   console.log((ok ? "PASS " : "FAIL ") + "features", JSON.stringify({ dashboard, settings, bms, asked, errors }));
 }
 
+// The search says which BMS each device is and which build reads it: a
+// probe build offers none to choose, a JK build only what it reads.
+async function runProbe() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const errors = [];
+  const found = [
+    { name: "ANT-BLE16ZMUB", address: "16:AA:22:02:23:45", random: false, rssi: -79, likely: true, kind: "ant", confirmed: true, title: "ANT BMS", feature: null },
+    { name: "JK-B2A24S", address: "C8:47:8C:F2:7E:03", random: false, rssi: -60, likely: true, kind: "jk", confirmed: true, title: "JK BMS", feature: "bms-jk" },
+    { name: "Battery", address: "28:D4:1E:37:E8:CE", random: false, rssi: -89, likely: true, kind: null, confirmed: false, title: null, feature: null },
+  ];
+  const look = async (features, shot) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    page.on("pageerror", e => errors.push(e.message));
+    const dev = device();
+    dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+    dev.features = features;
+    dev.bms = { probe: features.includes("bms-probe") || undefined, battery: null, bluetooth: true, link: "off", error: null, device: null, reading: null, scanning: false, found: [] };
+    dev.scanFound = found;
+    await route(page, dev);
+    await page.goto("http://192.168.1.50/");
+    await page.waitForSelector("#s-dashboard.on");
+    await page.click('[data-go="bms"]');
+    await page.waitForSelector("#s-bms.on");
+    await page.click("#bms-scan-btn");
+    await page.waitForFunction(() => document.querySelectorAll("#bms-found .op-list-item").length === 3, null, { timeout: 8000 });
+    const rows = await page.$$eval("#bms-found .op-list-item", items => items.map(i => [i.textContent.includes("Обрати"), i.querySelector(".op-list-subtitle")?.textContent || ""]));
+    const intro = await page.$eval("#s-bms", s => s.innerText.includes("лише визначає, яка BMS поруч"));
+    await page.screenshot({ path: OUT + "/" + shot, fullPage: true });
+    await page.close();
+    return { rows, intro };
+  };
+  const probe = await look(["bms-probe"], "probe-0-found.png");
+  const jk = await look(["bms-jk"], "probe-1-jk-build.png");
+  await browser.close();
+  const ok = errors.length === 0 && probe.intro && !jk.intro
+    && probe.rows.every(([choose]) => !choose)
+    && probe.rows[0][1].includes("це ANT BMS · драйвера ще немає")
+    && probe.rows[1][1].includes("це JK BMS · фіча «bms-jk»")
+    && probe.rows[2][1].includes("схоже на BMS")
+    && !jk.rows[0][0] && jk.rows[1][0] && jk.rows[2][0]
+    && jk.rows[1][1].endsWith("це JK BMS");
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "probe", JSON.stringify({ probe, jk, errors }));
+}
+
 async function runMqtt() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -973,6 +1018,7 @@ if (require.main === module) (async () => {
   await runSavedWifi();
   await runMqtt();
   await runFeatures();
+  await runProbe();
   await runSystem();
   await runOpenedOnScreen();
 })().catch(e => { console.error(e); process.exit(1); });

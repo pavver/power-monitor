@@ -4,13 +4,14 @@
 //! else talks to it through `Bms`. The Bluetooth stack starts on first demand.
 
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use esp32_nimble::{BLEClient, BLEDevice};
 use esp_idf_svc::hal::task::block_on;
 use power_core::battery::Reading;
-use power_core::jk::{self, DeviceInfo, Found, Frame, Layout, Request};
+use power_core::bms::Found;
+use power_core::jk::{self, DeviceInfo, Frame, Layout, Request};
 use power_core::settings::Battery;
 use power_core::startup::Step;
 use serde::Serialize;
@@ -20,7 +21,8 @@ use crate::settings::Settings;
 use crate::status::Status;
 
 mod gatt;
-use gatt::{command, disconnect, open, scan, wait_for, within};
+use super::ble::{disconnect, identify_likely, scan, within, Watched};
+use gatt::{command, open, wait_for};
 
 /// The BMS answers a request, and streams cell info, within about a second.
 const ANSWER: Duration = Duration::from_secs(5);
@@ -62,11 +64,6 @@ enum Radio {
     Parked,
 }
 
-struct Shared {
-    state: Mutex<State>,
-    changed: Condvar,
-}
-
 enum Job {
     Scan,
     Read(Battery),
@@ -74,7 +71,7 @@ enum Job {
 
 #[derive(Clone)]
 pub struct Bms {
-    shared: Arc<Shared>,
+    shared: Arc<Watched<State>>,
     settings: Arc<Settings>,
     status: Arc<Status>,
     /// Whether this start kept Bluetooth (see `keep_bluetooth`).
@@ -135,10 +132,7 @@ impl Bms {
     /// a search needs a restart.
     pub fn start(settings: Arc<Settings>, status: Arc<Status>) -> anyhow::Result<Self> {
         let bluetooth = keep_bluetooth(&settings)?;
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State::default()),
-            changed: Condvar::new(),
-        });
+        let shared = Arc::new(Watched::new());
         let bms = Self {
             shared,
             settings,
@@ -170,20 +164,23 @@ impl Bms {
             "device": state.device,
             "reading": reading,
             "scanning": state.scanning || state.scan_asked,
-            "found": state.found.iter().map(|f| serde_json::json!({
-                "name": f.name, "address": f.address, "random": f.random, "rssi": f.rssi, "likely": f.likely(),
-            })).collect::<Vec<_>>(),
+            "found": state.found.iter().map(Found::view).collect::<Vec<_>>(),
         })
     }
 
-    /// Looks for devices nearby; the result shows up in `view`. `false`:
-    /// Bluetooth is off until a restart.
-    pub fn scan(&self) -> bool {
-        if self.bluetooth {
-            self.update(|state| state.scan_asked = true);
-            self.stop_connecting();
+    /// Looks for devices nearby; the result shows up in `view`. Without
+    /// Bluetooth (see `keep_bluetooth`) the device restarts with it first.
+    pub fn scan(&self) -> Result<&'static str, String> {
+        if !self.bluetooth {
+            self.settings
+                .ask_bluetooth_once()
+                .map_err(|e| e.to_string())?;
+            crate::web::planned_restart(&self.settings, &self.status);
+            return Ok("restarting");
         }
-        self.bluetooth
+        self.update(|state| state.scan_asked = true);
+        self.stop_connecting();
+        Ok("scanning")
     }
 
     /// The saved BMS changed: what was read belongs to the old one. The
@@ -212,19 +209,21 @@ impl Bms {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.shared.state.lock().unwrap()
+        self.shared.lock()
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
-        change(&mut self.lock());
-        self.shared.changed.notify_all();
+        self.shared.update(change);
     }
 
     async fn run(self) {
         loop {
             match self.next_job() {
                 Job::Scan => {
-                    let found = scan(|| self.restart_with_bluetooth()).await;
+                    let mut found = scan(|| self.restart_with_bluetooth()).await;
+                    // The list shows while each likely one is asked what it is.
+                    self.update(|state| state.found = found.clone());
+                    identify_likely(&mut found, || self.lock().radio == Radio::Running).await;
                     self.update(|state| {
                         state.scanning = false;
                         state.found = found;

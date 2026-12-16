@@ -43,11 +43,11 @@ impl Base {
     /// Measured with measure-features.sh (docs/features.md, "Виміри").
     pub fn cost(self) -> Option<Cost> {
         match self {
-            // Telegram + remote support less each of them: the code they
-            // share; the heap of one session (remote support's).
+            // Telegram + remote support less both of them together: what
+            // they share.
             Base::Tls => Some(Cost {
                 flash_kb: 150,
-                heap_kb: 14,
+                heap_kb: 9,
             }),
             // Measured with Telegram, its only user.
             Base::Texts => Some(Cost {
@@ -114,17 +114,17 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 4] = [
+pub const CATALOG: [Feature; 5] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
         group: None,
         needs: &[Base::Tls, Base::Texts],
         variables: &["BOT_TOKEN", "BOT_CHAT_ID", "BOT_THREAD_ID"],
-        // Measured without a bot: its own TLS session is not in the heap.
+        // With a bot sending to a chat.
         cost: Some(Cost {
             flash_kb: 130,
-            heap_kb: 13,
+            heap_kb: 18,
         }),
     },
     Feature {
@@ -151,10 +151,9 @@ pub const CATALOG: [Feature; 4] = [
         group: None,
         needs: &[Base::Tls],
         variables: &["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET"],
-        // Its session's heap is the TLS base's.
         cost: Some(Cost {
             flash_kb: 49,
-            heap_kb: 0,
+            heap_kb: 6,
         }),
     },
     Feature {
@@ -169,6 +168,21 @@ pub const CATALOG: [Feature; 4] = [
             heap_kb: 0,
         }),
     },
+    // For a board whose BMS is not known yet: it says which one is near
+    // (power_core::bms) and which feature reads it, and reads nothing.
+    Feature {
+        id: "bms-probe",
+        title: "Пошук BMS (визначити тип)",
+        group: Some(Group::Bms),
+        needs: &[Base::Bluetooth],
+        variables: &[],
+        // Its image (1308 KB) and heap (92 KB taken, searching and asking)
+        // are within the Bluetooth base's, which was measured with JK's.
+        cost: Some(Cost {
+            flash_kb: 0,
+            heap_kb: 0,
+        }),
+    },
 ];
 
 /// The image every build has: its size, and the lowest free heap it
@@ -177,8 +191,8 @@ pub const CATALOG: [Feature; 4] = [
 /// Measured 2026-12-16 on an ESP32 v3.1 devboard with measure-features.sh:
 /// three minutes busy as an open panel, lowest free heap since start.
 /// Every part is rounded up and the heap down, and parts add up to more
-/// than builds take (the full image is 1676 KB, its parts 1756), so a
-/// budget errs on the safe side.
+/// than builds take (the full image is 1676 KB and 136 KB of heap, its
+/// parts 1756 KB and 145 KB), so a budget errs on the safe side.
 pub const BASE_COST: Option<BaseCost> = Some(BaseCost {
     flash_kb: 1_073,
     free_heap_kb: 177,

@@ -14,8 +14,12 @@ use power_core::battery::Reading;
 use crate::settings::Settings;
 use crate::status::Status;
 
+#[cfg(feature = "bluetooth")]
+mod ble;
 #[cfg(feature = "bms-jk")]
 pub mod jk;
+#[cfg(feature = "bms-probe")]
+pub mod probe;
 
 /// Battery values this old still go into a message. A BMS streams them
 /// about every second while connected; older ones mean the link is down.
@@ -36,7 +40,9 @@ pub trait Source {
 
 #[cfg(feature = "bms-jk")]
 pub type Bms = jk::Bms;
-#[cfg(not(feature = "bms-jk"))]
+#[cfg(feature = "bms-probe")]
+pub type Bms = probe::Bms;
+#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
 pub type Bms = NoBms;
 
 /// Starts the build's driver.
@@ -45,7 +51,12 @@ pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<B
     jk::Bms::start(settings.clone(), status.clone())
 }
 
-#[cfg(not(feature = "bms-jk"))]
+#[cfg(feature = "bms-probe")]
+pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
+    probe::Bms::start(settings.clone(), status.clone())
+}
+
+#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
 pub fn start(_: &Arc<Settings>, _: &Arc<Status>) -> anyhow::Result<Bms> {
     Ok(NoBms)
 }
@@ -63,11 +74,11 @@ pub fn chosen(_: &Settings) -> bool {
 }
 
 /// A build with no BMS driver: nothing is ever read.
-#[cfg(not(feature = "bms-jk"))]
+#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
 #[derive(Clone)]
 pub struct NoBms;
 
-#[cfg(not(feature = "bms-jk"))]
+#[cfg(not(any(feature = "bms-jk", feature = "bms-probe")))]
 impl Source for NoBms {
     #[cfg(notifier)]
     fn recent_reading(&self, _: Duration) -> Option<Reading> {

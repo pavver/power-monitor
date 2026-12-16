@@ -684,10 +684,13 @@ darkScheme.addEventListener("change", followScheme);
     <div class="list" id="bms-values"></div>
     <p class="small muted" id="bms-device"></p>
   </div>
-  <div class="card" data-feature="bms-jk">
+  <div class="card" data-feature="bms-jk bms-probe">
     <h2>BMS</h2>
-    <p class="small muted" id="bms-chosen"></p>
-    <p class="small muted">Пристрій лише читає дані BMS і нічого в ній не змінює. Поки BMS вибрано,
+    <p class="small muted" id="bms-chosen" data-feature="bms-jk"></p>
+    <p class="small muted" data-feature="bms-probe">Ця прошивка не читає BMS, а лише визначає, яка BMS поруч:
+      шукає пристрої Bluetooth і питає схожі на BMS кожним відомим протоколом. Під кожною знайденою
+      написано, з якою фічею збирати прошивку, щоб її читати.</p>
+    <p class="small muted" data-feature="bms-jk">Пристрій лише читає дані BMS і нічого в ній не змінює. Поки BMS вибрано,
       пристрій тримає з'єднання з нею, тож застосунок JK на телефоні до неї не підключиться — для нього
       натисніть «Забути BMS».</p>
     <div class="actions">
@@ -1432,8 +1435,13 @@ function has(feature) {
   return !state || !state.features || state.features.includes(feature);
 }
 
+/* `data-feature` names one feature, or several: any of them will do. */
+function hasAny(features) {
+  return features.split(" ").some(has);
+}
+
 function applyFeatures() {
-  document.querySelectorAll("[data-feature]").forEach(el => el.classList.toggle("absent", !has(el.dataset.feature)));
+  document.querySelectorAll("[data-feature]").forEach(el => el.classList.toggle("absent", !hasAny(el.dataset.feature)));
 }
 
 function linkText(link) {
@@ -2169,9 +2177,9 @@ const BMS_VARS = [["battery_soc", "Заряд"], ["bms_voltage", "Напруга
 let bms = null, divider = null;
 async function refreshBms() {
   if (view !== "bms") return;
-  // A build without a BMS driver has only the divider.
+  // A build without a BMS driver or the search has only the divider.
   const noBms = Promise.resolve({bluetooth: false, battery: null, found: [], link: "off", reading: null});
-  try { [bms, divider] = await Promise.all([has("bms-jk") ? api("/api/bms") : noBms, api("/api/divider")]); }
+  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-probe") ? api("/api/bms") : noBms, api("/api/divider")]); }
   catch (e) { say("bms-msg", e.message, "err"); return; }
   fillDivider();
   renderBms();
@@ -2204,9 +2212,10 @@ function renderBms() {
   }
   const found = bms.found.filter(f => !b || f.address !== b.address);
   $("bms-found").classList.toggle("hidden", !bms.scanning && !found.length);
-  if (!choosingBms) $("bms-found").replaceChildren(...(bms.scanning
-    ? [el("div", {class: "empty"}, el("span", {class: "badge pending"}), "Шукаю пристрої Bluetooth поруч…")]
-    : found.map(bmsRow)));
+  // While searching, then while asking the likely ones what they are.
+  const busy = el("div", {class: "empty"}, el("span", {class: "badge pending"}),
+    found.length ? "Питаю схожі на BMS, що вони таке…" : "Шукаю пристрої Bluetooth поруч…");
+  if (!choosingBms) $("bms-found").replaceChildren(...found.map(bmsRow), ...(bms.scanning ? [busy] : []));
 }
 
 /* ---------- battery voltage through the divider ---------- */
@@ -2273,7 +2282,17 @@ function bmsRow(f) {
     } finally { choosingBms = false; }
     await refreshBms();
   }, {msg: "bms-msg"});
-  return opListItem({title: f.name, subtitle: f.address + " · " + f.rssi + " дБм" + (f.likely ? " · схоже на JK BMS" : ""), trailing: choose});
+  // A BMS this build does not read is not offered.
+  const readable = has("bms-jk") && !(f.confirmed && f.kind !== "jk");
+  return opListItem({title: f.name, subtitle: f.address + " · " + f.rssi + " дБм" + bmsKindText(f), trailing: readable ? choose : undefined});
+}
+
+/* What a found device is, and which build reads it. */
+function bmsKindText(f) {
+  if (!f.kind) return f.likely ? " · схоже на BMS" : "";
+  const what = (f.confirmed ? " · це " : " · схоже на ") + f.title;
+  if (!f.feature) return what + " · драйвера ще немає";
+  return has(f.feature) ? what : what + " · фіча «" + f.feature + "»";
 }
 
 actionButton($("bms-scan-btn"), async () => {

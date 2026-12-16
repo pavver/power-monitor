@@ -8,14 +8,16 @@ pub(in crate::web) fn battery(
     auth: &Arc<Auth>,
     d: &Arc<Device>,
 ) -> anyhow::Result<()> {
+    #[cfg(any(feature = "bms-jk", feature = "bms-probe"))]
+    search(server, auth, d)?;
     #[cfg(feature = "bms-jk")]
     bms(server, auth, d)?;
     divider(server, auth, d)
 }
 
-/// The JK BMS over Bluetooth.
-#[cfg(feature = "bms-jk")]
-fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+/// The BMS screen and the search for BMS nearby, which says which kind each is.
+#[cfg(any(feature = "bms-jk", feature = "bms-probe"))]
+fn search(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     // Asking for the values is what keeps the BMS link up: the battery
     // screen polls this while it is open.
     let dev = d.clone();
@@ -23,17 +25,13 @@ fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result
 
     let dev = d.clone();
     post(server, auth, "/api/bms/scan", move |_| {
-        if dev.bms.scan() {
-            return json(&"scanning");
-        }
-        // Bluetooth was not started at start-up: start again with it.
-        dev.settings
-            .ask_bluetooth_once()
-            .map_err(|e| e.to_string())?;
-        planned_restart(&dev.settings, &dev.status);
-        json(&"restarting")
-    })?;
+        json(&dev.bms.scan()?)
+    })
+}
 
+/// The JK BMS over Bluetooth: choosing it and forgetting it.
+#[cfg(feature = "bms-jk")]
+fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/bms", move |body| {
         let battery = Battery::from_form(body).map_err(|e| e.to_string())?;

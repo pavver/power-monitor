@@ -5,6 +5,7 @@ pub mod adc;
 pub mod api;
 pub mod auth;
 pub mod battery;
+pub mod bms;
 pub mod build;
 pub mod clock;
 pub mod cpu;
