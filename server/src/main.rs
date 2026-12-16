@@ -2,7 +2,9 @@
 //! Point Cloudflare Tunnel (or any HTTPS proxy) at BIND; server/Dockerfile
 //! bundles both. AGENT_BIND, when set, is the agents' door: everything the
 //! admin can do, without a login, so only this machine may reach it (the
-//! compose file publishes it on the host's 127.0.0.1 alone).
+//! compose file publishes it on the host's 127.0.0.1 alone). PUBLIC_SERVER
+//! (`https://…`, the address devices call) goes into builds made through
+//! that door; without it the door shows none.
 
 use std::path::PathBuf;
 
@@ -29,7 +31,9 @@ async fn main() {
     let listener = listen("BIND", &bind).await;
     if let Ok(agents) = std::env::var("AGENT_BIND") {
         let door = listen("AGENT_BIND", &agents).await;
-        let router = app.clone().agent_router();
+        let router = app
+            .clone()
+            .agent_router(std::env::var("PUBLIC_SERVER").ok());
         tokio::spawn(async move { axum::serve(door, router).await.expect("agents' door") });
     }
     axum::serve(listener, app.router())

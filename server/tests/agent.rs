@@ -68,7 +68,11 @@ async fn the_agents_door_needs_no_login_and_the_public_one_still_does() {
     let (status, _) = call(app.clone().router(), get("/admin/api/devices", "")).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let (status, body) = call(app.clone().agent_router(), get("/admin/api/devices", "")).await;
+    let (status, body) = call(
+        app.clone().agent_router(None),
+        get("/admin/api/devices", ""),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let list: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(list[0]["id"], ID);
@@ -80,7 +84,7 @@ async fn an_agent_reaches_a_devices_panel_through_its_door() {
     let open = Request::post(format!("/admin/devices/{ID}/open"))
         .body(Body::empty())
         .unwrap();
-    let (status, _) = call(app.clone().agent_router(), open).await;
+    let (status, _) = call(app.clone().agent_router(None), open).await;
     assert_eq!(status, StatusCode::OK);
     call(
         app.clone().router(),
@@ -106,7 +110,11 @@ async fn an_agent_reaches_a_devices_panel_through_its_door() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let picked = format!("svitlo_device={ID}");
-    let (status, body) = call(app.clone().agent_router(), get("/api/networks", &picked)).await;
+    let (status, body) = call(
+        app.clone().agent_router(None),
+        get("/api/networks", &picked),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, b"[]");
     assert_eq!(device_side.await.unwrap()["path"], "/api/networks");
@@ -117,4 +125,49 @@ async fn an_agent_reaches_a_devices_panel_through_its_door() {
         StatusCode::SEE_OTHER,
         "the public door still needs the admin"
     );
+}
+
+/// The door's own address is no address for a device: a build made through
+/// it would call 127.0.0.1 and never reach the server. The door names the
+/// public one it was given, or none at all.
+#[tokio::test]
+async fn builds_through_the_door_call_the_public_server() {
+    let app = app();
+    let add = Request::post("/admin/devices")
+        .header(header::HOST, "127.0.0.1:8081")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("label=Dacha"))
+        .unwrap();
+    let (status, body) = call(app.clone().agent_router(None), add).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let id = serde_json::from_slice::<Value>(&body).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let build_of = |list: Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == id.as_str())
+            .unwrap()["build"]
+            .clone()
+    };
+    let listed = |public: Option<&str>| {
+        let router = app.clone().agent_router(public.map(str::to_string));
+        let request = Request::get("/admin/api/devices")
+            .header(header::HOST, "127.0.0.1:8081")
+            .body(Body::empty())
+            .unwrap();
+        async move {
+            let (_, body) = call(router, request).await;
+            serde_json::from_slice::<Value>(&body).unwrap()
+        }
+    };
+
+    let build = build_of(listed(Some("https://svitlo.example.com")).await);
+    assert_eq!(
+        build["env"][0],
+        serde_json::json!(["REMOTE_SERVER", "https://svitlo.example.com"])
+    );
+    assert_eq!(build_of(listed(None).await), Value::Null);
 }

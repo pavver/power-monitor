@@ -149,13 +149,25 @@ impl App {
 
     /// The agents' door: the whole server, every request logged in as the
     /// admin. Serve it only where nothing but this machine reaches it.
-    pub fn agent_router(self) -> Router {
+    /// `public` is the address devices call (`https://…`): the door's own
+    /// is no address for a device, so without it the door shows no builds.
+    pub fn agent_router(self, public: Option<String>) -> Router {
         let login = format!("{ADMIN_COOKIE}={}", self.0.agent_token);
-        self.router()
-            .layer(axum::middleware::map_request(move |request| {
+        let host = public
+            .as_deref()
+            .map(|server| server.trim_start_matches("https://").trim_end_matches('/'))
+            .unwrap_or_default()
+            .parse::<header::HeaderValue>()
+            .unwrap_or_else(|_| header::HeaderValue::from_static(""));
+        self.router().layer(axum::middleware::map_request(
+            move |mut request: axum::extract::Request| {
                 let login = login.clone();
+                request
+                    .headers_mut()
+                    .insert("x-forwarded-host", host.clone());
                 async move { logged_in(request, &login) }
-            }))
+            },
+        ))
     }
 
     pub(crate) fn link(&self, id: &str) -> Arc<Link> {
