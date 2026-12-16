@@ -15,7 +15,7 @@ pub fn reading(blocks: &[Vec<u16>]) -> Option<Reading> {
     let registers = Registers(blocks);
     let word = |address| registers.word(address);
     let signed = |address| word(address).map(|w| i32::from(w as i16));
-    let phases = |first: u16| (first..first + 3);
+    let phases = |first: u16| first..first + 3;
     Some(Reading {
         solar_w: (672..=675)
             .map(|a| word(a).map(u32::from))
