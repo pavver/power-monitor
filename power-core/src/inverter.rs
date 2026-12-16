@@ -27,7 +27,9 @@ pub struct Reading {
     pub grid_phase_w: Vec<i32>,
     /// The inverter's own, in tenths of a degree.
     pub temperature_dc: Option<i32>,
-    pub counters: Counters,
+    /// The inverter's own lifetime counters; `None` from one that keeps
+    /// none (or not each way), whose energy a `Meter` counts instead.
+    pub counters: Option<Counters>,
 }
 
 /// Energy since the inverter was made, each way, in watt-hours. Two of
@@ -55,6 +57,74 @@ impl Counters {
             discharged_wh: self.discharged_wh.checked_sub(earlier.discharged_wh)?,
             load_wh: self.load_wh.checked_sub(earlier.load_wh)?,
         })
+    }
+}
+
+/// Readings further apart than this say nothing of the time between.
+pub const GAP_MS: u64 = 60_000;
+const MS_PER_HOUR: u64 = 3_600_000;
+
+/// Energy counted from the flows of readings taken one after another, for
+/// an inverter that counts none itself. It keeps watt-milliseconds, so
+/// readings every few seconds lose nothing to rounding.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Meter {
+    solar: u64,
+    bought: u64,
+    sold: u64,
+    charged: u64,
+    discharged: u64,
+    load: u64,
+}
+
+/// A signed flow as what comes in and what goes out.
+fn ways(w: i32) -> (u32, u32) {
+    (w.max(0).unsigned_abs(), w.min(0).unsigned_abs())
+}
+
+impl From<Counters> for Meter {
+    /// Going on from counters kept before a restart.
+    fn from(saved: Counters) -> Self {
+        let ms = |wh: u64| wh * MS_PER_HOUR;
+        Self {
+            solar: ms(saved.solar_wh),
+            bought: ms(saved.bought_wh),
+            sold: ms(saved.sold_wh),
+            charged: ms(saved.charged_wh),
+            discharged: ms(saved.discharged_wh),
+            load: ms(saved.load_wh),
+        }
+    }
+}
+
+impl Meter {
+    /// `reading`'s flows held for `ms` since the one before; nothing if
+    /// that is longer than `GAP_MS`.
+    pub fn add(&mut self, reading: &Reading, ms: u64) {
+        if ms > GAP_MS {
+            return;
+        }
+        let held = |w: u32| u64::from(w) * ms;
+        let (bought, sold) = ways(reading.grid_w);
+        let (discharged, charged) = ways(reading.battery_w);
+        self.solar += held(reading.solar_w);
+        self.bought += held(bought);
+        self.sold += held(sold);
+        self.charged += held(charged);
+        self.discharged += held(discharged);
+        self.load += held(ways(reading.load_w).0);
+    }
+
+    pub fn counters(&self) -> Counters {
+        let wh = |wms: u64| wms / MS_PER_HOUR;
+        Counters {
+            solar_wh: wh(self.solar),
+            bought_wh: wh(self.bought),
+            sold_wh: wh(self.sold),
+            charged_wh: wh(self.charged),
+            discharged_wh: wh(self.discharged),
+            load_wh: wh(self.load),
+        }
     }
 }
 

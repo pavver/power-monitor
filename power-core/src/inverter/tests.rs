@@ -54,3 +54,76 @@ fn a_counter_that_went_back_gives_no_energy() {
     }
     assert!(counters(1_000).since(&earlier).is_some());
 }
+
+fn flows(solar_w: u32, grid_w: i32, load_w: i32, battery_w: i32) -> Reading {
+    Reading {
+        solar_w,
+        grid_w,
+        load_w,
+        battery_w,
+        battery_soc: None,
+        battery_mv: None,
+        battery_ma: None,
+        grid_phase_dv: vec![],
+        grid_phase_w: vec![],
+        temperature_dc: None,
+        counters: None,
+    }
+}
+
+const HOUR_MS: u64 = 3_600_000;
+
+/// `reading` held for `ms`, read every 10 s.
+fn hold(meter: &mut Meter, reading: &Reading, ms: u64) {
+    for _ in 0..ms / 10_000 {
+        meter.add(reading, 10_000);
+    }
+}
+
+#[test]
+fn an_hour_of_flows_counts_each_way() {
+    let mut meter = Meter::default();
+    hold(&mut meter, &flows(1_000, 500, 1_200, -300), HOUR_MS);
+    hold(&mut meter, &flows(0, -200, 800, 1_000), HOUR_MS / 2);
+    assert_eq!(
+        meter.counters(),
+        Counters {
+            solar_wh: 1_000,
+            bought_wh: 500,
+            sold_wh: 100,
+            charged_wh: 300,
+            discharged_wh: 500,
+            load_wh: 1_600,
+        }
+    );
+}
+
+/// Ten seconds at a time, as the inverter is read: nothing is lost to
+/// rounding however small each step.
+#[test]
+fn small_steps_add_up_without_rounding_away() {
+    let mut meter = Meter::default();
+    for _ in 0..360 {
+        meter.add(&flows(37, 0, 0, 0), 10_000);
+    }
+    assert_eq!(meter.counters().solar_wh, 37);
+}
+
+/// A reading missed for longer than this says nothing of the time
+/// between: better no energy than a guess.
+#[test]
+fn a_long_gap_counts_nothing() {
+    let mut meter = Meter::default();
+    meter.add(&flows(5_000, 0, 0, 0), GAP_MS + 1);
+    assert_eq!(meter.counters().solar_wh, 0);
+    meter.add(&flows(3_600, 0, 0, 0), GAP_MS);
+    assert_eq!(meter.counters().solar_wh, 3_600 * GAP_MS / HOUR_MS);
+}
+
+#[test]
+fn a_meter_goes_on_from_saved_counters() {
+    let mut meter = Meter::from(counters(1_000));
+    hold(&mut meter, &flows(3_600, 0, 0, 0), HOUR_MS);
+    assert_eq!(meter.counters().solar_wh, 1_006 + 3_600);
+    assert_eq!(meter.counters().load_wh, 1_001);
+}

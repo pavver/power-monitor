@@ -31,14 +31,14 @@ pub fn reading(blocks: &[Vec<u16>]) -> Option<Reading> {
             .collect::<Option<_>>()?,
         grid_phase_w: phases(622).map(signed).collect::<Option<_>>()?,
         temperature_dc: Some(i32::from(word(541)?) - 1_000),
-        counters: Counters {
+        counters: Some(Counters {
             solar_wh: registers.energy(534)?,
             bought_wh: registers.energy(522)?,
             sold_wh: registers.energy(524)?,
             charged_wh: registers.energy(516)?,
             discharged_wh: registers.energy(518)?,
             load_wh: registers.energy(527)?,
-        },
+        }),
     })
 }
 

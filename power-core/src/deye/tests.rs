@@ -75,14 +75,14 @@ fn a_reading_takes_each_flow_from_the_houses_side() {
             grid_phase_dv: vec![2_301, 2_288, 2_315],
             grid_phase_w: vec![-310, -305, -298],
             temperature_dc: Some(423),
-            counters: Counters {
+            counters: Some(Counters {
                 solar_wh: 0xFFFF * 100,
                 bought_wh: 9_000 * 100,
                 sold_wh: 650 * 100,
                 charged_wh: (0x1_2345) * 100,
                 discharged_wh: 41_000 * 100,
                 load_wh: (0x2_0000 + 7_000) * 100,
-            },
+            }),
         }
     );
 }
