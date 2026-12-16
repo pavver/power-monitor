@@ -12,6 +12,7 @@ mod label;
 mod login;
 mod model;
 mod panel;
+mod preset;
 mod state;
 
 use leptos::prelude::*;
