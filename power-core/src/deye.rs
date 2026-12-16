@@ -4,6 +4,7 @@
 //! unless set otherwise on the inverter.
 
 use crate::inverter::{Counters, Reading};
+use crate::modbus::Registers;
 
 /// The holding registers read, as `(start, count)`: the energy counters
 /// and temperature, the battery and the grid, the load and the panels.
@@ -12,9 +13,11 @@ pub const BLOCKS: [(u16, u16); 3] = [(500, 42), (586, 40), (650, 34)];
 /// The reading from the answers to `BLOCKS`, in their order; `None` if
 /// any is missing or short.
 pub fn reading(blocks: &[Vec<u16>]) -> Option<Reading> {
-    let registers = Registers(blocks);
+    let registers = Registers::new(&BLOCKS, blocks);
     let word = |address| registers.word(address);
-    let signed = |address| word(address).map(|w| i32::from(w as i16));
+    let signed = |address| registers.signed(address);
+    // 32-bit counters of tenths of a kilowatt-hour, low word first.
+    let energy = |low: u16| Some(u64::from(registers.low_first(low)?) * 100);
     let phases = |first: u16| first..first + 3;
     Some(Reading {
         solar_w: (672..=675)
@@ -32,35 +35,14 @@ pub fn reading(blocks: &[Vec<u16>]) -> Option<Reading> {
         grid_phase_w: phases(622).map(signed).collect::<Option<_>>()?,
         temperature_dc: Some(i32::from(word(541)?) - 1_000),
         counters: Some(Counters {
-            solar_wh: registers.energy(534)?,
-            bought_wh: registers.energy(522)?,
-            sold_wh: registers.energy(524)?,
-            charged_wh: registers.energy(516)?,
-            discharged_wh: registers.energy(518)?,
-            load_wh: registers.energy(527)?,
+            solar_wh: energy(534)?,
+            bought_wh: energy(522)?,
+            sold_wh: energy(524)?,
+            charged_wh: energy(516)?,
+            discharged_wh: energy(518)?,
+            load_wh: energy(527)?,
         }),
     })
-}
-
-/// The answers to `BLOCKS`, by register address.
-struct Registers<'a>(&'a [Vec<u16>]);
-
-impl Registers<'_> {
-    fn word(&self, address: u16) -> Option<u16> {
-        BLOCKS
-            .iter()
-            .zip(self.0)
-            .find(|((start, count), _)| (*start..start + count).contains(&address))
-            .and_then(|((start, _), words)| words.get(usize::from(address - start)))
-            .copied()
-    }
-
-    /// A 32-bit counter of tenths of a kilowatt-hour, low word first, in
-    /// watt-hours.
-    fn energy(&self, low: u16) -> Option<u64> {
-        let tenths = u64::from(self.word(low)?) | u64::from(self.word(low + 1)?) << 16;
-        Some(tenths * 100)
-    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 //! on the host under `cargo test`; the `firmware` crate only wires it to ESP-IDF.
 
 pub mod adc;
+pub mod anenji;
 pub mod ant;
 #[cfg(test)]
 mod ant_frames;

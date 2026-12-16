@@ -67,6 +67,40 @@ pub fn registers(unit: u8, count: u16, reply: &[u8]) -> Result<Option<Vec<u16>>,
     Ok(Some(words.iter().map(|w| u16::from_be_bytes(*w)).collect()))
 }
 
+/// The answers to blocks of registers read one after another, by address.
+pub struct Registers<'a> {
+    blocks: &'a [(u16, u16)],
+    answers: &'a [Vec<u16>],
+}
+
+impl<'a> Registers<'a> {
+    /// `answers` to `blocks` (`(start, count)`), in their order.
+    pub fn new(blocks: &'a [(u16, u16)], answers: &'a [Vec<u16>]) -> Self {
+        Self { blocks, answers }
+    }
+
+    /// The register at `address`; `None` if no block holds it, or its
+    /// answer is missing or short.
+    pub fn word(&self, address: u16) -> Option<u16> {
+        self.blocks
+            .iter()
+            .zip(self.answers)
+            .find(|((start, count), _)| (*start..start + count).contains(&address))
+            .and_then(|((start, _), words)| words.get(usize::from(address - start)))
+            .copied()
+    }
+
+    /// The register at `address` read as a signed 16-bit number.
+    pub fn signed(&self, address: u16) -> Option<i32> {
+        self.word(address).map(|w| i32::from(w as i16))
+    }
+
+    /// Two registers from `low`, the low word first.
+    pub fn low_first(&self, low: u16) -> Option<u32> {
+        Some(u32::from(self.word(low)?) | u32::from(self.word(low + 1)?) << 16)
+    }
+}
+
 /// The CRC of `bytes`; over a whole frame, its own CRC included, zero.
 pub fn crc(bytes: &[u8]) -> u16 {
     bytes.iter().fold(0xFFFF, |crc, &byte| {
