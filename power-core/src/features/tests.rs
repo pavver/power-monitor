@@ -123,8 +123,19 @@ fn a_variable_needs_its_feature_in_the_build() {
 
 #[test]
 fn every_base_is_counted_once_in_the_cost() {
-    let set = Set::parse_of(&TWO_BMS, "telegram,bms-a").unwrap();
-    // Bases are unmeasured here, so the cost is unknown...
+    let cost = |id: &str| CATALOG.iter().find(|f| f.id == id).unwrap().cost.unwrap();
+    let (telegram, remote) = (cost("telegram"), cost("remote"));
+    let (tls, texts) = (Base::Tls.cost().unwrap(), Base::Texts.cost().unwrap());
+    let both = Set::parse("telegram,remote").unwrap().cost().unwrap();
+    assert_eq!(
+        both,
+        Cost {
+            flash_kb: telegram.flash_kb + remote.flash_kb + tls.flash_kb + texts.flash_kb,
+            heap_kb: telegram.heap_kb + remote.heap_kb + tls.heap_kb + texts.heap_kb,
+        }
+    );
+    // A part unmeasured (a UART driver) leaves the cost unknown...
+    let set = Set::parse_of(&TWO_BMS, "telegram,bms-b").unwrap();
     assert_eq!(set.cost(), None);
     // ...and with no feature it is nothing at all.
     let none = Set::parse_of(&TWO_BMS, "").unwrap();
@@ -158,6 +169,15 @@ fn the_budget_needs_every_part_measured() {
     assert!(budget.fits());
     let unmeasured = Set::parse_of(&TWO_BMS, "bms-b").unwrap();
     assert_eq!(Budget::of(&unmeasured, Some(BASE)), None);
+}
+
+#[test]
+fn every_build_of_the_catalog_is_measured_and_the_full_one_fits() {
+    let full = Budget::of(&Set::full(), BASE_COST).unwrap();
+    assert!(full.fits(), "{full:?}");
+    for feature in &CATALOG {
+        assert!(Budget::of(&Set::parse(feature.id).unwrap(), BASE_COST).is_some());
+    }
 }
 
 #[test]
