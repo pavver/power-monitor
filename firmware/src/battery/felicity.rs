@@ -19,11 +19,11 @@ use power_core::settings::WifiCredentials;
 use power_core::startup::Step;
 use serde::Serialize;
 
-use super::watched::Watched;
 use super::Source;
 use crate::network::{Command, Visit};
 use crate::settings::Settings;
 use crate::status::Status;
+use crate::watched::Watched;
 
 use super::felicity_search::{self as search, home_address, ANSWER};
 

@@ -90,6 +90,14 @@ fn check_features() -> Set {
     if set.features().any(|f| f.variables.contains(&"BMS_ADDRESS")) {
         println!("cargo::rustc-cfg=bms");
     }
+    // `inverter`: a driver of the `inverter` group reads one.
+    println!("cargo::rustc-check-cfg=cfg(inverter)");
+    if set
+        .features()
+        .any(|f| f.group == Some(power_core::features::Group::Inverter))
+    {
+        println!("cargo::rustc-cfg=inverter");
+    }
     set
 }
 
@@ -191,6 +199,28 @@ fn board_pins() {
         power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
             .unwrap_or_else(|error| panic!("{error}"));
     let channel = power_core::pins::adc1_channel(pins.battery()).expect("checked");
+    // The RS485 line takes UART2's usual pins: TX GPIO17, RX GPIO16.
+    let rs485 = env::var("CARGO_FEATURE_UART").is_ok();
+    if rs485 {
+        for (name, pin) in [
+            ("PIN_MAINS1", pins.mains1()),
+            ("PIN_MAINS2", pins.mains2()),
+            ("PIN_BATTERY", pins.battery()),
+        ] {
+            assert!(
+                !matches!(pin, 16 | 17),
+                "{name}=GPIO{pin} is the RS485 line's (GPIO16/17)"
+            );
+        }
+    }
+    let (rs485_type, rs485_pins) = if rs485 {
+        (
+            "(gpio::Gpio17<'static>, gpio::Gpio16<'static>)",
+            "(pins.gpio17, pins.gpio16)",
+        )
+    } else {
+        ("()", "()")
+    };
     let code = format!(
         "pub type Mains1 = gpio::Gpio{m1}<'static>;\n\
          pub type Mains2 = gpio::Gpio{m2}<'static>;\n\
@@ -199,7 +229,9 @@ fn board_pins() {
          pub const MAINS1: u8 = {m1};\n\
          pub const MAINS2: u8 = {m2};\n\
          pub const BATTERY: u8 = {b};\n\
-         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b})\n}}\n",
+         /// The RS485 line's TX and RX, in a build with the `uart` base.\n\
+         pub type Rs485 = {rs485_type};\n\
+         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery, Rs485) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b}, {rs485_pins})\n}}\n",
         m1 = pins.mains1(),
         m2 = pins.mains2(),
         b = pins.battery(),

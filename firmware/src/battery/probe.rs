@@ -17,11 +17,11 @@ use power_core::bms::Found;
 
 use super::ble::{identify_likely, scan};
 use super::felicity_search;
-use super::watched::Watched;
 use super::Source;
 use crate::network::Command;
 use crate::settings::Settings;
 use crate::status::Status;
+use crate::watched::Watched;
 
 #[derive(Default)]
 struct State {

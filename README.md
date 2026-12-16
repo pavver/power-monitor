@@ -286,7 +286,8 @@ MAINS2=1 ./flash.sh
 Прошивка складається з бази (Wi-Fi, панель, OTA, датчики мережі й акумулятора) і фіч, які можна не
 збирати: `telegram`, `mqtt`, `remote` (віддалена підтримка), одна BMS: `bms-jk` чи `bms-ant` (по Bluetooth),
 `bms-felicity` (батарея Felicity по Wi-Fi, сама додає її в домашню мережу) або `bms-probe` (лише визначає,
-яка BMS поруч). Без змінної
+яка BMS поруч); інвертор: `inverter-deye-3p` (трифазний Deye по RS485, див. [docs/inverters.md](docs/inverters.md)).
+Без змінної
 збирається повний набір; з нею — лише названі:
 
 ```sh

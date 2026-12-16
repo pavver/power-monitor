@@ -6,6 +6,19 @@ mod battery;
 mod texts;
 pub(super) use access::access;
 pub(super) use battery::battery;
+
+/// The inverter's screen: its last reading and how the line goes.
+#[cfg(inverter)]
+pub(super) fn inverter(
+    server: &mut Server,
+    auth: &Arc<Auth>,
+    d: &Arc<Device>,
+) -> anyhow::Result<()> {
+    let dev = d.clone();
+    get(server, auth, "/api/inverter", move || {
+        json(&dev.inverter.view())
+    })
+}
 #[cfg(feature = "texts")]
 pub(super) use texts::texts;
 
@@ -57,6 +70,8 @@ pub(super) struct Device {
     pub network: Sender<Command>,
     pub bms: Bms,
     pub voltmeter: Voltmeter,
+    #[cfg(inverter)]
+    pub inverter: crate::inverter::Inverter,
     #[cfg(feature = "remote")]
     pub remote: Remote,
 }

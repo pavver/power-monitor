@@ -29,8 +29,6 @@ mod jk;
 pub mod probe;
 #[cfg(bms)]
 pub mod reader;
-#[cfg(any(feature = "bluetooth", feature = "bms-felicity"))]
-mod watched;
 
 /// Battery values this old still go into a message. A BMS streams them
 /// about every second while connected; older ones mean the link is down.

@@ -41,6 +41,7 @@ function device() {
     remote: { id: "0123456789abcdef", enabled: false, server: null, phase: "off", next_in_s: null, last_contact_s: null, error: null },
     messagesSaved: [],
     mains2: null,
+    inverter: { model: "Deye (3 фази)", link: "connecting", error: null, reading: null },
     mqtt: { enabled: false, host: "homeassistant.local", port: 1883, user: "mqttuser", password_set: true },
     mqttSaved: [],
     texts: {
@@ -118,6 +119,7 @@ function route(page, dev) {
       dev.bmsPolls++;
       return json(dev.bms);
     }
+    if (url.pathname === "/api/inverter") return json(dev.inverter);
     if (url.pathname === "/api/bms/join") {
       dev.joinAsked = Object.fromEntries(new URLSearchParams(route.request().postData())).serial;
       dev.bms.joining = dev.joinAsked;
@@ -772,7 +774,7 @@ async function runFeatures() {
   const bms = { scan: await shown("#bms-scan-btn"), divider: await shown("#divider-form") };
   await page.screenshot({ path: OUT + "/features-1-battery.png", fullPage: true });
   await browser.close();
-  const asked = [...new Set(dev.asked)].filter(p => /^\/api\/(texts|bms|wifi\/saved|values|remote)/.test(p));
+  const asked = [...new Set(dev.asked)].filter(p => /^\/api\/(texts|bms|wifi\/saved|values|remote|inverter)/.test(p));
   const ok = errors.length === 0 && asked.length === 0
     && !dashboard.telegram && !dashboard.remote && dashboard.mqtt && !dashboard.test && !dashboard.bot
     && !dashboard.templates && !dashboard.status && dashboard.device
@@ -830,6 +832,39 @@ async function runProbe() {
 
 /* A Felicity build: one battery on the home network, one only on the air
    (its own access point), which is given the home network. */
+// The inverter's card on the dashboard: each flow which way it goes, the
+// grid's phases, and why the line is down when it is.
+async function runInverter() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.features = ["telegram", "inverter-deye-3p"]; dev.remote = null;
+  dev.inverter = { model: "Deye (3 фази)", link: "connected", error: null, reading: { age_s: 4, values: {
+    solar_w: 4200, grid_w: -913, load_w: 1420, battery_w: -1850, battery_soc: 87, battery_mv: 53160, battery_ma: -34800,
+    grid_phase_dv: [2301, 2288, 2315], grid_phase_w: [-310, -305, -298], temperature_dc: 423, counters: {} } } };
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.waitForFunction(() => document.querySelectorAll("#inv-values .op-list-item").length > 0, null, { timeout: 6000 });
+  const rows = await page.$$eval("#inv-values .op-list-item", ns => ns.map(n => n.innerText.trim().replace(/\s+/g, " ")));
+  const head = await page.$eval("#inv-head", n => n.textContent);
+  await page.screenshot({ path: OUT + "/inverter-0-dashboard.png", fullPage: true });
+  dev.inverter = { model: "Deye (3 фази)", link: "failed", error: "немає відповіді по RS485 (перевірте A/B і адресу)", reading: null };
+  await page.waitForFunction(() => document.getElementById("inv-sub").textContent.startsWith("помилка"), null, { timeout: 6000 });
+  const failed = { sub: await page.$eval("#inv-sub", n => n.textContent), rows: await page.$$eval("#inv-values .op-list-item", ns => ns.length) };
+  await page.screenshot({ path: OUT + "/inverter-1-failed.png", fullPage: true });
+  await browser.close();
+  const ok = errors.length === 0 && head === "DEYE (3 ФАЗИ)"
+    && JSON.stringify(rows) === JSON.stringify(["Сонце 4.2 кВт", "Мережа продаю 913 Вт", "Напруга мережі 230 В / 229 В / 232 В",
+      "Будинок 1.4 кВт", "Заряд акумулятора 87 %", "Акумулятор заряд 1.9 кВт", "Температура 42.3 °C"])
+    && failed.sub === "помилка: немає відповіді по RS485 (перевірте A/B і адресу)" && failed.rows === 0;
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "inverter", JSON.stringify({ head, rows, failed, errors }));
+}
+
 async function runFelicity() {
   const browser = await chromium.launch({ executablePath: exe });
   const errors = [];
@@ -1073,6 +1108,7 @@ if (require.main === module) (async () => {
   await runFeatures();
   await runProbe();
   await runFelicity();
+  await runInverter();
   await runSystem();
   await runOpenedOnScreen();
 })().catch(e => { console.error(e); process.exit(1); });

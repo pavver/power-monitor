@@ -79,6 +79,7 @@ pub fn start(
     network: Sender<Command>,
     bms: Bms,
     voltmeter: Voltmeter,
+    #[cfg(inverter)] inverter: crate::inverter::Inverter,
     #[cfg(feature = "remote")] remote: Remote,
 ) -> anyhow::Result<EspHttpServer<'static>> {
     let mut server = EspHttpServer::new(&Configuration {
@@ -103,6 +104,8 @@ pub fn start(
         network,
         bms,
         voltmeter,
+        #[cfg(inverter)]
+        inverter,
         #[cfg(feature = "remote")]
         remote,
     });
@@ -127,6 +130,8 @@ fn api(
     #[cfg(feature = "texts")]
     routes::texts(server, auth, device)?;
     routes::battery(server, auth, device)?;
+    #[cfg(inverter)]
+    routes::inverter(server, auth, device)?;
     routes::mains2(server, auth, device)?;
     #[cfg(feature = "mqtt")]
     mqtt::routes(server, auth, device)?;

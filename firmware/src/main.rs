@@ -8,6 +8,8 @@
 mod battery;
 mod clock;
 mod crash;
+#[cfg(inverter)]
+mod inverter;
 #[cfg(feature = "mqtt")]
 mod mqtt;
 mod network;
@@ -17,6 +19,8 @@ mod ota;
 mod pins;
 #[cfg(feature = "remote")]
 mod remote;
+#[cfg(feature = "uart")]
+mod rs485;
 mod sensor;
 mod settings;
 mod startup;
@@ -26,6 +30,8 @@ mod tasks;
 #[cfg(feature = "telegram")]
 mod telegram;
 mod voltmeter;
+#[cfg(any(feature = "bluetooth", feature = "bms-felicity", inverter))]
+mod watched;
 mod web;
 
 use power_core::startup::{Plan, Step};
@@ -63,7 +69,12 @@ fn main() -> anyhow::Result<()> {
     let sys_loop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;
     let (settings, status) = load(&nvs)?;
-    let (bms, voltmeter, notices) = watch(peripherals.pins, peripherals.adc1, &settings, &status)?;
+    let (bms, voltmeter, notices, rs485) =
+        watch(peripherals.pins, peripherals.adc1, &settings, &status)?;
+    #[cfg(not(inverter))]
+    let () = rs485;
+    #[cfg(inverter)]
+    let inverter = inverter::Inverter::start(peripherals.uart2, rs485)?;
     let network = network::start(
         peripherals.modem,
         sys_loop,
@@ -84,6 +95,8 @@ fn main() -> anyhow::Result<()> {
         network,
         bms,
         voltmeter,
+        #[cfg(inverter)]
+        inverter,
         #[cfg(feature = "remote")]
         remote,
     )?;
@@ -156,9 +169,10 @@ fn watch(
     battery::Bms,
     voltmeter::Voltmeter,
     mpsc::Sender<power_core::message::Notice>,
+    pins::Rs485,
 )> {
     let bms = battery::start(settings, status)?;
-    let (mains1, mains2, battery) = pins::take(pins);
+    let (mains1, mains2, battery, rs485) = pins::take(pins);
     let voltmeter = voltmeter::Voltmeter::new(adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
     let kept = kept_power(settings)?;
@@ -181,7 +195,7 @@ fn watch(
         voltmeter.clone(),
         kept,
     )?;
-    Ok((bms, voltmeter, notices))
+    Ok((bms, voltmeter, notices, rs485))
 }
 
 /// What the panel says of Telegram before anything is sent.

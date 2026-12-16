@@ -370,6 +370,12 @@ darkScheme.addEventListener("change", followScheme);
     <div class="power hidden" id="mains2-row"><span class="badge big pending" id="mains2-badge"></span>
       <div><b id="mains2-text"></b><span class="muted small" id="mains2-for"></span></div></div>
   </div>
+  <!-- The inverter, read over RS485 every 10 s -->
+  <div class="card" id="inverter-card" data-feature="inverter-deye-3p">
+    <div class="power"><span class="badge big pending" id="inv-badge"></span>
+      <div><b id="inv-head">ІНВЕРТОР</b><span class="muted small" id="inv-sub"></span></div></div>
+    <div class="list" id="inv-values"></div>
+  </div>
   <div class="list" style="margin-bottom:calc(var(--du)*4)">
     <div class="item"><span class="k">Wi-Fi</span><span class="v" id="d-wifi"></span></div>
     <div class="item"><span class="k">Точка доступу</span><span class="v" id="d-ap"></span></div>
@@ -1385,6 +1391,7 @@ function show(name) {
   if (name === "bot") refreshChats();
   if (name === "bms") refreshBms();
   if (name === "dashboard" && has("texts")) refreshTexts();
+  if (name === "dashboard") refreshInverter();
   if (name === "settings") { refreshClock(); if (has("mqtt")) refreshMqtt(); }
   if (name === "system") refreshSystem();
 }
@@ -2179,6 +2186,43 @@ const BMS_VARS = [["battery_soc", "Заряд"], ["bms_voltage", "Напруга
 
 /* Only this screen asks for the values: each request keeps the link up a little longer. */
 let bms = null, divider = null;
+/* ---------- inverter ---------- */
+let inverter = null;
+async function refreshInverter() {
+  if (view !== "dashboard" || !hasAny("inverter-deye-3p")) return;
+  try { inverter = await api("/api/inverter"); } catch (e) { return; }
+  renderInverter();
+}
+
+/* Watts as people read them: kilowatts from one. */
+function watts(w) {
+  return Math.abs(w) >= 1000 ? (w / 1000).toFixed(1) + " кВт" : w + " Вт";
+}
+
+/* Which way a flow goes, signed from the house's side: plus comes in. */
+function flow(w, inward, outward, still) {
+  return w > 0 ? inward + " " + watts(w) : w < 0 ? outward + " " + watts(-w) : still;
+}
+
+function renderInverter() {
+  const r = inverter.reading && inverter.reading.values;
+  $("inv-badge").className = "badge big " + ({connected: "online", failed: "error"}[inverter.link] || "pending");
+  $("inv-head").textContent = inverter.model.toUpperCase();
+  $("inv-sub").textContent = inverter.link === "failed" ? "помилка: " + inverter.error
+    : r ? "оновлено " + inverter.reading.age_s + " с тому" : "чекаю даних…";
+  const grid = r && r.grid_phase_dv.some(v => v > 0) ? r.grid_phase_dv.map(v => Math.round(v / 10) + " В").join(" / ") : "немає";
+  const rows = !r ? [] : [
+    ["Сонце", watts(r.solar_w)],
+    ["Мережа", flow(r.grid_w, "купую", "продаю", "0 Вт")],
+    ["Напруга мережі", grid],
+    ["Будинок", watts(r.load_w)],
+    ...(r.battery_soc != null ? [["Заряд акумулятора", r.battery_soc + " %"]] : []),
+    ["Акумулятор", flow(r.battery_w, "розряд", "заряд", "спокій")],
+    ...(r.temperature_dc != null ? [["Температура", (r.temperature_dc / 10).toFixed(1) + " °C"]] : []),
+  ];
+  $("inv-values").replaceChildren(...rows.map(([title, value]) => opListItem({title, trailing: value})));
+}
+
 async function refreshBms() {
   if (view !== "bms") return;
   // A build without a BMS driver or the search has only the divider.
@@ -2596,6 +2640,7 @@ setInterval(() => { if (!joining) refreshState(); }, 3000);
 setInterval(refreshNetworks, 5000);
 setInterval(refreshChats, 4000);
 setInterval(refreshBms, 3000);
+setInterval(refreshInverter, 3000);
 // Texts change only when saved here (each save reloads them); the clock shows minutes.
 setInterval(() => { if (!joining && view === "settings") refreshClock(); }, 60000);
 setInterval(() => { if (view === "system") refreshSystem(); }, 2000);

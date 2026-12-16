@@ -17,10 +17,10 @@ use power_core::startup::Step;
 use serde::Serialize;
 
 use super::ble::{disconnect, identify_likely, scan, within};
-use super::watched::Watched;
 use super::Source;
 use crate::settings::Settings;
 use crate::status::Status;
+use crate::watched::Watched;
 
 /// What one kind of BMS says on the link.
 pub(crate) trait Driver: 'static {

@@ -1,6 +1,6 @@
 //! A driver's state, shared between its thread and the page.
 
-#[cfg(any(feature = "bms-felicity", feature = "bms-probe"))]
+#[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter))]
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex, MutexGuard};
 
@@ -32,8 +32,9 @@ impl<T> Watched<T> {
     }
 }
 
-/// For the drivers that always run a thread: the BMS search and Felicity's.
-#[cfg(any(feature = "bms-felicity", feature = "bms-probe"))]
+/// For the drivers that always run a thread: the BMS search, Felicity's
+/// and the inverter's.
+#[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter))]
 impl<T: Default + Send + 'static> Watched<T> {
     /// A driver's start: its state, and its thread running `work` on it.
     pub fn spawn<D: Clone + Send + 'static>(
@@ -46,7 +47,10 @@ impl<T: Default + Send + 'static> Watched<T> {
         crate::tasks::spawn(name, 6 * 1024, move || work(worker))?;
         Ok(driver)
     }
+}
 
+#[cfg(any(feature = "bms-felicity", feature = "bms-probe"))]
+impl<T> Watched<T> {
     /// Asks the driver's thread for a search; the page polls for what it finds.
     pub fn ask_search(&self, ask: impl FnOnce(&mut T)) -> Result<&'static str, String> {
         self.update(ask);

@@ -52,6 +52,7 @@ pub struct Feature {
 | `bms-ant` | `bms` | `bluetooth` | ANT BMS по BLE (новий протокол модулів ANT-BLE…ZMUB) |
 | `bms-felicity` | `bms` | — | батарея Felicity по Wi-Fi: знаходить, додає в домашню мережу, читає |
 | `bms-probe` | `bms` | `bluetooth` | нічого не читає, лише визначає, яка BMS поруч (і Felicity) |
+| `inverter-deye-3p` | `inverter` | `uart` | трифазний Deye по RS485 (див. [inverters.md](inverters.md)) |
 
 `texts` (autotext: шаблони, умови, автоматизації) — основа, а не база: пристрою лише з MQTT
 форматування текстів не потрібне.
@@ -71,6 +72,8 @@ pub struct Feature {
 * **`FEATURES=telegram,mqtt`** читає лише `flash.sh`: утиліта `cargo run --bin features` з power-core
   розгортає його в `--features`, фрагменти sdkconfig і `CARGO_TARGET_DIR` (`target` для збірки з усіма
   фрагментами, `target-no-bluetooth` без Bluetooth). Без `FEATURES` збирається повний набір, як досі.
+  Повний набір бере першу фічу кожної групи, крім `inverter`: інвертор треба під'єднати дротами, тож його
+  обирають явно (`Group::in_full`).
 * **sdkconfig з фрагментів**: `sdkconfig.defaults` для бази, по файлу на основу (`sdkconfig.bluetooth`, …).
   `flash.sh` передає їх через `ESP_IDF_SDKCONFIG_DEFAULTS`. Кожен набір фрагментів — це окрема збірка
   ESP-IDF, тож у кожного свій `CARGO_TARGET_DIR`.
@@ -166,6 +169,8 @@ WIFI_SSID=… WIFI_PASSWORD=… MAC=aa:bb:… MQTT_HOST=… BMS_ADDRESS=… REMO
 | (база, 2026-12-16 пізніше) | 1 099 936 | 182 008 |
 | `bms-probe` з пошуком Felicity (ANT і Felicity в мережі) | 1 388 832 | 85 116 |
 | `bms-felicity` (читає щодесять секунд, батарея зникала й шукалась у мережі) | 1 196 256 | 165 824 |
+| (база, 2026-12-17) | 1 100 592 | 182 008 |
+| `inverter-deye` (`inverter-deye-3p`; питає щодесять секунд, інвертора на лінії немає) | 1 126 832 | 172 252 |
 | повний (з ботом) | 1 716 512 | 46 404 |
 | `bms-ant` (читає ANT 16S) | 1 378 288 | 132 192 |
 | повний з `bms-ant` замість `bms-jk` | 1 720 112 | 91 100 |
