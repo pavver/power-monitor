@@ -31,6 +31,8 @@ use super::felicity_search::{self as search, home_address, ANSWER};
 const POLL: Duration = Duration::from_secs(10);
 /// Reaching a battery where it was last found, and each answer.
 const CONNECT: Duration = Duration::from_secs(3);
+/// For the answer to a request to get out before the radio leaves home.
+const ANSWERED: Duration = Duration::from_secs(5);
 /// Readings that fail in a row before it is looked for elsewhere.
 const LOST_AFTER: u32 = 3;
 /// Between searches for a battery that is gone: each takes over a minute
@@ -359,6 +361,9 @@ impl Bms {
         let offset = crate::clock::utc_offset_min();
         let (done, result) = mpsc::channel();
         let serial = serial.to_string();
+        // The page's request for this is answered first: through remote
+        // support that answer still has to reach the server.
+        std::thread::sleep(ANSWERED);
         let job = Box::new(move |gateway: Result<Ipv4Addr, String>| {
             let gateway = gateway.map_err(|e| {
                 format!("не вдалося під'єднатися до точки доступу батареї ({e}): вона далеко, вимкнена або має інший пароль")
