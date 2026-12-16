@@ -7,7 +7,7 @@ use autotext::status::StatusConfig;
 pub const DEFAULT_TEMPLATES: [(&str, &str); 7] = [
     (
         "svitlo",
-        "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?{mains1=on? (не було {mains1_was})}{mains1=off? (була {mains1_was})}}",
+        "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?\n{mains1=on?⏱ Мережі не було {mains1_was}}{mains1=off?⏱ Мережа була {mains1_was}}}",
     ),
     (
         "battery_icon",
@@ -420,19 +420,18 @@ mod tests {
                 ..divider_snapshot(mains, None)
             })
         };
-        let first_line = |text: String| text.lines().next().unwrap().to_string();
         let lasted = Some((3 * 60 + 10) * 60_000);
         assert_eq!(
-            first_line(status(PowerState::Present, lasted)),
-            "Дім: Мережа увімкнена ✅ (не було 3 год 10 хв)"
+            status(PowerState::Present, lasted),
+            "Дім: Мережа увімкнена ✅\n⏱ Мережі не було 3 год 10 хв\n🔋 12.45 В"
         );
         assert_eq!(
-            first_line(status(PowerState::Absent, lasted)),
-            "Дім: Мережа вимкнена ❌ (була 3 год 10 хв)"
+            status(PowerState::Absent, lasted),
+            "Дім: Мережа вимкнена ❌\n⏱ Мережа була 3 год 10 хв\n🔋 12.45 В"
         );
         assert_eq!(
-            first_line(status(PowerState::Present, None)),
-            "Дім: Мережа увімкнена ✅",
+            status(PowerState::Present, None),
+            "Дім: Мережа увімкнена ✅\n🔋 12.45 В",
             "unknown: no word on it"
         );
     }

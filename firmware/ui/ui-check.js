@@ -10,7 +10,7 @@ const exe = fs.readdirSync(process.env.HOME + "/.cache/ms-playwright/chromium_he
   .filter(d => d.startsWith("chrome")).map(d => path.join(process.env.HOME, ".cache/ms-playwright/chromium_headless_shell-1228", d, "chrome-headless-shell"))[0];
 
 const DEFAULT_TEMPLATES = [
-  { name: "svitlo", text: "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?{mains1=on? (не було {mains1_was})}{mains1=off? (була {mains1_was})}}" },
+  { name: "svitlo", text: "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?\n{mains1=on?⏱ Мережі не було {mains1_was}}{mains1=off?⏱ Мережа була {mains1_was}}}" },
   { name: "battery_icon", text: "{!battery_soc?{battery_voltage?🔋}{!battery_voltage?❔}}{battery_soc>=80?🔋}{battery_soc<80?{battery_soc>=50?🔋½}{battery_soc<50?{battery_soc>=20?🪫}{battery_soc<20?🪫‼️}}}" },
   { name: "battery", text: "{@battery_icon} {battery_soc?{battery_soc}% ({bms_energy?{bms_energy} кВт·год}{!bms_energy?{battery_voltage} В})}{!battery_soc?{battery_voltage?{battery_voltage} В}{!battery_voltage?⚠️ Дані батареї недоступні}}" },
   { name: "runtime", text: "{bms_runtime?\n⏳ Вистачить на ~{bms_runtime}}{bms_charge_time?\n⏳ До повного ~{bms_charge_time}}" },

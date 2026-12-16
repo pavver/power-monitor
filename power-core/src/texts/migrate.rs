@@ -12,7 +12,7 @@ const RENAMED: [(&str, &str); 1] = [("mains", "mains1")];
 /// Placeholders dropped since, with the text that stands in for them.
 const DROPPED: [(&str, &str); 1] = [("{mains2_name}", "Мережа 2")];
 /// Default templates since replaced: an untouched one becomes the new default.
-const RETIRED_DEFAULTS: [(&str, &str); 2] = [
+const RETIRED_DEFAULTS: [(&str, &str); 3] = [
     (
         "svitlo",
         "{mains=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?{mains2_name} вибило ❗}}{mains=off?Мережа вимкнена ❌}{!mains?⚠️ Датчик мережі недоступний}",
@@ -20,6 +20,10 @@ const RETIRED_DEFAULTS: [(&str, &str); 2] = [
     (
         "svitlo",
         "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}",
+    ),
+    (
+        "svitlo",
+        "{mains1=on?{!mains2=off?Мережа увімкнена ✅}{mains2=off?Мережа 2 вимкнена ❗}}{mains1=off?Мережа вимкнена ❌}{!mains1?⚠️ Датчик мережі недоступний}{mains1_was?{mains1=on? (не було {mains1_was})}{mains1=off? (була {mains1_was})}}",
     ),
 ];
 
@@ -169,7 +173,7 @@ mod tests {
         for (name, old) in RETIRED_DEFAULTS {
             assert_eq!(template(name, old).as_deref(), Some(new));
         }
-        assert_eq!(RETIRED_DEFAULTS.len(), 2, "the mains1 svitlo retired too");
+        assert_eq!(RETIRED_DEFAULTS.len(), 3, "the mains1 svitlo retired too");
     }
 
     #[test]
