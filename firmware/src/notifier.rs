@@ -112,11 +112,7 @@ impl Notifier {
 
     fn tick(&mut self, notices: &Receiver<Notice>) {
         if self.status.standing_down() {
-            if !self.status.notifier_down() {
-                self.ha.stand_down(&self.status);
-                self.status.set_telegram("зупинено на час оновлення");
-                self.status.set_notifier_down();
-            }
+            self.stand_down();
             return;
         }
         notices.try_iter().for_each(|notice| self.take(notice));
@@ -138,21 +134,40 @@ impl Notifier {
         }
         self.status.set_pending(self.outbox.len());
         let Some(bot) = self.ready() else { return };
-        let result = match self.outbox.next().cloned() {
-            Some(message) => self.send_queued(&bot, &message),
-            None if self.mains.is_some() => self.update_status(&bot, &values),
+        if let Err(error) = self.send_next(&bot, &values) {
+            self.failed(&bot, &error);
+        }
+    }
+
+    /// An update is about to be written: Home Assistant and Telegram let
+    /// go, once, and nothing more goes out.
+    fn stand_down(&mut self) {
+        if !self.status.notifier_down() {
+            self.ha.stand_down(&self.status);
+            self.status.set_telegram("зупинено на час оновлення");
+            self.status.set_notifier_down();
+        }
+    }
+
+    /// A waiting message first, else the live status.
+    fn send_next(&mut self, bot: &Bot, values: &[(&str, Option<&str>)]) -> Result<(), String> {
+        match self.outbox.next().cloned() {
+            Some(message) => self.send_queued(bot, &message),
+            None if self.mains.is_some() => self.update_status(bot, values),
             // No status before the sensor has said whether there is power.
             None => Ok(()),
-        };
-        if let Err(error) = result {
-            if let Some(chat) = power_core::telegram::moved_chat(&error) {
-                self.follow(&bot, chat);
-                return;
-            }
-            log::warn!("telegram: {error}");
-            self.status.set_telegram(format!("помилка: {error}"));
-            self.retry_at_ms = now_ms() + RETRY_MS;
         }
+    }
+
+    /// A send failed: the bot follows a moved chat at once, else tries again later.
+    fn failed(&mut self, bot: &Bot, error: &str) {
+        if let Some(chat) = power_core::telegram::moved_chat(error) {
+            self.follow(bot, chat);
+            return;
+        }
+        log::warn!("telegram: {error}");
+        self.status.set_telegram(format!("помилка: {error}"));
+        self.retry_at_ms = now_ms() + RETRY_MS;
     }
 
     /// The group became a supergroup: the bot writes there from now on,
