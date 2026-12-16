@@ -5,7 +5,7 @@
 //! with a captive portal that walks through Wi-Fi and bot setup; afterwards
 //! the same page is a dashboard.
 
-mod bms;
+mod battery;
 mod clock;
 mod crash;
 #[cfg(feature = "mqtt")]
@@ -130,7 +130,7 @@ fn load(nvs: &EspDefaultNvsPartition) -> anyhow::Result<(Arc<Settings>, Arc<Stat
     let status = Arc::new(Status::new(ota::running()));
     status.set_telegram(telegram_at_start(&settings));
     status.startup().set_plan(Plan {
-        bms: settings.battery().is_some(),
+        bms: battery::chosen(&settings),
         server: remote_on(&settings),
     });
     if settings.wifi().is_none() {
@@ -148,11 +148,11 @@ fn watch(
     settings: &Arc<Settings>,
     status: &Arc<Status>,
 ) -> anyhow::Result<(
-    bms::Bms,
+    battery::Bms,
     voltmeter::Voltmeter,
     mpsc::Sender<power_core::message::Notice>,
 )> {
-    let bms = bms::Bms::start(settings.clone(), status.clone(), keep_bluetooth(settings)?)?;
+    let bms = battery::start(settings, status)?;
     let (mains1, mains2, battery) = pins::take(pins);
     let voltmeter = voltmeter::Voltmeter::new(adc1, battery, settings.clone())?;
     let (notices, inbox) = mpsc::channel();
@@ -182,15 +182,6 @@ fn telegram_at_start(settings: &Settings) -> &'static str {
     } else {
         "бот не налаштовано"
     }
-}
-
-/// Bluetooth runs only for a saved BMS or a search for one. Its memory is
-/// not given back to the heap when it does not: on this ESP32 the released
-/// controller memory was still written to (Wi-Fi coexistence state lives
-/// there), and the heap blocks placed over it, the network thread's among
-/// them, were corrupted. A device with a BMS never released it either.
-fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
-    Ok(settings.battery().is_some() || settings.take_bluetooth_once()?)
 }
 
 /// Remote support is on and has a server to call.

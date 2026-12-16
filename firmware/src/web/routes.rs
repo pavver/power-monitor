@@ -21,13 +21,15 @@ use power_core::pack::Pack;
 use power_core::power::Line;
 #[cfg(feature = "remote")]
 use power_core::remote::RemoteSettings;
-use power_core::settings::{Battery, Bot, Divider, WifiCredentials};
+#[cfg(feature = "bms-jk")]
+use power_core::settings::Battery;
+use power_core::settings::{Bot, Divider, WifiCredentials};
 
 use super::{
     accept, deny, get, json, json_text, login, planned_restart, post, post_text, read_body,
     respond, restart_soon, token, Answer, Auth, MAX_FORM,
 };
-use crate::bms::Bms;
+use crate::battery::{Bms, Source};
 use crate::network::Command;
 use crate::notifier::BMS_MAX_AGE;
 use crate::ota;
@@ -270,11 +272,7 @@ pub(super) fn clock(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
 fn current_values(dev: &Device) -> power_core::texts::Values {
     let device_name = dev.settings.with_messages(|m| m.device_name().to_string());
     let last_ip = dev.settings.last_ip();
-    let bms_reading = if dev.settings.battery().is_some() {
-        dev.bms.recent_reading(BMS_MAX_AGE)
-    } else {
-        None
-    };
+    let bms_reading = dev.bms.recent_reading(BMS_MAX_AGE);
     let snap = power_core::texts::Snapshot {
         device: &device_name,
         mains: dev.status.power(Line::Mains),

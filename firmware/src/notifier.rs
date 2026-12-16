@@ -19,7 +19,7 @@ use power_core::settings::Bot;
 use power_core::telegram::Outcome;
 use power_core::texts::{self, Values};
 
-use crate::bms::Bms;
+use crate::battery::{Bms, Source};
 #[cfg(feature = "mqtt")]
 use crate::mqtt::Ha;
 use crate::settings::Settings;
@@ -225,10 +225,7 @@ impl Notifier {
         let device = self
             .settings
             .with_messages(|messages| messages.device_name().to_string());
-        let reading = self
-            .settings
-            .battery()
-            .and_then(|_| self.bms.recent_reading(BMS_MAX_AGE));
+        let reading = self.bms.recent_reading(BMS_MAX_AGE);
         let ip = self.ip.clone();
         let snap = texts::Snapshot {
             device: &device,

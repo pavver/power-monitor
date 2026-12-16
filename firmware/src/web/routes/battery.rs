@@ -8,11 +8,13 @@ pub(in crate::web) fn battery(
     auth: &Arc<Auth>,
     d: &Arc<Device>,
 ) -> anyhow::Result<()> {
+    #[cfg(feature = "bms-jk")]
     bms(server, auth, d)?;
     divider(server, auth, d)
 }
 
 /// The JK BMS over Bluetooth.
+#[cfg(feature = "bms-jk")]
 fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     // Asking for the values is what keeps the BMS link up: the battery
     // screen polls this while it is open.

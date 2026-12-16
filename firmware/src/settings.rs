@@ -3,6 +3,8 @@
 //! password, BMS, divider, second mains input, MQTT, remote support: the web server; the remote
 //! identity: the remote thread, once.
 
+#[cfg(feature = "bms-jk")]
+mod bms;
 mod built_in;
 #[cfg(feature = "remote")]
 mod remote;
@@ -23,9 +25,7 @@ use power_core::power::{Line, PowerState};
 use power_core::remote::RemoteSettings;
 #[cfg(feature = "mqtt")]
 use power_core::settings::Mqtt;
-use power_core::settings::{
-    mains2, Battery, Bot, Divider, Messages, SettingsError, WifiCredentials,
-};
+use power_core::settings::{mains2, Bot, Divider, Messages, SettingsError, WifiCredentials};
 use power_core::texts::Templates;
 
 use built_in::{
@@ -41,7 +41,6 @@ const BOT: &str = "bot";
 const PASSWORD: &str = "password";
 const LAST_IP: &str = "last_ip";
 const QUICK_BOOTS: &str = "quick_boots";
-const BLUETOOTH_ONCE: &str = "bt_once";
 const RESUME_POWER: &str = "resume_power";
 const RESUME_POWER2: &str = "resume_power2";
 /// Where firmware before `MAINS2=1` kept the second input switched on.
@@ -50,7 +49,6 @@ const RETIRED_MAINS2: &str = "mains2";
 const INPUT2: &str = "input2";
 #[cfg(feature = "mqtt")]
 const MQTT: &str = "mqtt";
-const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
 const PACK: &str = "pack";
 const TZ: &str = "tz";
@@ -65,7 +63,8 @@ pub struct Settings {
     messages: RwLock<Messages>,
     password: RwLock<Option<PasswordHash>>,
     last_ip: RwLock<Option<String>>,
-    battery: RwLock<Option<Battery>>,
+    #[cfg(feature = "bms-jk")]
+    battery: RwLock<Option<power_core::settings::Battery>>,
     divider: RwLock<Option<Divider>>,
     pack: RwLock<Option<Pack>>,
     /// Input 2 is watched in this run; a change on the page takes effect at the restart it brings.
@@ -97,8 +96,8 @@ impl Settings {
         let kept = read(&nvs, PASSWORD, |s| Ok::<_, ()>(s.to_string()));
         let password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
-        let stored = read(&nvs, BATTERY, |s| Ok::<_, ()>(s.to_string()));
-        let battery = Battery::from_stored(stored.as_deref(), preset.bms.clone());
+        #[cfg(feature = "bms-jk")]
+        let battery = bms::load(&nvs, preset.bms.clone());
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
         let pack = Pack::from_stored(
@@ -127,6 +126,7 @@ impl Settings {
             messages: RwLock::new(messages),
             password: RwLock::new(password),
             last_ip: RwLock::new(last_ip),
+            #[cfg(feature = "bms-jk")]
             battery: RwLock::new(battery),
             divider: RwLock::new(divider),
             pack: RwLock::new(pack),
@@ -222,19 +222,6 @@ impl Settings {
         Ok(())
     }
 
-    pub fn battery(&self) -> Option<Battery> {
-        self.battery.read().unwrap().clone()
-    }
-
-    /// `None` stops reading any BMS.
-    pub fn save_battery(&self, battery: Option<Battery>) -> anyhow::Result<()> {
-        // Forgotten is stored too: the build's BMS does not come back.
-        let stored = battery
-            .as_ref()
-            .map_or_else(|| Battery::FORGOTTEN.to_string(), Battery::to_form);
-        self.keep(BATTERY, Some(stored), &self.battery, battery)
-    }
-
     pub fn divider(&self) -> Option<Divider> {
         *self.divider.read().unwrap()
     }
@@ -306,22 +293,6 @@ impl Settings {
     pub fn set_quick_boots(&self, count: u32) -> anyhow::Result<()> {
         self.nvs.lock().unwrap().set_u32(QUICK_BOOTS, count)?;
         Ok(())
-    }
-
-    /// Keep Bluetooth at the next start even with no BMS saved, to look for one.
-    pub fn ask_bluetooth_once(&self) -> anyhow::Result<()> {
-        self.nvs.lock().unwrap().set_u8(BLUETOOTH_ONCE, 1)?;
-        Ok(())
-    }
-
-    /// Whether this start was asked to keep Bluetooth; the request is used up.
-    pub fn take_bluetooth_once(&self) -> anyhow::Result<bool> {
-        let nvs = self.nvs.lock().unwrap();
-        let asked = nvs.get_u8(BLUETOOTH_ONCE)?.is_some();
-        if asked {
-            nvs.remove(BLUETOOTH_ONCE)?;
-        }
-        Ok(asked)
     }
 
     /// The state of `line` seen just before a planned restart, for the next start.

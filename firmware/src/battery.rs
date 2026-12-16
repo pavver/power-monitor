@@ -1,0 +1,70 @@
+//! The battery's BMS: the one driver of the `bms` group this build has
+//! (power_core::features), or none. The rest of the firmware sees `Bms`
+//! and what `Source` gives; only the page's BMS screen knows the driver.
+//!
+//! A new driver: a module here behind its feature, `Source` for its type,
+//! and its arm in `Bms` and `start`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use power_core::battery::Reading;
+
+use crate::settings::Settings;
+use crate::status::Status;
+
+#[cfg(feature = "bms-jk")]
+pub mod jk;
+
+/// What every BMS driver gives the rest of the firmware.
+pub trait Source {
+    /// The last values read, if not older than `max_age`; never waits.
+    /// `None` too while no BMS is chosen.
+    fn recent_reading(&self, max_age: Duration) -> Option<Reading>;
+
+    /// For a firmware update: lets go of the BMS, and of the memory its
+    /// link holds, within `limit`.
+    fn stand_down(&self, limit: Duration);
+}
+
+#[cfg(feature = "bms-jk")]
+pub type Bms = jk::Bms;
+#[cfg(not(feature = "bms-jk"))]
+pub type Bms = NoBms;
+
+/// Starts the build's driver.
+#[cfg(feature = "bms-jk")]
+pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
+    jk::Bms::start(settings.clone(), status.clone())
+}
+
+#[cfg(not(feature = "bms-jk"))]
+pub fn start(_: &Arc<Settings>, _: &Arc<Status>) -> anyhow::Result<Bms> {
+    Ok(NoBms)
+}
+
+/// Whether a BMS is chosen: start-up waits for it (see
+/// power_core::startup) and Home Assistant shows the charge.
+#[cfg(feature = "bms-jk")]
+pub fn chosen(settings: &Settings) -> bool {
+    settings.battery().is_some()
+}
+
+#[cfg(not(feature = "bms-jk"))]
+pub fn chosen(_: &Settings) -> bool {
+    false
+}
+
+/// A build with no BMS driver: nothing is ever read.
+#[cfg(not(feature = "bms-jk"))]
+#[derive(Clone)]
+pub struct NoBms;
+
+#[cfg(not(feature = "bms-jk"))]
+impl Source for NoBms {
+    fn recent_reading(&self, _: Duration) -> Option<Reading> {
+        None
+    }
+
+    fn stand_down(&self, _: Duration) {}
+}

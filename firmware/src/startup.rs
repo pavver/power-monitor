@@ -4,6 +4,7 @@
 //! — the bms thread, the server — the remote thread.
 
 use std::sync::Mutex;
+#[cfg(feature = "bms-jk")]
 use std::time::Duration;
 
 use power_core::startup::{self, Done, Plan, Step};
@@ -11,6 +12,7 @@ use power_core::startup::{self, Done, Plan, Step};
 use crate::status::now_ms;
 
 /// How often a task waiting for its turn looks again.
+#[cfg(feature = "bms-jk")]
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 pub struct Startup {
@@ -60,7 +62,8 @@ impl Startup {
         self.turn() >= step
     }
 
-    /// Blocks until `step` may go on.
+    /// Blocks until `step` may go on: for a BMS driver's own thread.
+    #[cfg(feature = "bms-jk")]
     pub fn wait_for(&self, step: Step) {
         while !self.may(step) {
             std::thread::sleep(LOOK_EVERY);

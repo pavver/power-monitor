@@ -22,7 +22,7 @@ use power_core::power::Line;
 use power_core::settings::BotToken;
 use serde::Serialize;
 
-use crate::bms::Bms;
+use crate::battery::Bms;
 use crate::network::Command;
 use crate::random;
 #[cfg(feature = "remote")]

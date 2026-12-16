@@ -15,6 +15,7 @@ use power_core::settings::Battery;
 use power_core::startup::Step;
 use serde::Serialize;
 
+use super::Source;
 use crate::settings::Settings;
 use crate::status::Status;
 
@@ -76,17 +77,63 @@ pub struct Bms {
     shared: Arc<Shared>,
     settings: Arc<Settings>,
     status: Arc<Status>,
-    /// Whether this start kept Bluetooth (see main::keep_bluetooth).
+    /// Whether this start kept Bluetooth (see `keep_bluetooth`).
     bluetooth: bool,
 }
 
+impl Source for Bms {
+    /// The last values read of the saved BMS, if not older than `max_age`.
+    fn recent_reading(&self, max_age: Duration) -> Option<Reading> {
+        self.settings.battery()?;
+        let state = self.lock();
+        let (at, reading) = state.reading.as_ref()?;
+        (at.elapsed() <= max_age).then(|| reading.clone())
+    }
+
+    /// A BMS that is out of reach, or busy with another client, holds the
+    /// link in `connect` for up to 30 s; nothing else gets the radio then.
+    /// For a firmware update: lets go of the BMS and shuts Bluetooth down,
+    /// giving its memory back until the restart. A reader that does not
+    /// stop within `limit` keeps the radio: shutting it under them would crash.
+    fn stand_down(&self, limit: Duration) {
+        if !self.bluetooth {
+            return;
+        }
+        self.update(|state| state.radio = Radio::Asked);
+        self.stop_connecting();
+        let state = self.lock();
+        let (state, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(state, limit, |s| s.radio != Radio::Parked)
+            .unwrap();
+        let parked = state.radio == Radio::Parked;
+        drop(state);
+        if !parked {
+            log::warn!("bms: the reader did not stop, Bluetooth stays on");
+            return;
+        }
+        match BLEDevice::deinit() {
+            Ok(()) => log::info!("bms: Bluetooth shut down for the update"),
+            Err(error) => log::warn!("bms: Bluetooth did not shut down: {error}"),
+        }
+    }
+}
+
+/// Bluetooth runs only for a saved BMS or a search for one. Its memory is
+/// not given back to the heap when it does not: on this ESP32 the released
+/// controller memory was still written to (Wi-Fi coexistence state lives
+/// there), and the heap blocks placed over it, the network thread's among
+/// them, were corrupted. A device with a BMS never released it either.
+fn keep_bluetooth(settings: &Settings) -> anyhow::Result<bool> {
+    Ok(settings.battery().is_some() || settings.take_bluetooth_once()?)
+}
+
 impl Bms {
-    /// Without `bluetooth` nothing is ever read: a search needs a restart.
-    pub fn start(
-        settings: Arc<Settings>,
-        status: Arc<Status>,
-        bluetooth: bool,
-    ) -> anyhow::Result<Self> {
+    /// Without Bluetooth kept (see `keep_bluetooth`) nothing is ever read:
+    /// a search needs a restart.
+    pub fn start(settings: Arc<Settings>, status: Arc<Status>) -> anyhow::Result<Self> {
+        let bluetooth = keep_bluetooth(&settings)?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
@@ -138,13 +185,6 @@ impl Bms {
         self.bluetooth
     }
 
-    /// The last values read, if not older than `max_age`; never waits.
-    pub fn recent_reading(&self, max_age: Duration) -> Option<Reading> {
-        let state = self.lock();
-        let (at, reading) = state.reading.as_ref()?;
-        (at.elapsed() <= max_age).then(|| reading.clone())
-    }
-
     /// The saved BMS changed: what was read belongs to the old one. The
     /// link shows what comes next, not what the old session still holds.
     pub fn forget(&self) {
@@ -160,35 +200,6 @@ impl Bms {
             state.error = None;
             state.link = link;
         });
-    }
-
-    /// A BMS that is out of reach, or busy with another client, holds the
-    /// link in `connect` for up to 30 s; nothing else gets the radio then.
-    /// For a firmware update: lets go of the BMS and shuts Bluetooth down,
-    /// giving its memory back until the restart. A reader that does not
-    /// stop within `limit` keeps the radio: shutting it under them would crash.
-    pub fn stand_down(&self, limit: Duration) {
-        if !self.bluetooth {
-            return;
-        }
-        self.update(|state| state.radio = Radio::Asked);
-        self.stop_connecting();
-        let state = self.lock();
-        let (state, _) = self
-            .shared
-            .changed
-            .wait_timeout_while(state, limit, |s| s.radio != Radio::Parked)
-            .unwrap();
-        let parked = state.radio == Radio::Parked;
-        drop(state);
-        if !parked {
-            log::warn!("bms: the reader did not stop, Bluetooth stays on");
-            return;
-        }
-        match BLEDevice::deinit() {
-            Ok(()) => log::info!("bms: Bluetooth shut down for the update"),
-            Err(error) => log::warn!("bms: Bluetooth did not shut down: {error}"),
-        }
     }
 
     fn stop_connecting(&self) {

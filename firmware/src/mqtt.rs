@@ -249,7 +249,7 @@ fn announced<'a>(
         url: settings.last_ip().map(|ip| format!("http://{ip}/")),
     };
     let divider = settings.divider().is_some();
-    let charge = settings.battery().is_some() || (divider && settings.pack().is_some());
+    let charge = crate::battery::chosen(settings) || (divider && settings.pack().is_some());
     let fitted = Fitted {
         mains2: settings.mains2(),
         divider,
