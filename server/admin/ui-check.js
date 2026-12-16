@@ -20,6 +20,7 @@ function createMockServer() {
     isLoggedIn: false,
     captchaCounter: 0,
     payloads: [],
+    featuresAsked: [],
     failWaitingOnce: false,
     lastPostedView: null,
     viewPostCount: 0,
@@ -195,6 +196,22 @@ async function setupRoutes(page, state) {
       return json(200, {});
     }
 
+    if (pathname === "/admin/api/features" && method === "GET") {
+      if (!state.isLoggedIn) return json(401, { login: true });
+      const catalog = [
+        { id: "telegram", title: "Telegram-бот", group: null },
+        { id: "mqtt", title: "MQTT (Home Assistant)", group: null },
+        { id: "remote", title: "Віддалена підтримка", group: null },
+        { id: "bms-jk", title: "JK BMS (Bluetooth)", group: { id: "bms", title: "BMS" } },
+      ];
+      const asked = url.searchParams.get("list");
+      const list = asked === null ? catalog.map(f => f.id) : asked.split(",").filter(Boolean);
+      const unknown = list.find(id => !catalog.some(f => f.id === id));
+      if (unknown) return json(200, { features: catalog, list: null, error: `Невідома фіча «${unknown}»`, budget: null });
+      state.featuresAsked.push(list.join(","));
+      return json(200, { features: catalog, list: list.join(","), error: null, budget: null });
+    }
+
     if (pathname === "/admin/api/build-token" && method === "GET") {
       return state.isLoggedIn ? json(200, { token: "b".repeat(48) }) : json(401, { login: true });
     }
@@ -238,6 +255,7 @@ async function setupRoutes(page, state) {
       if (top) env.push(["DIVIDER_TOP_OHM", top], ["DIVIDER_BOTTOM_OHM", bottom]);
       if (form.get("mains2") === "1") env.push(["MAINS2", "1"]);
       state.addedPreset = PRESET_FIELDS.filter(name => form.has(name)).map(name => [name, form.get(name)]);
+      state.addedFeatures = form.get("features");
       for (const [name, value] of state.addedPreset) if (value) env.push([name.toUpperCase(), value]);
       state.devices.push({
         id, name: "", label: form.get("label") || "", note: form.get("note") || "", version: "", seen: 0, online: false, requested: false,
@@ -615,10 +633,16 @@ async function run() {
   await fields[1].fill("Щиток у гаражі");
   await fields[2].fill("268600");
   await (await page.waitForSelector(".admin-add button:has-text('Додати')")).click();
-  await page.waitForSelector(".admin-add .op-banner");
+  await page.waitForSelector(".admin-add .op-banner:has-text('DIVIDER_TOP_OHM')");
   await page.screenshot({ path: path.join(OUT, "15b-add-half-divider.png") });
   await fields[3].fill("10000");
-  await page.click(".admin-add [role=switch]");
+  await page.click(".admin-add [role=switch][aria-label='Мережа 2']");
+  // Every feature is on until one is switched off: without Telegram.
+  await page.waitForSelector(".admin-add [role=switch][aria-label='Telegram-бот'][aria-checked=true]");
+  await page.click(".admin-add [role=switch][aria-label='Telegram-бот']");
+  await page.waitForSelector(".admin-add [role=switch][aria-label='Telegram-бот'][aria-checked=false]");
+  await page.waitForSelector(".admin-add .op-banner:has-text('ще не виміряно')");
+  await page.screenshot({ path: path.join(OUT, "15b-add-features.png") });
   await page.click(".admin-add .op-collapse-head:has-text('Налаштування для монтажника')");
   await page.locator(".admin-add .op-collapse-panel input.op-field-input").first().waitFor({ state: "visible" });
   const preset = page.locator(".admin-add .op-collapse-panel input.op-field-input");
@@ -635,6 +659,7 @@ async function run() {
   if (sent.wifi_ssid !== "Home" || sent.wifi_password !== "12312312" || sent.mqtt_enabled !== "") {
     throw new Error(`the preset sent: ${JSON.stringify(state.addedPreset)}`);
   }
+  if (state.addedFeatures !== "mqtt,remote,bms-jk") throw new Error(`the features sent: ${state.addedFeatures}`);
   if (state.addedPreset.length !== PRESET_FIELDS.length) throw new Error(`not every preset field was sent: ${JSON.stringify(state.addedPreset)}`);
   for (const needle of ["DEVICE_SECRET", "DIVIDER_BOTTOM_OHM", "WIFI_SSID", "Токен для flash.sh"]) {
     if (!buildText.includes(needle)) throw new Error(`build lacks ${needle}: ${buildText}`);

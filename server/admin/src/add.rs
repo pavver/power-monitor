@@ -8,6 +8,7 @@ use leptos::task::spawn_local;
 use operator_ui::prelude::*;
 
 use crate::api::{self, Reply};
+use crate::features::FeatureFields;
 use crate::model::Build;
 use crate::state::Admin;
 
@@ -87,7 +88,13 @@ const PRESET: [(&str, &str, &str, bool, Option<&str>); 13] = [
         false,
         Some("BMS"),
     ),
-    ("bms_name", "Назва BMS", "Назва BMS, як вона себе називає", false, None),
+    (
+        "bms_name",
+        "Назва BMS",
+        "Назва BMS, як вона себе називає",
+        false,
+        None,
+    ),
 ];
 
 /// What the add form holds until it is sent: made by the screen, shared
@@ -105,6 +112,8 @@ pub struct Draft {
     pins: [RwSignal<String>; 3],
     preset: [RwSignal<String>; 13],
     mqtt_enabled: RwSignal<bool>,
+    /// `None`: all of them, as a device from before features has.
+    features: RwSignal<Option<Vec<String>>>,
     error: RwSignal<Option<String>>,
 }
 
@@ -120,6 +129,7 @@ impl Draft {
             pins: std::array::from_fn(|_| RwSignal::new(String::new())),
             preset: std::array::from_fn(|_| RwSignal::new(String::new())),
             mqtt_enabled: RwSignal::new(false),
+            features: RwSignal::new(None),
             error: RwSignal::new(None),
         }
     }
@@ -136,6 +146,12 @@ impl Draft {
         self.bottom
             .set(given("DIVIDER_BOTTOM_OHM").unwrap_or_default());
         self.mains2.set(given("MAINS2").as_deref() == Some("1"));
+        self.features.set(given("FEATURES").map(|list| {
+            list.split(',')
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .collect()
+        }));
         for (name, field) in [
             "PACK_CHEMISTRY",
             "PACK_CELLS",
@@ -166,6 +182,7 @@ impl Draft {
         }
         self.mains2.set(false);
         self.mqtt_enabled.set(false);
+        self.features.set(None);
         self.error.set(None);
     }
 
@@ -187,6 +204,7 @@ impl Draft {
         };
         let [pin_mains1, pin_mains2, pin_battery] = self.pins.map(|field| field.get_untracked());
         let [chemistry, cells] = self.pack.map(|field| field.get_untracked());
+        let features = self.features.get_untracked().map(|list| list.join(","));
         let mut params = vec![
             ("divider_top_ohm", top.as_str()),
             ("divider_bottom_ohm", bottom.as_str()),
@@ -200,6 +218,9 @@ impl Draft {
         ];
         if rebuilding.is_none() {
             params.extend([("label", label.as_str()), ("note", note.as_str())]);
+        }
+        if let Some(features) = &features {
+            params.push(("features", features.as_str()));
         }
         params.extend(
             PRESET
@@ -298,6 +319,7 @@ pub fn BuildForm(admin: Admin, draft: Draft) -> impl IntoView {
                     <span class="admin-devhead-title">{title}</span>
                     {hint}
                     {naming}
+                    <FeatureFields chosen=draft.features/>
                     <label class="admin-label">"Дільник напруги, Ом (порожньо — як на схемі)"</label>
                     <TextField value=draft.top placeholder=Signal::stored("Верхній, 268600".to_string()) label="Верхній резистор"/>
                     <TextField value=draft.bottom placeholder=Signal::stored("Нижній, 10000".to_string()) label="Нижній резистор"/>

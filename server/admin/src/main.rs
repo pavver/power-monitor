@@ -7,6 +7,7 @@ mod actions;
 mod add;
 mod api;
 mod devices;
+mod features;
 mod label;
 mod login;
 mod model;
