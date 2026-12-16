@@ -514,3 +514,41 @@ fn silence_is_said_as_silence() {
         "батарея не відповіла вчасно"
     );
 }
+
+/// A module that answers a byte at a time, each read within the socket's
+/// timeout: only a limit on the whole answer ends the wait.
+struct Trickle(Vec<u8>);
+
+impl std::io::Write for Trickle {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Read for Trickle {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        if self.0.is_empty() {
+            return Ok(0);
+        }
+        into[0] = self.0.remove(0);
+        Ok(1)
+    }
+}
+
+#[test]
+fn a_trickling_answer_ends_in_time() {
+    use std::time::Duration;
+    let answer = BASIC_ANSWER.to_vec();
+    assert_eq!(
+        ask_within(&mut Trickle(answer.clone()), BASIC, Duration::ZERO).unwrap_err(),
+        "батарея не відповіла вчасно"
+    );
+    assert_eq!(
+        ask_within(&mut Trickle(answer), BASIC, Duration::from_secs(5)).unwrap(),
+        BASIC_ANSWER
+    );
+}

@@ -138,9 +138,23 @@ pub fn answer(received: &[u8]) -> Answer<'_> {
     }
 }
 
-/// Sends `command` and reads the answer, then acknowledges it. The
-/// stream's own timeouts bound the wait.
+/// The longest a whole answer may take, however it trickles in: while the
+/// radio is on a battery's access point, nothing else reaches the device.
+pub const WHOLE_ANSWER: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Sends `command` and reads the answer, then acknowledges it, within
+/// `WHOLE_ANSWER`; each read is bounded by the stream's own timeout.
 pub fn ask(stream: &mut (impl Read + Write), command: &[u8]) -> Result<Vec<u8>, String> {
+    ask_within(stream, command, WHOLE_ANSWER)
+}
+
+/// `ask`, with the whole answer due `within`.
+pub fn ask_within(
+    stream: &mut (impl Read + Write),
+    command: &[u8],
+    within: std::time::Duration,
+) -> Result<Vec<u8>, String> {
+    let started = std::time::Instant::now();
     stream.write_all(command).map_err(|e| e.to_string())?;
     let mut received = Vec::new();
     let mut chunk = [0; 512];
@@ -155,6 +169,9 @@ pub fn ask(stream: &mut (impl Read + Write), command: &[u8]) -> Result<Vec<u8>, 
             Answer::TooLong => return Err("батарея надіслала забагато".into()),
             Answer::Partial => {}
         }
+        if started.elapsed() >= within {
+            return Err(SILENT.into());
+        }
         let read = stream.read(&mut chunk).map_err(said)?;
         if read == 0 {
             return Err("батарея закрила з'єднання".into());
@@ -163,12 +180,12 @@ pub fn ask(stream: &mut (impl Read + Write), command: &[u8]) -> Result<Vec<u8>, 
     }
 }
 
+const SILENT: &str = "батарея не відповіла вчасно";
+
 /// A read error as the page says it: a timeout is the battery's silence.
 fn said(error: std::io::Error) -> String {
     match error.kind() {
-        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
-            "батарея не відповіла вчасно".into()
-        }
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => SILENT.into(),
         _ => error.to_string(),
     }
 }
