@@ -3,6 +3,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::inverter::{Counters, Reading};
 use crate::power::PowerState;
 use crate::texts::Snapshot;
 
@@ -31,12 +32,21 @@ pub struct Fitted {
     /// Input 2 is built in.
     pub mains2: bool,
     pub divider: bool,
-    /// The charge is known: a BMS chosen, or a divider with its pack set.
+    /// The charge is known: a BMS chosen, an inverter, or a divider with
+    /// its pack set.
     pub charge: bool,
+    /// The inverter's grid phases; 0 without an inverter.
+    pub inverter_phases: u8,
 }
 
 pub fn state_topic(id: &str) -> String {
     format!("power_monitor/{id}/state")
+}
+
+/// The inverter's values: a topic of their own, so a build without one
+/// sends none of them.
+pub fn inverter_topic(id: &str) -> String {
+    format!("power_monitor/{id}/inverter")
 }
 
 /// Retained "online"; the broker sets "offline" when the device drops off.
@@ -44,57 +54,9 @@ pub fn availability_topic(id: &str) -> String {
     format!("power_monitor/{id}/status")
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Needs {
-    Always,
-    Mains2,
-    Divider,
-    Charge,
-}
+mod entities;
 
-struct Entity {
-    key: &'static str,
-    binary: bool,
-    name: &'static str,
-    unit: Option<&'static str>,
-    class: Option<&'static str>,
-    needs: Needs,
-}
-
-const ENTITIES: [Entity; 4] = [
-    Entity {
-        key: "mains1",
-        binary: true,
-        name: "Мережа 1",
-        unit: None,
-        class: Some("power"),
-        needs: Needs::Always,
-    },
-    Entity {
-        key: "mains2",
-        binary: true,
-        name: "Мережа 2",
-        unit: None,
-        class: Some("power"),
-        needs: Needs::Mains2,
-    },
-    Entity {
-        key: "battery_voltage",
-        binary: false,
-        name: "Напруга акумулятора",
-        unit: Some("V"),
-        class: Some("voltage"),
-        needs: Needs::Divider,
-    },
-    Entity {
-        key: "battery_soc",
-        binary: false,
-        name: "Заряд акумулятора",
-        unit: Some("%"),
-        class: Some("battery"),
-        needs: Needs::Charge,
-    },
-];
+use entities::{Entity, Needs, ENTITIES};
 
 /// Every entity's announcement topic and payload; an empty payload takes
 /// away one that is not fitted (any more).
@@ -116,6 +78,7 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
                 Needs::Mains2 => fitted.mains2,
                 Needs::Divider => fitted.divider,
                 Needs::Charge => fitted.charge,
+                Needs::Phase(phase) => fitted.inverter_phases >= phase,
             };
             let payload = fitted_here.then(|| announce(entity, device));
             (
@@ -135,7 +98,11 @@ fn announce(entity: &Entity, device: &Device) -> Value {
         "uniq_id".into(),
         format!("{}_{}", device.id, entity.key).into(),
     );
-    payload.insert("stat_t".into(), state_topic(device.id).into());
+    let topic = match entity.needs {
+        Needs::Phase(_) => inverter_topic(device.id),
+        _ => state_topic(device.id),
+    };
+    payload.insert("stat_t".into(), topic.into());
     payload.insert(
         "val_tpl".into(),
         format!("{{{{ value_json.{} }}}}", entity.key).into(),
@@ -146,7 +113,12 @@ fn announce(entity: &Entity, device: &Device) -> Value {
     }
     if let Some(unit) = entity.unit {
         payload.insert("unit_of_meas".into(), unit.into());
-        payload.insert("stat_cla".into(), "measurement".into());
+        let class = if entity.counter {
+            "total_increasing"
+        } else {
+            "measurement"
+        };
+        payload.insert("stat_cla".into(), class.into());
     }
     if entity.binary {
         payload.insert("pl_on".into(), "on".into());
@@ -193,6 +165,51 @@ pub fn state(snap: &Snapshot) -> State {
     State {
         json: state.to_string(),
         lines: [snap.mains, mains2],
+    }
+}
+
+/// What the inverter's entities read; all `null` without a reading.
+pub fn inverter_state(reading: Option<&Reading>) -> State {
+    let mut values = Map::new();
+    let mut put = |key: &str, value: Option<Value>| {
+        values.insert(key.into(), value.unwrap_or(Value::Null));
+    };
+    let tenths = |v: u32| round(f64::from(v) / 10.0, 1);
+    put("inverter_solar_power", reading.map(|r| r.solar_w.into()));
+    put("inverter_grid_power", reading.map(|r| r.grid_w.into()));
+    put("inverter_load_power", reading.map(|r| r.load_w.into()));
+    put(
+        "inverter_battery_power",
+        reading.map(|r| r.battery_w.into()),
+    );
+    let mv = reading.and_then(|r| r.battery_mv);
+    put(
+        "inverter_battery_voltage",
+        mv.map(|mv| round(f64::from(mv) / 1e3, 2).into()),
+    );
+    let dc = reading.and_then(|r| r.temperature_dc);
+    put(
+        "inverter_temperature",
+        dc.map(|dc| round(f64::from(dc) / 10.0, 1).into()),
+    );
+    for phase in 0..3 {
+        let dv = reading.and_then(|r| r.grid_phase_dv.get(phase).copied());
+        put(
+            &format!("inverter_grid_voltage_{}", phase + 1),
+            dv.map(|dv| tenths(dv).into()),
+        );
+    }
+    let counters = reading.and_then(|r| r.counters);
+    let kwh = |wh: fn(&Counters) -> u64| counters.as_ref().map(|c| (wh(c) as f64 / 1e3).into());
+    put("inverter_solar_energy", kwh(|c| c.solar_wh));
+    put("inverter_bought_energy", kwh(|c| c.bought_wh));
+    put("inverter_sold_energy", kwh(|c| c.sold_wh));
+    put("inverter_charged_energy", kwh(|c| c.charged_wh));
+    put("inverter_discharged_energy", kwh(|c| c.discharged_wh));
+    put("inverter_load_energy", kwh(|c| c.load_wh));
+    State {
+        json: Value::Object(values).to_string(),
+        lines: [None, None],
     }
 }
 

@@ -2,6 +2,7 @@
 
 use crate::battery;
 use crate::clock;
+use crate::inverter;
 use crate::message::format_duration;
 use crate::pack::Pack;
 use crate::power::PowerState;
@@ -23,10 +24,12 @@ pub struct Snapshot<'a> {
     /// The pack the charge is estimated for without a BMS.
     pub pack: Option<Pack>,
     pub local: Option<clock::Local>,
+    /// The inverter's last reading, in a build with one.
+    pub inverter: Option<&'a inverter::Reading>,
 }
 
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 20] = [
     "device",
     "mains1",
     "mains2",
@@ -40,6 +43,11 @@ pub const NAMES: [&str; 15] = [
     "bms_power",
     "bms_runtime",
     "bms_charge_time",
+    "solar_power",
+    "grid_power",
+    "load_power",
+    "inverter_battery_power",
+    "grid_voltage",
     "time",
     "date",
 ];
@@ -52,7 +60,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 15],
+    entries: [(&'static str, Option<String>); 20],
 }
 
 impl Values {
@@ -94,6 +102,8 @@ pub fn values(s: &Snapshot) -> Values {
         None => (None, None, None, None),
     };
 
+    let inverter = |shown: fn(&inverter::Reading) -> String| s.inverter.map(shown);
+
     Values {
         entries: [
             ("device", Some(s.device.to_string())),
@@ -119,18 +129,38 @@ pub fn values(s: &Snapshot) -> Values {
                     .and_then(battery::Reading::charge_time_ms)
                     .map(format_duration),
             ),
+            ("solar_power", inverter(|r| r.solar_w.to_string())),
+            ("grid_power", inverter(|r| r.grid_w.to_string())),
+            ("load_power", inverter(|r| r.load_w.to_string())),
+            (
+                "inverter_battery_power",
+                inverter(|r| r.battery_w.to_string()),
+            ),
+            ("grid_voltage", inverter(grid_voltage)),
             ("time", time_str),
             ("date", date_str),
         ],
     }
 }
 
-/// The charge (%): the BMS's, else estimated from the voltage by the pack.
+/// The charge (%): the BMS's, else the inverter's, else estimated from the
+/// voltage by the pack.
 pub fn battery_soc(s: &Snapshot) -> Option<u8> {
-    match s.bms {
-        Some(bms) => Some(bms.soc),
-        None => Some(s.pack?.soc(s.voltage_mv?)),
+    match (s.bms, s.inverter.and_then(|r| r.battery_soc)) {
+        (Some(bms), _) => Some(bms.soc),
+        (None, Some(soc)) => Some(soc),
+        (None, None) => Some(s.pack?.soc(s.voltage_mv?)),
     }
+}
+
+/// Each phase's voltage, as "230.1 / 229.8 / 231.0".
+fn grid_voltage(reading: &inverter::Reading) -> String {
+    let phases: Vec<String> = reading
+        .grid_phase_dv
+        .iter()
+        .map(|dv| format!("{}.{}", dv / 10, dv % 10))
+        .collect();
+    phases.join(" / ")
 }
 
 fn on_off(state: PowerState) -> String {
@@ -175,6 +205,7 @@ mod tests {
             bms: Some(&reading),
             pack: None,
             local: Some(local),
+            inverter: None,
         };
 
         let v = values(&snap);
@@ -216,6 +247,7 @@ mod tests {
             bms: None,
             pack: None,
             local: None,
+            inverter: None,
         };
 
         let v = values(&snap);
@@ -245,6 +277,7 @@ mod tests {
             bms: None,
             pack: None,
             local: None,
+            inverter: None,
         };
         assert_eq!(values(&snap_on).get("mains1"), Some("on"));
 
@@ -258,6 +291,7 @@ mod tests {
             bms: None,
             pack: None,
             local: None,
+            inverter: None,
         };
         assert_eq!(values(&snap_off).get("mains1"), Some("off"));
     }
@@ -283,6 +317,7 @@ mod tests {
             bms,
             pack,
             local: None,
+            inverter: None,
         };
         let soc = |s: Snapshot| values(&s).get("battery_soc").map(str::to_string);
         assert_eq!(soc(snap(Some(52_160), None, lfp)), Some("50".into()));
@@ -316,6 +351,7 @@ mod tests {
             bms: Some(&reading),
             pack: None,
             local: None,
+            inverter: None,
         };
         assert_eq!(values(&snap).get("bms_runtime"), Some("10 год"));
     }
@@ -332,6 +368,7 @@ mod tests {
             bms: None,
             pack: None,
             local: None,
+            inverter: None,
         };
         let was = |ms| values(&snap(ms)).get("mains1_was").map(str::to_string);
         assert_eq!(
@@ -339,5 +376,93 @@ mod tests {
             Some("2 год 15 хв".into())
         );
         assert_eq!(was(None), None, "no change seen from start to end");
+    }
+
+    fn inverter_reading() -> crate::inverter::Reading {
+        crate::inverter::Reading {
+            solar_w: 4_210,
+            grid_w: -1_350,
+            load_w: 1_900,
+            battery_w: -960,
+            battery_soc: Some(77),
+            battery_mv: Some(53_100),
+            battery_ma: Some(-18_100),
+            grid_phase_dv: vec![2_301, 2_298, 2_310],
+            grid_phase_w: vec![-450, -450, -450],
+            temperature_dc: Some(412),
+            counters: None,
+        }
+    }
+
+    fn with_inverter<'a>(
+        inverter: Option<&'a crate::inverter::Reading>,
+        bms: Option<&'a battery::Reading>,
+    ) -> Snapshot<'a> {
+        Snapshot {
+            device: "Д",
+            mains: Some(PowerState::Present),
+            mains2: None,
+            mains1_was_ms: None,
+            ip: None,
+            voltage_mv: None,
+            bms,
+            pack: None,
+            local: None,
+            inverter,
+        }
+    }
+
+    /// Sun on the roof: selling to the grid and charging the battery.
+    #[test]
+    fn the_inverter_s_flows_as_it_reads_them() {
+        let reading = inverter_reading();
+        let v = values(&with_inverter(Some(&reading), None));
+        assert_eq!(v.get("solar_power"), Some("4210"));
+        assert_eq!(v.get("grid_power"), Some("-1350"));
+        assert_eq!(v.get("load_power"), Some("1900"));
+        assert_eq!(v.get("inverter_battery_power"), Some("-960"));
+        assert_eq!(v.get("grid_voltage"), Some("230.1 / 229.8 / 231.0"));
+        assert_eq!(v.get("battery_soc"), Some("77"), "the inverter's, no BMS");
+    }
+
+    #[test]
+    fn without_an_inverter_its_values_are_unknown() {
+        let v = values(&with_inverter(None, None));
+        for name in [
+            "solar_power",
+            "grid_power",
+            "load_power",
+            "inverter_battery_power",
+            "grid_voltage",
+            "battery_soc",
+        ] {
+            assert_eq!(v.get(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_bms_knows_the_charge_better_than_the_inverter() {
+        let reading = inverter_reading();
+        let bms = battery::Reading {
+            voltage_mv: 53_000,
+            soc: 81,
+            remaining_mah: 0,
+            capacity_mah: 0,
+            current_ma: 0,
+            power_mw: 0,
+        };
+        let v = values(&with_inverter(Some(&reading), Some(&bms)));
+        assert_eq!(v.get("battery_soc"), Some("81"));
+        let without_soc = crate::inverter::Reading {
+            battery_soc: None,
+            ..reading
+        };
+        let lfp = crate::pack::Pack::new(crate::pack::Chemistry::LiFePo4, 16).ok();
+        let snap = Snapshot {
+            voltage_mv: Some(52_160),
+            pack: lfp,
+            ..with_inverter(Some(&without_soc), None)
+        };
+        assert_eq!(values(&snap).get("battery_soc"), Some("50"), "the estimate");
     }
 }

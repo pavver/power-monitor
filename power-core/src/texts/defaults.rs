@@ -153,6 +153,7 @@ mod tests {
             bms: Some(&bms),
             pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 14, 30)),
+            inverter: None,
         };
 
         let rendered = render_status(&snap);
@@ -183,6 +184,7 @@ mod tests {
             bms: Some(&bms),
             pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 18, 0)),
+            inverter: None,
         };
 
         let rendered = render_status(&snap);
@@ -205,6 +207,7 @@ mod tests {
             bms: None,
             pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 10, 15)),
+            inverter: None,
         };
 
         let rendered = render_status(&snap);
@@ -226,6 +229,7 @@ mod tests {
             bms: None,
             pack: None,
             local: None,
+            inverter: None,
         };
 
         let rendered = render_status(&snap);
@@ -261,6 +265,7 @@ mod tests {
             bms: None,
             pack: None,
             local: None,
+            inverter: None,
         }
     }
 
@@ -325,6 +330,7 @@ mod tests {
             bms: Some(bms),
             pack: None,
             local: None,
+            inverter: None,
         }
     }
 
