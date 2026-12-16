@@ -6,6 +6,7 @@ use std::process::Command;
 use std::{env, fs};
 
 use power_core::auth::PasswordHash;
+use power_core::features::{Base, Set, CATALOG};
 use power_core::pack::Pack;
 use power_core::preset::{Preset, VARIABLES};
 use power_core::settings::Divider;
@@ -41,6 +42,57 @@ fn main() {
     built_in_mains2();
     check_built_in_identity();
     check_preset();
+    let features = check_features();
+    check_variables(&features);
+}
+
+/// The Cargo features against power-core's catalog: the picked ones make
+/// the set, and its bases and sdkconfig must be exactly those this build
+/// has. flash.sh gets all three from power-core's `features` tool; a
+/// mismatch means Cargo.toml or .cargo/config.toml went its own way.
+fn check_features() -> Set {
+    let on = |id: &str| {
+        let name = format!("CARGO_FEATURE_{}", id.to_uppercase().replace('-', "_"));
+        env::var_os(name).is_some()
+    };
+    let picked: Vec<&str> = CATALOG.iter().map(|f| f.id).filter(|id| on(id)).collect();
+    let set = Set::parse(&picked.join(",")).unwrap_or_else(|error| panic!("{error}"));
+    let bases = set.bases();
+    for base in Base::ALL {
+        if on(base.id()) != bases.contains(&base) {
+            panic!(
+                "the Cargo feature {} does not match the catalog for {:?}: see Cargo.toml",
+                base.id(),
+                set.list()
+            );
+        }
+    }
+    println!("cargo:rerun-if-env-changed=ESP_IDF_SDKCONFIG_DEFAULTS");
+    let sdkconfig = env::var("ESP_IDF_SDKCONFIG_DEFAULTS").unwrap_or_default();
+    let wanted = set.sdkconfig().join(";");
+    if sdkconfig != wanted {
+        panic!(
+            "features {:?} need ESP_IDF_SDKCONFIG_DEFAULTS={wanted}, not {sdkconfig:?}: build with flash.sh",
+            set.list()
+        );
+    }
+    // The page shows only what the build has.
+    println!("cargo:rustc-env=FEATURES={}", set.list());
+    set
+}
+
+/// A build variable of a feature the build has not stops the build: it
+/// would be silently dropped otherwise.
+fn check_variables(features: &Set) {
+    for name in CATALOG.iter().flat_map(|f| f.variables) {
+        println!("cargo:rerun-if-env-changed={name}");
+        let given = env::var(name).is_ok_and(|value| !value.is_empty());
+        if given {
+            if let Err(error) = features.allows(name) {
+                panic!("{error}");
+            }
+        }
+    }
 }
 
 /// A wrong built-in identity stops the build, not the device's support.

@@ -13,6 +13,8 @@
 #   WIFI_SSID WIFI_PASSWORD BOT_TOKEN BOT_CHAT_ID BOT_THREAD_ID PAGE_PASSWORD TIME_ZONE
 #   MQTT_ENABLED MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD
 #                              settings built in until the owner saves their own (see README)
+#   FEATURES=telegram,mqtt,remote,bms-jk
+#                              what the image has (docs/features.md); unset: all of them
 #   ./flash.sh --device ID     build with that device's values from the support server
 #                              (POWER_MONITOR_SERVER, default https://iot.pavver.net; token in
 #                              POWER_MONITOR_BUILD_TOKEN or ~/.config/power-monitor/build-token)
@@ -36,7 +38,7 @@ while [[ $# -gt 0 ]]; do
     --image) IMAGE_ONLY=1; shift ;;
     --device) DEVICE="$2"; shift 2 ;;
     --send) SEND=1; IMAGE_ONLY=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Невідомий параметр: $1 (див. --help)" >&2; exit 1 ;;
   esac
 done
@@ -51,7 +53,7 @@ if [[ -n $DEVICE ]]; then
   [[ -n $TOKEN ]] || { echo "Немає токена збірки: POWER_MONITOR_BUILD_TOKEN або ~/.config/power-monitor/build-token" >&2; exit 1; }
   BUILD="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$SERVER/build/$DEVICE")" \
     || { echo "Сервер не дав збірку пристрою $DEVICE" >&2; exit 1; }
-  BOARD=(REMOTE_SERVER DEVICE_ID DEVICE_SECRET DIVIDER_TOP_OHM DIVIDER_BOTTOM_OHM MAINS2 PIN_MAINS1 PIN_MAINS2 PIN_BATTERY PACK_CHEMISTRY PACK_CELLS)
+  BOARD=(FEATURES REMOTE_SERVER DEVICE_ID DEVICE_SECRET DIVIDER_TOP_OHM DIVIDER_BOTTOM_OHM MAINS2 PIN_MAINS1 PIN_MAINS2 PIN_BATTERY PACK_CHEMISTRY PACK_CELLS)
   PRESET=(WIFI_SSID WIFI_PASSWORD BOT_TOKEN BOT_CHAT_ID BOT_THREAD_ID PAGE_PASSWORD TIME_ZONE
           MQTT_ENABLED MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD BMS_ADDRESS BMS_NAME)
   unset "${BOARD[@]}" "${PRESET[@]}"
@@ -85,11 +87,22 @@ echo "==> Operator UI на сторінці збігається з дизайн
 echo "==> Тести логіки (power-core)"
 (cd "$ROOT/power-core" && cargo test --quiet)
 
-echo "==> Збірка прошивки"
-(cd "$ROOT/firmware" && cargo build --release)
+# The features: Cargo's, the sdkconfig fragments and the folder that
+# sdkconfig builds in, all from power-core's catalog.
+EXPANDED="$(cd "$ROOT/power-core" && cargo run --quiet --bin features -- ${FEATURES+"$FEATURES"})" \
+  || { echo "Неможливий набір фіч: ${FEATURES-}" >&2; exit 1; }
+while IFS='=' read -r name value; do
+  case "$name" in
+    FEATURES|CARGO_FEATURES|ESP_IDF_SDKCONFIG_DEFAULTS|CARGO_TARGET_DIR) export "$name=$value" ;;
+  esac
+done <<< "$EXPANDED"
+
+echo "==> Збірка прошивки (фічі: ${FEATURES:-немає})"
+(cd "$ROOT/firmware" && cargo build --release --no-default-features --features "$CARGO_FEATURES")
 
 cd "$ROOT/firmware"
-ELF=target/xtensa-esp32-espidf/release/power-monitor
+OUT="$CARGO_TARGET_DIR/xtensa-esp32-espidf/release"
+ELF="$OUT/power-monitor"
 echo "==> Аргументи на стеку читаються правильно (обхід помилки компілятора)"
 python3 check-stack-args.py "$ELF"
 
@@ -98,7 +111,7 @@ if [[ $IMAGE_ONLY == 1 ]]; then
   # Bootloader, partition table and app in one 4 MB file, settings erased:
   # what a new board needs, written at 0x0 by any flashing tool.
   espflash save-image --chip esp32 --merge --flash-size 4mb \
-    --bootloader target/xtensa-esp32-espidf/release/bootloader.bin \
+    --bootloader "$OUT/bootloader.bin" \
     --partition-table partitions.csv \
     "$ELF" "$ROOT/power-monitor-full.bin"
   echo "==> Готово: $ROOT/power-monitor.bin — завантажте його на панелі пристрою, розділ «Прошивка»."
@@ -127,7 +140,7 @@ fi
 echo "==> Прошивка через USB (стерти: $ERASE)"
 # The bootloader built here has OTA rollback enabled; espflash's own does not.
 espflash flash "${PORT_ARGS[@]}" \
-  --bootloader target/xtensa-esp32-espidf/release/bootloader.bin \
+  --bootloader "$OUT/bootloader.bin" \
   --partition-table partitions.csv \
   --erase-parts "$ERASE" \
   "${MONITOR[@]}" \

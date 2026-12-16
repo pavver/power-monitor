@@ -27,7 +27,21 @@ serde_json = "1"
 esp-idf-svc = "0.53"
 autotext = { path = "../autotext" }
 power-core = { path = "../power-core" }
-esp32-nimble = "0.13"
+esp32-nimble = { version = "0.13", optional = true }
+
+# What a build has, as power-core's catalog says (power_core::features;
+# docs/features.md). build.rs checks the two agree. Picked: telegram, mqtt,
+# remote and one BMS driver at most; the bases come with what needs them.
+[features]
+default = ["telegram", "mqtt", "remote", "bms-jk"]
+telegram = ["tls", "texts"]
+mqtt = []
+remote = ["tls"]
+bms-jk = ["bluetooth"]
+tls = []
+texts = []
+bluetooth = ["dep:esp32-nimble"]
+uart = []
 
 [build-dependencies]
 power-core = { path = "../power-core" }

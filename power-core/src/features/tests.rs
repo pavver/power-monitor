@@ -172,3 +172,16 @@ fn a_budget_over_either_limit_does_not_fit() {
     assert!(!at(101, 50).fits());
     assert!(!at(100, 51).fits());
 }
+
+#[test]
+fn builds_with_another_sdkconfig_get_a_folder_of_their_own() {
+    assert_eq!(Set::full().target_dir(), "target");
+    assert_eq!(
+        Set::parse("telegram,bms-jk").unwrap().target_dir(),
+        "target"
+    );
+    assert_eq!(
+        Set::parse("telegram,mqtt").unwrap().target_dir(),
+        "target-no-bluetooth"
+    );
+}

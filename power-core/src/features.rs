@@ -281,6 +281,19 @@ impl Set {
             .collect()
     }
 
+    /// Where Cargo builds it: each sdkconfig is a whole ESP-IDF build of its
+    /// own, so builds that differ in it must not share a folder. A build with
+    /// every fragment uses the usual `target`.
+    pub fn target_dir(&self) -> String {
+        let bases = self.bases();
+        let missing = Base::ALL
+            .into_iter()
+            .filter(|base| base.sdkconfig().is_some() && !bases.contains(base));
+        missing.fold("target".to_string(), |dir, base| {
+            format!("{dir}-no-{}", base.id())
+        })
+    }
+
     /// Refuses a variable of a feature the build has not; others are not
     /// this module's to judge.
     pub fn allows(&self, variable: &str) -> Result<(), Error> {
