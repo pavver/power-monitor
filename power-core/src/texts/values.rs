@@ -1,7 +1,7 @@
 //! Global template values visible to all templates and automations.
 
+use crate::battery;
 use crate::clock;
-use crate::jk;
 use crate::message::format_duration;
 use crate::pack::Pack;
 use crate::power::PowerState;
@@ -19,7 +19,7 @@ pub struct Snapshot<'a> {
     pub mains1_was_ms: Option<u64>,
     pub ip: Option<&'a str>,
     pub voltage_mv: Option<u32>,
-    pub bms: Option<&'a jk::Reading>,
+    pub bms: Option<&'a battery::Reading>,
     /// The pack the charge is estimated for without a BMS.
     pub pack: Option<Pack>,
     pub local: Option<clock::Local>,
@@ -109,12 +109,14 @@ pub fn values(s: &Snapshot) -> Values {
             ("bms_power", power),
             (
                 "bms_runtime",
-                s.bms.and_then(jk::Reading::runtime_ms).map(format_duration),
+                s.bms
+                    .and_then(battery::Reading::runtime_ms)
+                    .map(format_duration),
             ),
             (
                 "bms_charge_time",
                 s.bms
-                    .and_then(jk::Reading::charge_time_ms)
+                    .and_then(battery::Reading::charge_time_ms)
                     .map(format_duration),
             ),
             ("time", time_str),
@@ -154,7 +156,7 @@ mod tests {
 
     #[test]
     fn values_with_full_measurements() {
-        let reading = jk::Reading {
+        let reading = battery::Reading {
             voltage_mv: 52_400,
             soc: 85,
             remaining_mah: 100_000,
@@ -263,7 +265,7 @@ mod tests {
     #[test]
     fn the_charge_comes_from_the_bms_else_from_the_voltage_by_the_pack() {
         let lfp = Pack::new(crate::pack::Chemistry::LiFePo4, 16).ok();
-        let reading = jk::Reading {
+        let reading = battery::Reading {
             voltage_mv: 52_160,
             soc: 47,
             remaining_mah: 0,
@@ -296,7 +298,7 @@ mod tests {
 
     #[test]
     fn runtime_while_the_bms_reports_a_discharge() {
-        let reading = jk::Reading {
+        let reading = battery::Reading {
             voltage_mv: 50_800,
             soc: 45,
             remaining_mah: 60_000,

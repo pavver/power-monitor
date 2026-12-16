@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use esp32_nimble::{BLEClient, BLEDevice};
 use esp_idf_svc::hal::task::block_on;
-use power_core::jk::{self, DeviceInfo, Found, Frame, Layout, Reading, Request};
+use power_core::battery::Reading;
+use power_core::jk::{self, DeviceInfo, Found, Frame, Layout, Request};
 use power_core::settings::Battery;
 use power_core::startup::Step;
 use serde::Serialize;

@@ -64,8 +64,8 @@ pub fn default_status_config() -> StatusConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::battery;
     use crate::clock;
-    use crate::jk;
     use crate::power::PowerState;
     use crate::texts::values::{self, values, Snapshot};
     use autotext::template::render_with;
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn render_default_status_case1_bms_charging() {
-        let bms = jk::Reading {
+        let bms = battery::Reading {
             voltage_mv: 53_200,
             soc: 92,
             remaining_mah: 120_000,
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn render_default_status_case2_bms_discharging() {
-        let bms = jk::Reading {
+        let bms = battery::Reading {
             voltage_mv: 50_800,
             soc: 45,
             remaining_mah: 60_000,
@@ -311,7 +311,7 @@ mod tests {
     }
 
     fn discharging_snapshot<'a>(
-        bms: &'a jk::Reading,
+        bms: &'a battery::Reading,
         mains: PowerState,
         mains2: Option<PowerState>,
     ) -> Snapshot<'a> {
@@ -328,7 +328,7 @@ mod tests {
         }
     }
 
-    const DISCHARGING: jk::Reading = jk::Reading {
+    const DISCHARGING: battery::Reading = battery::Reading {
         voltage_mv: 50_800,
         soc: 45,
         remaining_mah: 60_000,
@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn under_20_watts_either_way_is_idle_no_current_and_no_forecast() {
         for (current_ma, power_mw) in [(-50, -2_500), (-380, -19_999), (370, 19_999), (0, 0)] {
-            let idle = jk::Reading {
+            let idle = battery::Reading {
                 current_ma,
                 power_mw,
                 ..DISCHARGING
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn from_20_watts_the_current_and_the_forecast_show() {
-        let draw = jk::Reading {
+        let draw = battery::Reading {
             current_ma: -400,
             power_mw: -20_000,
             ..DISCHARGING
@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn charge_time_shows_in_an_outage() {
         // Solar panels charge the battery while the grid is down.
-        let solar = jk::Reading {
+        let solar = battery::Reading {
             capacity_mah: 100_000,
             current_ma: 5_000,
             power_mw: 260_000,

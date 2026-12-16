@@ -6,13 +6,13 @@
 //! Prints JSON: the rendered `status`, and the `values` the panel shows for the
 //! same battery, which firmware/ui/readme-shots.js puts on the mock device.
 
+use power_core::battery;
 use power_core::clock::Local;
-use power_core::jk;
 use power_core::power::PowerState;
 use power_core::texts::{values, Snapshot, DEFAULT_TEMPLATES};
 
 /// A 48 V LiFePO4 pack of 100 Ah at 85 %, carrying a router through an outage.
-const BATTERY: jk::Reading = jk::Reading {
+const BATTERY: battery::Reading = battery::Reading {
     voltage_mv: 53_220,
     soc: 85,
     remaining_mah: 85_000,
