@@ -1,0 +1,360 @@
+//! What a firmware can be built with: the features an admin picks, the
+//! bases they pull in, the groups that allow one at most, and what it all
+//! costs. The server, the admin page and the firmware's build script all
+//! decide from here.
+
+use std::fmt;
+
+/// A dependency no one picks: it is in a build when a chosen feature needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Base {
+    /// TLS client connections (Telegram, the support server).
+    Tls,
+    /// Templates, conditions and automations (autotext).
+    Texts,
+    /// The Bluetooth LE stack (NimBLE).
+    Bluetooth,
+    /// A UART, for RS485/RS232 devices to come.
+    Uart,
+}
+
+impl Base {
+    pub const ALL: [Base; 4] = [Base::Tls, Base::Texts, Base::Bluetooth, Base::Uart];
+
+    /// Its Cargo feature.
+    pub fn id(self) -> &'static str {
+        match self {
+            Base::Tls => "tls",
+            Base::Texts => "texts",
+            Base::Bluetooth => "bluetooth",
+            Base::Uart => "uart",
+        }
+    }
+
+    /// The sdkconfig fragment it adds, in the firmware's folder.
+    pub fn sdkconfig(self) -> Option<&'static str> {
+        match self {
+            Base::Bluetooth => Some("sdkconfig.bluetooth"),
+            Base::Tls | Base::Texts | Base::Uart => None,
+        }
+    }
+
+    /// What it costs on top of the base image; `None` until measured.
+    pub fn cost(self) -> Option<Cost> {
+        match self {
+            Base::Tls | Base::Texts | Base::Bluetooth | Base::Uart => None,
+        }
+    }
+}
+
+/// Features of which a build has one at most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Bms,
+    Inverter,
+}
+
+impl Group {
+    pub const ALL: [Group; 2] = [Group::Bms, Group::Inverter];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Group::Bms => "bms",
+            Group::Inverter => "inverter",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Bms => "BMS",
+            Group::Inverter => "Інвертор",
+        }
+    }
+}
+
+/// What a part takes: flash in the image, and how far it lowers the
+/// lowest free heap in its heaviest use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cost {
+    pub flash_kb: u32,
+    pub heap_kb: u32,
+}
+
+/// Something an admin can put in a device's build.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Feature {
+    /// Its Cargo feature and its name in `FEATURES`.
+    pub id: &'static str,
+    pub title: &'static str,
+    pub group: Option<Group>,
+    pub needs: &'static [Base],
+    /// Build variables that mean something only with it.
+    pub variables: &'static [&'static str],
+    /// `None` until measured.
+    pub cost: Option<Cost>,
+}
+
+/// Every feature, in the order a build lists them.
+pub const CATALOG: [Feature; 4] = [
+    Feature {
+        id: "telegram",
+        title: "Telegram-бот",
+        group: None,
+        needs: &[Base::Tls, Base::Texts],
+        variables: &["BOT_TOKEN", "BOT_CHAT_ID", "BOT_THREAD_ID"],
+        cost: None,
+    },
+    Feature {
+        id: "mqtt",
+        title: "MQTT (Home Assistant)",
+        group: None,
+        needs: &[],
+        variables: &[
+            "MQTT_ENABLED",
+            "MQTT_HOST",
+            "MQTT_PORT",
+            "MQTT_USER",
+            "MQTT_PASSWORD",
+        ],
+        cost: None,
+    },
+    Feature {
+        id: "remote",
+        title: "Віддалена підтримка",
+        group: None,
+        needs: &[Base::Tls],
+        variables: &["REMOTE_SERVER", "DEVICE_ID", "DEVICE_SECRET"],
+        cost: None,
+    },
+    Feature {
+        id: "bms-jk",
+        title: "JK BMS (Bluetooth)",
+        group: Some(Group::Bms),
+        needs: &[Base::Bluetooth],
+        variables: &["BMS_ADDRESS", "BMS_NAME"],
+        cost: None,
+    },
+];
+
+/// The image every build has: its size, and the lowest free heap it
+/// leaves in its heaviest use. `None` until measured.
+pub const BASE_COST: Option<BaseCost> = None;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BaseCost {
+    pub flash_kb: u32,
+    pub free_heap_kb: u32,
+}
+
+/// An OTA slot (partitions.csv: 0x1E0000).
+pub const FLASH_SLOT_KB: u32 = 1_920;
+/// Flash kept free in a slot, for the next update to grow into.
+pub const FLASH_RESERVE_KB: u32 = 64;
+/// Heap kept free at the heaviest moment: below it, start-up crashed.
+pub const HEAP_RESERVE_KB: u32 = 24;
+
+/// A build's features: known ones, one per group at most, in catalog order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Set {
+    catalog: &'static [Feature],
+    features: Vec<&'static Feature>,
+}
+
+/// Why a list of features cannot be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    Unknown(String),
+    SameGroup {
+        group: Group,
+        first: &'static str,
+        second: &'static str,
+    },
+    /// A build variable given for a feature the build has not.
+    Without {
+        variable: String,
+        feature: &'static str,
+    },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Error::Unknown(id) => write!(f, "невідома фіча «{id}»"),
+            Error::SameGroup {
+                group,
+                first,
+                second,
+            } => write!(
+                f,
+                "{}: можна лише одну з «{first}» і «{second}»",
+                group.title()
+            ),
+            Error::Without { variable, feature } => {
+                write!(f, "{variable} потрібна лише з фічею «{feature}»")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl Set {
+    /// Every feature but the alternatives of a group: what every device
+    /// had before builds had features.
+    pub fn full() -> Self {
+        Self::full_of(&CATALOG)
+    }
+
+    /// Reads a comma-separated list; blanks and repeats are let through.
+    pub fn parse(list: &str) -> Result<Self, Error> {
+        Self::parse_of(&CATALOG, list)
+    }
+
+    fn full_of(catalog: &'static [Feature]) -> Self {
+        let mut features: Vec<&'static Feature> = Vec::new();
+        for feature in catalog {
+            if rival(&features, feature).is_none() {
+                features.push(feature);
+            }
+        }
+        Self { catalog, features }
+    }
+
+    fn parse_of(catalog: &'static [Feature], list: &str) -> Result<Self, Error> {
+        let mut chosen = Vec::new();
+        for id in list.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+            let feature = catalog
+                .iter()
+                .find(|f| f.id == id)
+                .ok_or_else(|| Error::Unknown(id.to_string()))?;
+            if let Some((group, other)) = rival(&chosen, feature) {
+                return Err(Error::SameGroup {
+                    group,
+                    first: other.id,
+                    second: feature.id,
+                });
+            }
+            chosen.push(feature);
+        }
+        let features = catalog
+            .iter()
+            .filter(|f| chosen.iter().any(|c| c.id == f.id))
+            .collect();
+        Ok(Self { catalog, features })
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.features.iter().any(|f| f.id == id)
+    }
+
+    pub fn features(&self) -> impl Iterator<Item = &'static Feature> + '_ {
+        self.features.iter().copied()
+    }
+
+    /// The list `parse` reads back.
+    pub fn list(&self) -> String {
+        let ids: Vec<&str> = self.features.iter().map(|f| f.id).collect();
+        ids.join(",")
+    }
+
+    /// The bases the features need, each once.
+    pub fn bases(&self) -> Vec<Base> {
+        Base::ALL
+            .into_iter()
+            .filter(|base| self.features.iter().any(|f| f.needs.contains(base)))
+            .collect()
+    }
+
+    /// The Cargo features to build with: the features, then their bases.
+    pub fn cargo_features(&self) -> Vec<&'static str> {
+        let features = self.features.iter().map(|f| f.id);
+        features
+            .chain(self.bases().into_iter().map(Base::id))
+            .collect()
+    }
+
+    /// The sdkconfig files, the base one first.
+    pub fn sdkconfig(&self) -> Vec<&'static str> {
+        let fragments = self.bases().into_iter().filter_map(Base::sdkconfig);
+        std::iter::once("sdkconfig.defaults")
+            .chain(fragments)
+            .collect()
+    }
+
+    /// Refuses a variable of a feature the build has not; others are not
+    /// this module's to judge.
+    pub fn allows(&self, variable: &str) -> Result<(), Error> {
+        match self
+            .catalog
+            .iter()
+            .find(|f| f.variables.contains(&variable))
+        {
+            Some(feature) if !self.has(feature.id) => Err(Error::Without {
+                variable: variable.to_string(),
+                feature: feature.id,
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// What the features and their bases cost together; `None` while any
+    /// part is unmeasured.
+    pub fn cost(&self) -> Option<Cost> {
+        let parts = self.features.iter().map(|f| f.cost);
+        let bases = self.bases().into_iter().map(Base::cost);
+        parts.chain(bases).try_fold(
+            Cost {
+                flash_kb: 0,
+                heap_kb: 0,
+            },
+            |sum, cost| {
+                let cost = cost?;
+                Some(Cost {
+                    flash_kb: sum.flash_kb + cost.flash_kb,
+                    heap_kb: sum.heap_kb + cost.heap_kb,
+                })
+            },
+        )
+    }
+}
+
+/// How a build stands against the device's flash and heap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budget {
+    /// The image, KB.
+    pub flash_kb: u32,
+    pub flash_limit_kb: u32,
+    /// Heap taken at the heaviest moment, KB.
+    pub heap_kb: u32,
+    pub heap_limit_kb: u32,
+}
+
+impl Budget {
+    /// `None` while the base or a part of `set` is unmeasured.
+    pub fn of(set: &Set, base: Option<BaseCost>) -> Option<Self> {
+        let base = base?;
+        let cost = set.cost()?;
+        Some(Self {
+            flash_kb: base.flash_kb + cost.flash_kb,
+            flash_limit_kb: FLASH_SLOT_KB - FLASH_RESERVE_KB,
+            heap_kb: cost.heap_kb,
+            heap_limit_kb: base.free_heap_kb.saturating_sub(HEAP_RESERVE_KB),
+        })
+    }
+
+    pub fn fits(&self) -> bool {
+        self.flash_kb <= self.flash_limit_kb && self.heap_kb <= self.heap_limit_kb
+    }
+}
+
+/// Another feature of `feature`'s group among `chosen`, with the group.
+fn rival(chosen: &[&'static Feature], feature: &Feature) -> Option<(Group, &'static Feature)> {
+    let group = feature.group?;
+    let other = chosen
+        .iter()
+        .find(|f| f.group == Some(group) && f.id != feature.id)?;
+    Some((group, other))
+}
+
+#[cfg(test)]
+mod tests;

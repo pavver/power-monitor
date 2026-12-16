@@ -8,6 +8,7 @@ pub mod build;
 pub mod clock;
 pub mod cpu;
 pub mod dns;
+pub mod features;
 pub mod form;
 pub mod ha;
 pub mod jk;
