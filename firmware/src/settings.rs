@@ -18,8 +18,10 @@ use power_core::clock::TimeZone;
 use power_core::pack::Pack;
 use power_core::power::{Line, PowerState};
 use power_core::remote::{Identity, RemoteSettings};
+#[cfg(feature = "mqtt")]
+use power_core::settings::Mqtt;
 use power_core::settings::{
-    mains2, Battery, Bot, Divider, Messages, Mqtt, SettingsError, WifiCredentials,
+    mains2, Battery, Bot, Divider, Messages, SettingsError, WifiCredentials,
 };
 use power_core::texts::Templates;
 
@@ -44,6 +46,7 @@ const RESUME_POWER2: &str = "resume_power2";
 const RETIRED_MAINS2: &str = "mains2";
 /// Whether input 2 is watched, when the owner chose it on the page.
 const INPUT2: &str = "input2";
+#[cfg(feature = "mqtt")]
 const MQTT: &str = "mqtt";
 const BATTERY: &str = "bms";
 const DIVIDER: &str = "divider";
@@ -67,6 +70,7 @@ pub struct Settings {
     pack: RwLock<Option<Pack>>,
     /// Input 2 is watched in this run; a change on the page takes effect at the restart it brings.
     mains2: bool,
+    #[cfg(feature = "mqtt")]
     mqtt: RwLock<Mqtt>,
     time_zone: RwLock<TimeZone>,
     remote: RwLock<RemoteSettings>,
@@ -103,6 +107,7 @@ impl Settings {
         let _ = nvs.remove(RETIRED_MAINS2);
         let stored = read(&nvs, INPUT2, |s| Ok::<_, ()>(s.to_string()));
         let mains2 = mains2::from_stored(stored.as_deref(), BUILT_IN_MAINS2);
+        #[cfg(feature = "mqtt")]
         let mqtt = read(&nvs, MQTT, Mqtt::from_form)
             .or(preset.mqtt)
             .unwrap_or_default();
@@ -124,6 +129,7 @@ impl Settings {
             divider: RwLock::new(divider),
             pack: RwLock::new(pack),
             mains2,
+            #[cfg(feature = "mqtt")]
             mqtt: RwLock::new(mqtt),
             time_zone: RwLock::new(time_zone),
             remote: RwLock::new(remote),
@@ -262,10 +268,12 @@ impl Settings {
     }
 
     /// The MQTT broker for Home Assistant, switched off until saved.
+    #[cfg(feature = "mqtt")]
     pub fn mqtt(&self) -> Mqtt {
         self.mqtt.read().unwrap().clone()
     }
 
+    #[cfg(feature = "mqtt")]
     pub fn save_mqtt(&self, mqtt: Mqtt) -> anyhow::Result<()> {
         self.keep(MQTT, Some(mqtt.to_form()), &self.mqtt, mqtt)
     }

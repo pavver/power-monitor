@@ -8,6 +8,7 @@
 mod bms;
 mod clock;
 mod crash;
+#[cfg(feature = "mqtt")]
 mod mqtt;
 mod network;
 mod notifier;

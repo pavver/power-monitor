@@ -2,6 +2,7 @@
 //! captive-portal checks land on the page. When a password is set, every API
 //! call except login needs an open session.
 
+#[cfg(feature = "mqtt")]
 mod mqtt;
 mod routes;
 
@@ -121,6 +122,7 @@ fn api(
     routes::texts(server, auth, device)?;
     routes::battery(server, auth, device)?;
     routes::mains2(server, auth, device)?;
+    #[cfg(feature = "mqtt")]
     mqtt::routes(server, auth, device)?;
     routes::remote(server, auth, device)?;
     routes::clock(server, auth, device)?;

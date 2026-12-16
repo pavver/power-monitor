@@ -20,6 +20,7 @@ use power_core::telegram::Outcome;
 use power_core::texts::{self, Values};
 
 use crate::bms::Bms;
+#[cfg(feature = "mqtt")]
 use crate::mqtt::Ha;
 use crate::settings::Settings;
 use crate::status::{now_ms, Status};
@@ -79,6 +80,7 @@ struct Notifier {
     retry_at_ms: u64,
     /// The panel says "waiting for Wi-Fi".
     waiting: bool,
+    #[cfg(feature = "mqtt")]
     ha: Ha,
 }
 
@@ -106,6 +108,7 @@ impl Notifier {
             seen_sent: telegram::sent_count(),
             retry_at_ms: 0,
             waiting: false,
+            #[cfg(feature = "mqtt")]
             ha: Ha::default(),
         }
     }
@@ -143,6 +146,7 @@ impl Notifier {
     /// go, once, and nothing more goes out.
     fn stand_down(&mut self) {
         if !self.status.notifier_down() {
+            #[cfg(feature = "mqtt")]
             self.ha.stand_down(&self.status);
             self.status.set_telegram("зупинено на час оновлення");
             self.status.set_notifier_down();
@@ -237,6 +241,7 @@ impl Notifier {
             pack: self.settings.pack(),
             local: crate::clock::local(),
         };
+        #[cfg(feature = "mqtt")]
         self.ha.tick(&self.settings, &self.status, &snap, now_ms());
         texts::values(&snap)
     }

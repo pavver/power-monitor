@@ -147,6 +147,7 @@ impl Status {
         *self.telegram.lock().unwrap() = text.into();
     }
 
+    #[cfg(feature = "mqtt")]
     pub fn set_mqtt(&self, text: impl Into<String>) {
         *self.mqtt.lock().unwrap() = text.into();
     }
@@ -155,6 +156,7 @@ impl Status {
         self.mqtt.lock().unwrap().clone()
     }
 
+    #[cfg(feature = "mqtt")]
     pub fn firmware(&self) -> &Firmware {
         &self.firmware
     }

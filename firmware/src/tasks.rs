@@ -62,7 +62,7 @@ fn lock() -> std::sync::MutexGuard<'static, Vec<(&'static str, Task, usize)>> {
 /// configuration; `None` for a task whose stack the configuration does not
 /// set (Wi-Fi, Bluetooth controller). A thread of ours runs as "pthread".
 /// The stacks of tasks ESP-IDF starts, as configured.
-const SYSTEM_STACKS: [(&str, u32); 12] = [
+const SYSTEM_STACKS: &[(&str, u32)] = &[
     ("IDLE0", sys::CONFIG_FREERTOS_IDLE_TASK_STACKSIZE),
     ("IDLE1", sys::CONFIG_FREERTOS_IDLE_TASK_STACKSIZE),
     ("ipc0", sys::CONFIG_ESP_IPC_TASK_STACK_SIZE),
@@ -72,8 +72,10 @@ const SYSTEM_STACKS: [(&str, u32); 12] = [
     ("tiT", sys::CONFIG_LWIP_TCPIP_TASK_STACK_SIZE),
     ("Tmr Svc", sys::CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH),
     ("main", sys::CONFIG_ESP_MAIN_TASK_STACK_SIZE),
+    #[cfg(feature = "bluetooth")]
     ("nimble_host", sys::CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE),
     ("httpd", crate::web::STACK as u32),
+    #[cfg(feature = "mqtt")]
     ("mqtt_task", crate::mqtt::STACK as u32),
 ];
 
