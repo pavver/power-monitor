@@ -12,11 +12,13 @@ pub mod bms;
 pub mod build;
 pub mod clock;
 pub mod cpu;
+pub mod deye;
 pub mod dns;
 pub mod features;
 pub mod felicity;
 pub mod form;
 pub mod ha;
+pub mod inverter;
 pub mod jk;
 #[cfg(test)]
 mod jk_frames;
