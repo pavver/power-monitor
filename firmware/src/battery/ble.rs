@@ -3,7 +3,7 @@
 
 use std::future::{poll_fn, Future};
 use std::pin::pin;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,34 +24,6 @@ const RELEASE: Duration = Duration::from_secs(5);
 const IDENTIFY: Duration = Duration::from_secs(20);
 /// A BMS answers a request within about a second.
 const REPLY: Duration = Duration::from_millis(2_500);
-
-/// A driver's state, and the condition its thread and the page wait on for
-/// a change of it.
-pub struct Watched<T> {
-    state: Mutex<T>,
-    pub changed: Condvar,
-}
-
-impl<T: Default> Watched<T> {
-    pub fn new() -> Self {
-        Self {
-            state: Mutex::new(T::default()),
-            changed: Condvar::new(),
-        }
-    }
-}
-
-impl<T> Watched<T> {
-    pub fn lock(&self) -> MutexGuard<'_, T> {
-        self.state.lock().unwrap()
-    }
-
-    /// Changes the state and wakes whoever waits on it.
-    pub fn update(&self, change: impl FnOnce(&mut T)) {
-        change(&mut self.lock());
-        self.changed.notify_all();
-    }
-}
 
 /// `work`, unless `limit` runs out first.
 pub async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> Option<T> {

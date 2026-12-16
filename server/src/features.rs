@@ -76,7 +76,18 @@ mod tests {
             .iter()
             .map(|f| f["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["telegram", "mqtt", "remote", "bms-jk", "bms-ant", "bms-probe"]);
+        assert_eq!(
+            ids,
+            [
+                "telegram",
+                "mqtt",
+                "remote",
+                "bms-jk",
+                "bms-ant",
+                "bms-felicity",
+                "bms-probe"
+            ]
+        );
         assert_eq!(all["features"][3]["group"]["id"], "bms");
         assert_eq!(all["features"][0]["group"], Value::Null);
         assert_eq!(all["list"], "telegram,mqtt,remote,bms-jk");

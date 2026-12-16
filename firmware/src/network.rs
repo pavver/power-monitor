@@ -37,7 +37,11 @@ use crate::settings::Settings;
 use crate::status::Status;
 
 mod setup_ap;
+#[cfg(feature = "bms-felicity")]
+mod visit;
 use setup_ap::{announce_channel_switches, offer_portal_uri, setup_ap, setup_ap_netif, spawn_dns};
+#[cfg(feature = "bms-felicity")]
+pub use visit::Visit;
 
 pub const SETUP_SSID: &str = "PowerMonitor-Setup";
 const RECONNECT_EVERY: Duration = Duration::from_secs(10);
@@ -57,6 +61,9 @@ pub enum Command {
     Connect(WifiCredentials),
     /// The user is moving to the home network, or setup is complete.
     CloseSetup,
+    /// A short visit to another network, back home after it.
+    #[cfg(feature = "bms-felicity")]
+    Visit(Visit),
 }
 
 type Wifi = BlockingWifi<EspWifi<'static>>;
@@ -100,7 +107,13 @@ pub fn start(
     };
     network.boot()?;
     let (commands, inbox) = command_channel();
-    crate::tasks::spawn("network", 5 * 1024, move || network.run(inbox))?;
+    // A visit (bms-felicity) runs its job here: a connection and a JSON answer.
+    let stack = if cfg!(feature = "bms-felicity") {
+        7 * 1024
+    } else {
+        5 * 1024
+    };
+    crate::tasks::spawn("network", stack, move || network.run(inbox))?;
     Ok(commands)
 }
 
@@ -139,6 +152,11 @@ impl Radio {
                 Ok(Command::Scan) => self.scan(),
                 Ok(Command::Connect(credentials)) => self.switch_to(credentials),
                 Ok(Command::CloseSetup) => self.close_setup(),
+                #[cfg(feature = "bms-felicity")]
+                Ok(Command::Visit(visit)) => {
+                    self.visit(visit);
+                    next_check = Instant::now() + RECONNECT_EVERY;
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     self.check_link();
                     next_check = Instant::now() + RECONNECT_EVERY;

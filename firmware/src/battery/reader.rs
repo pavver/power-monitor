@@ -16,7 +16,8 @@ use power_core::settings::Battery;
 use power_core::startup::Step;
 use serde::Serialize;
 
-use super::ble::{disconnect, identify_likely, scan, within, Watched};
+use super::ble::{disconnect, identify_likely, scan, within};
+use super::watched::Watched;
 use super::Source;
 use crate::settings::Settings;
 use crate::status::Status;
@@ -35,7 +36,8 @@ pub(crate) trait Driver: 'static {
 
     /// The next reading, within about `ANSWER`; `None`: the BMS ended its
     /// stream, and a fresh connection starts it again.
-    async fn next(client: &mut BLEClient, link: &mut Self::Link) -> Result<Option<Reading>, String>;
+    async fn next(client: &mut BLEClient, link: &mut Self::Link)
+        -> Result<Option<Reading>, String>;
 }
 
 /// A BMS answers a request, and streams its values, within about a second.

@@ -6,6 +6,8 @@
 #[cfg(bms)]
 mod bms;
 mod built_in;
+#[cfg(feature = "bms-felicity")]
+mod felicity;
 #[cfg(feature = "remote")]
 mod remote;
 #[cfg(feature = "texts")]
@@ -70,6 +72,8 @@ pub struct Settings {
     last_ip: RwLock<Option<String>>,
     #[cfg(bms)]
     battery: RwLock<Option<power_core::settings::Battery>>,
+    #[cfg(feature = "bms-felicity")]
+    felicity: RwLock<Option<power_core::felicity::Saved>>,
     divider: RwLock<Option<Divider>>,
     pack: RwLock<Option<Pack>>,
     /// Input 2 is watched in this run; a change on the page takes effect at the restart it brings.
@@ -108,6 +112,8 @@ impl Settings {
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
         #[cfg(bms)]
         let battery = bms::load(&nvs, preset.bms.clone());
+        #[cfg(feature = "bms-felicity")]
+        let felicity = felicity::load(&nvs);
         let stored = read(&nvs, DIVIDER, |s| Ok::<_, ()>(s.to_string()));
         let divider = Divider::from_stored(stored.as_deref(), built_in_divider());
         let pack = Pack::from_stored(
@@ -138,6 +144,8 @@ impl Settings {
             last_ip: RwLock::new(last_ip),
             #[cfg(bms)]
             battery: RwLock::new(battery),
+            #[cfg(feature = "bms-felicity")]
+            felicity: RwLock::new(felicity),
             divider: RwLock::new(divider),
             pack: RwLock::new(pack),
             mains2,

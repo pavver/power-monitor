@@ -58,3 +58,25 @@ pub fn local() -> Option<Local> {
         tm.tm_min as u8,
     ))
 }
+
+/// How far local time is ahead of UTC, in minutes; 0 while the clock is not set.
+#[cfg(feature = "bms-felicity")]
+pub fn utc_offset_min() -> i32 {
+    let mut now: esp_idf_svc::sys::time_t = 0;
+    // SAFETY: time() fills `now`.
+    unsafe { esp_idf_svc::sys::time(&mut now) };
+    if !clock::is_set(now as i64) {
+        return 0;
+    }
+    let mut tm = unsafe { std::mem::zeroed::<esp_idf_svc::sys::tm>() };
+    // SAFETY: localtime_r converts `now` into local broken-down time in `tm`.
+    if unsafe { esp_idf_svc::sys::localtime_r(&now, &mut tm) }.is_null() {
+        return 0;
+    }
+    let days = clock::days_since_1970(tm.tm_year + 1900, (tm.tm_mon + 1) as u8, tm.tm_mday as u8);
+    let local = i64::from(days) * 86_400
+        + i64::from(tm.tm_hour) * 3_600
+        + i64::from(tm.tm_min) * 60
+        + i64::from(tm.tm_sec);
+    i32::try_from((local - now as i64) / 60).unwrap_or(0)
+}

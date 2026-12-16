@@ -15,16 +15,22 @@ use power_core::battery::Reading;
 use crate::settings::Settings;
 use crate::status::Status;
 
-#[cfg(feature = "bluetooth")]
-mod ble;
 #[cfg(feature = "bms-ant")]
 mod ant;
+#[cfg(feature = "bluetooth")]
+mod ble;
+#[cfg(feature = "bms-felicity")]
+mod felicity;
+#[cfg(any(feature = "bms-felicity", feature = "bms-probe"))]
+mod felicity_search;
 #[cfg(feature = "bms-jk")]
 mod jk;
 #[cfg(feature = "bms-probe")]
 pub mod probe;
 #[cfg(bms)]
 pub mod reader;
+#[cfg(any(feature = "bluetooth", feature = "bms-felicity"))]
+mod watched;
 
 /// Battery values this old still go into a message. A BMS streams them
 /// about every second while connected; older ones mean the link is down.
@@ -49,7 +55,9 @@ pub type Bms = reader::Bms<jk::Jk>;
 pub type Bms = reader::Bms<ant::Ant>;
 #[cfg(feature = "bms-probe")]
 pub type Bms = probe::Bms;
-#[cfg(not(any(bms, feature = "bms-probe")))]
+#[cfg(feature = "bms-felicity")]
+pub type Bms = felicity::Bms;
+#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
 pub type Bms = NoBms;
 
 /// Starts the build's driver.
@@ -63,7 +71,12 @@ pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<B
     probe::Bms::start(settings.clone(), status.clone())
 }
 
-#[cfg(not(any(bms, feature = "bms-probe")))]
+#[cfg(feature = "bms-felicity")]
+pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
+    felicity::Bms::start(settings.clone(), status.clone())
+}
+
+#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
 pub fn start(_: &Arc<Settings>, _: &Arc<Status>) -> anyhow::Result<Bms> {
     Ok(NoBms)
 }
@@ -75,17 +88,22 @@ pub fn chosen(settings: &Settings) -> bool {
     settings.battery().is_some()
 }
 
-#[cfg(not(bms))]
+#[cfg(feature = "bms-felicity")]
+pub fn chosen(settings: &Settings) -> bool {
+    settings.felicity().is_some()
+}
+
+#[cfg(not(any(bms, feature = "bms-felicity")))]
 pub fn chosen(_: &Settings) -> bool {
     false
 }
 
 /// A build with no BMS driver: nothing is ever read.
-#[cfg(not(any(bms, feature = "bms-probe")))]
+#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
 #[derive(Clone)]
 pub struct NoBms;
 
-#[cfg(not(any(bms, feature = "bms-probe")))]
+#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
 impl Source for NoBms {
     #[cfg(notifier)]
     fn recent_reading(&self, _: Duration) -> Option<Reading> {

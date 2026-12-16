@@ -12,6 +12,8 @@ pub(in crate::web) fn battery(
     search(server, auth, d)?;
     #[cfg(bms)]
     bms(server, auth, d)?;
+    #[cfg(feature = "bms-felicity")]
+    felicity(server, auth, d)?;
     divider(server, auth, d)
 }
 
@@ -47,6 +49,38 @@ fn bms(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result
         dev.settings.save_battery(None).map_err(|e| e.to_string())?;
         dev.bms.forget();
         json(&"forgotten")
+    })
+}
+
+/// A Felicity battery: the search, choosing one, giving one the home network.
+#[cfg(feature = "bms-felicity")]
+fn felicity(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+    let dev = d.clone();
+    get(server, auth, "/api/bms", move || json(&dev.bms.view()))?;
+
+    let dev = d.clone();
+    post(server, auth, "/api/bms/scan", move |_| {
+        json(&dev.bms.scan()?)
+    })?;
+
+    let dev = d.clone();
+    post(server, auth, "/api/bms", move |body| {
+        let saved = power_core::felicity::Saved::from_form(body).ok_or("це не батарея Felicity")?;
+        dev.bms.choose(Some(saved))?;
+        json(&"saved")
+    })?;
+
+    let dev = d.clone();
+    post(server, auth, "/api/bms/forget", move |_| {
+        dev.bms.choose(None)?;
+        json(&"forgotten")
+    })?;
+
+    let dev = d.clone();
+    post(server, auth, "/api/bms/join", move |body| {
+        let fields = power_core::form::parse(body);
+        dev.bms.join(power_core::form::field(&fields, "serial"))?;
+        json(&"joining")
     })
 }
 

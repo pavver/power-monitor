@@ -110,13 +110,19 @@ function route(page, dev) {
     if (url.pathname === "/api/bms") {
       if (route.request().method() === "POST") {
         dev.bmsSaved = Object.fromEntries(new URLSearchParams(route.request().postData()));
-        dev.bms.battery = { name: dev.bmsSaved.name, address: dev.bmsSaved.address };
+        dev.bms.battery = { name: dev.bmsSaved.name || dev.bmsSaved.serial, address: dev.bmsSaved.address };
         dev.bms.link = "connected";
         dev.bms.reading = BMS_READING;
         return json("saved");
       }
       dev.bmsPolls++;
       return json(dev.bms);
+    }
+    if (url.pathname === "/api/bms/join") {
+      dev.joinAsked = Object.fromEntries(new URLSearchParams(route.request().postData())).serial;
+      dev.bms.joining = dev.joinAsked;
+      setTimeout(() => { dev.bms.joining = null; dev.bms.joined = { ok: true, serial: dev.joinAsked }; }, 1500);
+      return json("joining");
     }
     if (url.pathname === "/api/bms/scan") {
       dev.bms.scanning = true;
@@ -784,6 +790,7 @@ async function runProbe() {
     { name: "ANT-BLE16ZMUB", address: "16:AA:22:02:23:45", random: false, rssi: -79, likely: true, kind: "ant", confirmed: true, title: "ANT BMS", feature: "bms-ant" },
     { name: "JK-B2A24S", address: "C8:47:8C:F2:7E:03", random: false, rssi: -60, likely: true, kind: "jk", confirmed: true, title: "JK BMS", feature: "bms-jk" },
     { name: "Battery", address: "28:D4:1E:37:E8:CE", random: false, rssi: -89, likely: true, kind: null, confirmed: false, title: null, feature: null },
+    { serial: "F074504823026120237", address: null, rssi: -21 },
   ];
   const look = async (features, shot) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -799,7 +806,7 @@ async function runProbe() {
     await page.click('[data-go="bms"]');
     await page.waitForSelector("#s-bms.on");
     await page.click("#bms-scan-btn");
-    await page.waitForFunction(() => document.querySelectorAll("#bms-found .op-list-item").length === 3, null, { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelectorAll("#bms-found .op-list-item").length === 4, null, { timeout: 8000 });
     const rows = await page.$$eval("#bms-found .op-list-item", items => items.map(i => [i.textContent.includes("Обрати"), i.querySelector(".op-list-subtitle")?.textContent || ""]));
     const intro = await page.$eval("#s-bms", s => s.innerText.includes("лише визначає, яка BMS поруч"));
     await page.screenshot({ path: OUT + "/" + shot, fullPage: true });
@@ -814,10 +821,56 @@ async function runProbe() {
     && probe.rows[0][1].includes("це ANT BMS · фіча «bms-ant»")
     && probe.rows[1][1].includes("це JK BMS · фіча «bms-jk»")
     && probe.rows[2][1].includes("схоже на BMS")
+    && probe.rows[3][1] === "F074504823026120237 · точка доступу, -21 дБм · фіча «bms-felicity»" && !jk.rows[3][0]
     && !jk.rows[0][0] && jk.rows[1][0] && jk.rows[2][0]
     && jk.rows[1][1].endsWith("це JK BMS");
   if (!ok) process.exitCode = 1;
   console.log((ok ? "PASS " : "FAIL ") + "probe", JSON.stringify({ probe, jk, errors }));
+}
+
+/* A Felicity build: one battery on the home network, one only on the air
+   (its own access point), which is given the home network. */
+async function runFelicity() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.features = ["bms-felicity"];
+  dev.bms = { felicity: true, battery: null, link: "off", error: null, device: null, reading: null, scanning: false, found: [], joining: null, joined: null };
+  dev.scanFound = [
+    { serial: "F074504823026120237", address: null, rssi: -21 },
+    { serial: "F075704831426060274", address: "192.168.1.20", rssi: null },
+  ];
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.click('[data-go="bms"]');
+  await page.waitForSelector("#s-bms.on");
+  const intro = await page.$eval("#s-bms", s => s.innerText.includes("Батарея Felicity читається по Wi-Fi"));
+  await page.click("#bms-scan-btn");
+  await page.waitForFunction(() => document.querySelectorAll("#bms-found .op-list-item").length === 2, null, { timeout: 8000 });
+  const rows = await page.$$eval("#bms-found .op-list-item", items => items.map(i => i.innerText.replace(/\s+/g, " ")));
+  await page.screenshot({ path: OUT + "/felicity-0-found.png", fullPage: true });
+  await page.click("#bms-found .op-list-item:nth-child(1) button");
+  await page.waitForFunction(() => document.getElementById("bms-msg").textContent.includes("Передаю батареї"), null, { timeout: 4000 });
+  const away = await page.$eval("#bms-msg", n => n.textContent);
+  await page.screenshot({ path: OUT + "/felicity-1-joining.png", fullPage: true });
+  await page.waitForFunction(() => document.getElementById("bms-msg").textContent.includes("отримала домашню мережу"), null, { timeout: 8000 });
+  await page.click("#bms-found .op-list-item:nth-child(2) button");
+  await page.waitForFunction(() => !document.getElementById("bms-live").classList.contains("hidden"), null, { timeout: 6000 });
+  const chosen = await page.$eval("#bms-chosen", n => n.textContent);
+  await page.screenshot({ path: OUT + "/felicity-2-chosen.png", fullPage: true });
+  await browser.close();
+  const ok = errors.length === 0 && intro
+    && rows[0].includes("Felicity F074504823026120237") && rows[0].includes("точка доступу, -21 дБм") && rows[0].includes("Додати в мережу")
+    && rows[1].includes("у мережі, 192.168.1.20") && rows[1].includes("Обрати")
+    && dev.joinAsked === "F074504823026120237" && away.includes("зникне зі зв'язку")
+    && dev.bmsSaved.serial === "F075704831426060274" && dev.bmsSaved.address === "192.168.1.20"
+    && chosen.includes("F075704831426060274");
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "felicity", JSON.stringify({ rows, away, chosen, saved: dev.bmsSaved, errors }));
 }
 
 async function runMqtt() {
@@ -1019,6 +1072,7 @@ if (require.main === module) (async () => {
   await runMqtt();
   await runFeatures();
   await runProbe();
+  await runFelicity();
   await runSystem();
   await runOpenedOnScreen();
 })().catch(e => { console.error(e); process.exit(1); });

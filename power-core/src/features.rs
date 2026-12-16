@@ -114,7 +114,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 6] = [
+pub const CATALOG: [Feature; 7] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -183,6 +183,22 @@ pub const CATALOG: [Feature; 6] = [
             heap_kb: 0,
         }),
     },
+    // A Felicity battery over Wi-Fi (power_core::felicity): found on the
+    // home network, or on the air by its own access point and given the
+    // home network by a short visit there. No Bluetooth.
+    Feature {
+        id: "bms-felicity",
+        title: "Felicity по Wi-Fi",
+        group: Some(Group::Bms),
+        needs: &[],
+        variables: &[],
+        // Reading a battery every 10 s, searching the home network for it
+        // when it stopped answering, the network thread's bigger stack.
+        cost: Some(Cost {
+            flash_kb: 95,
+            heap_kb: 16,
+        }),
+    },
     // For a board whose BMS is not known yet: it says which one is near
     // (power_core::bms) and which feature reads it, and reads nothing.
     Feature {
@@ -191,11 +207,11 @@ pub const CATALOG: [Feature; 6] = [
         group: Some(Group::Bms),
         needs: &[Base::Bluetooth],
         variables: &[],
-        // Its image (1308 KB) and heap (92 KB taken, searching and asking)
-        // are within the Bluetooth base's, which was measured with JK's.
+        // Beyond the Bluetooth base's, measured with JK's: the search for
+        // Felicity batteries, and the heap of a search that asked an ANT.
         cost: Some(Cost {
-            flash_kb: 0,
-            heap_kb: 0,
+            flash_kb: 12,
+            heap_kb: 1,
         }),
     },
 ];

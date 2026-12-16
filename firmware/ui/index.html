@@ -677,16 +677,20 @@ darkScheme.addEventListener("change", followScheme);
 
 <!-- Battery: a BMS read over Bluetooth while this screen is open -->
 <section id="s-bms">
-  <div class="card hidden" id="bms-live" data-feature="bms-jk bms-ant">
+  <div class="card hidden" id="bms-live" data-feature="bms-jk bms-ant bms-felicity">
     <div class="power"><span class="badge big pending" id="bms-badge"></span>
       <div><b id="bms-head">—</b><span class="muted small" id="bms-sub"></span></div></div>
     <p class="small muted">Натисніть рядок, щоб скопіювати змінну для тексту повідомлення.</p>
     <div class="list" id="bms-values"></div>
     <p class="small muted" id="bms-device"></p>
   </div>
-  <div class="card" data-feature="bms-jk bms-ant bms-probe">
+  <div class="card" data-feature="bms-jk bms-ant bms-probe bms-felicity">
     <h2>BMS</h2>
-    <p class="small muted" id="bms-chosen" data-feature="bms-jk bms-ant"></p>
+    <p class="small muted" id="bms-chosen" data-feature="bms-jk bms-ant bms-felicity"></p>
+    <p class="small muted" data-feature="bms-felicity">Батарея Felicity читається по Wi-Fi, коли вона в тій самій
+      мережі, що й пристрій. Якщо батарея ще не в мережі, пошук знайде її точку доступу, і кнопка «Додати в мережу»
+      передасть їй назву й пароль домашньої мережі: пристрій на хвилину відійде до точки доступу батареї й
+      повернеться.</p>
     <p class="small muted" data-feature="bms-probe">Ця прошивка не читає BMS, а лише визначає, яка BMS поруч:
       шукає пристрої Bluetooth і питає схожі на BMS кожним відомим протоколом. Під кожною знайденою
       написано, з якою фічею збирати прошивку, щоб її читати.</p>
@@ -2179,7 +2183,7 @@ async function refreshBms() {
   if (view !== "bms") return;
   // A build without a BMS driver or the search has only the divider.
   const noBms = Promise.resolve({bluetooth: false, battery: null, found: [], link: "off", reading: null});
-  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-ant bms-probe") ? api("/api/bms") : noBms, api("/api/divider")]); }
+  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-ant bms-probe bms-felicity") ? api("/api/bms") : noBms, api("/api/divider")]); }
   catch (e) { say("bms-msg", e.message, "err"); return; }
   fillDivider();
   renderBms();
@@ -2190,6 +2194,7 @@ function bmsLinkText() {
   switch (bms.link) {
     case "connected": return r ? "оновлено " + r.age_s + " с тому" : "з'єднано, чекаю даних";
     case "connecting": return "з'єднуюся…";
+    case "seeking": return "шукаю батарею в домашній мережі…";
     case "failed": return "помилка: " + bms.error;
     default: return r ? "дані " + r.age_s + " с тому" : "очікую з'єднання";
   }
@@ -2199,7 +2204,7 @@ function renderBms() {
   const b = bms.battery, r = bms.reading;
   renderDivider();
   $("bms-live").classList.toggle("hidden", !b);
-  $("bms-chosen").textContent = b ? "Вибрано «" + b.name + "», " + b.address + "."
+  $("bms-chosen").textContent = b ? "Вибрано «" + b.name + "», " + (b.address || "адресу в мережі ще шукаю") + "."
     : "BMS ще не вибрано. Натисніть «Шукати поруч» і оберіть свою BMS зі списку.";
   $("bms-forget-btn").classList.toggle("hidden", !b);
   if (b) {
@@ -2210,11 +2215,13 @@ function renderBms() {
     const d = bms.device;
     $("bms-device").textContent = d ? d.model + " · hardware " + d.hardware + " · software " + d.software : "";
   }
-  const found = bms.found.filter(f => !b || f.address !== b.address);
+  const found = bms.found.filter(f => !b || (f.serial ? f.serial !== b.name : f.address !== b.address));
   $("bms-found").classList.toggle("hidden", !bms.scanning && !found.length);
   // While searching, then while asking the likely ones what they are.
   const busy = el("div", {class: "empty"}, el("span", {class: "badge pending"}),
-    found.length ? "Питаю схожі на BMS, що вони таке…" : "Шукаю пристрої Bluetooth поруч…");
+    bms.felicity ? "Шукаю батареї Felicity: в ефірі й у домашній мережі…"
+      : found.length ? "Питаю схожі на BMS, що вони таке…" : "Шукаю пристрої Bluetooth поруч…");
+  if (bms.felicity) sayJoin();
   if (!choosingBms) $("bms-found").replaceChildren(...found.map(bmsRow), ...(bms.scanning ? [busy] : []));
 }
 
@@ -2271,8 +2278,38 @@ function bmsValueRow(name, label, value) {
   return opListItem({title: label, subtitle: note, trailing: value == null ? "—" : withUnit(name, value), onClick: copy, attrs: {title: "Скопіювати " + variable}});
 }
 
+/* A Felicity battery: chosen where it is on the home network, or first
+   given the home network through its own access point. */
+function felicityRow(f) {
+  const where = [f.serial, f.address ? "у мережі, " + f.address : "", f.rssi != null ? "точка доступу, " + f.rssi + " дБм" : ""];
+  const button = el("button", {type: "button", class: "btn"}, f.address ? "Обрати" : "Додати в мережу");
+  actionButton(button, async () => {
+    choosingBms = true;
+    try {
+      if (f.address) {
+        await api("/api/bms", {serial: f.serial, address: f.address});
+        say("bms-msg", "Збережено. Читаю «" + f.serial + "»…", "ok");
+      } else {
+        await api("/api/bms/join", {serial: f.serial});
+      }
+    } finally { choosingBms = false; }
+    await refreshBms();
+  }, {msg: "bms-msg"});
+  // The search of a build that reads another BMS, or none, only says which feature does.
+  if (!has("bms-felicity")) return opListItem({title: "Felicity", subtitle: [...where, "фіча «bms-felicity»"].filter(Boolean).join(" · ")});
+  return opListItem({title: "Felicity", subtitle: where.filter(Boolean).join(" · "), trailing: bms.joining ? undefined : button});
+}
+
+/* How giving a battery the home network goes: the device is away meanwhile. */
+function sayJoin() {
+  if (bms.joining) say("bms-msg", "Передаю батареї " + bms.joining + " домашню мережу. Пристрій на хвилину зникне зі зв'язку…", "wait");
+  else if (bms.joined && bms.joined.ok) say("bms-msg", "Батарея отримала домашню мережу; шукаю її там.", "ok");
+  else if (bms.joined) say("bms-msg", "Не вдалося: " + bms.joined.error, "err");
+}
+
 let choosingBms = false;
 function bmsRow(f) {
+  if (f.serial) return felicityRow(f);
   const choose = el("button", {type: "button", class: "btn"}, "Обрати");
   actionButton(choose, async () => {
     choosingBms = true;

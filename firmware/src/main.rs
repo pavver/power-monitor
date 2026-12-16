@@ -72,6 +72,8 @@ fn main() -> anyhow::Result<()> {
         status.clone(),
         notices,
     )?;
+    #[cfg(any(feature = "bms-felicity", feature = "bms-probe"))]
+    bms.attach(network.clone());
     #[cfg(feature = "remote")]
     let remote = support(&settings, &status)?;
     #[cfg(not(feature = "remote"))]

@@ -1,9 +1,12 @@
 //! A build for a board whose BMS is not known yet: on demand it searches,
 //! asks each likely device which protocol it answers (power_core::bms), and
-//! the page says which BMS that is and which feature reads it. Nothing is
-//! read or kept connected. One thread owns the radio.
+//! the page says which BMS that is and which feature reads it. Felicity
+//! batteries, which talk Wi-Fi, are looked for too: on the air by their own
+//! access point, and on the home network. Nothing is read or kept
+//! connected. One thread owns the radio.
 
-use std::sync::{Arc, MutexGuard};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use esp32_nimble::BLEDevice;
@@ -12,8 +15,11 @@ use esp_idf_svc::hal::task::block_on;
 use power_core::battery::Reading;
 use power_core::bms::Found;
 
-use super::ble::{identify_likely, scan, Watched};
+use super::ble::{identify_likely, scan};
+use super::felicity_search;
+use super::watched::Watched;
 use super::Source;
+use crate::network::Command;
 use crate::settings::Settings;
 use crate::status::Status;
 
@@ -22,6 +28,7 @@ struct State {
     asked: bool,
     scanning: bool,
     found: Vec<Found>,
+    felicity: Vec<power_core::felicity::Found>,
     /// A firmware update asked the thread to let go of the radio.
     stopping: bool,
     parked: bool,
@@ -32,6 +39,7 @@ pub struct Bms {
     shared: Arc<Watched<State>>,
     settings: Arc<Settings>,
     status: Arc<Status>,
+    network: Arc<OnceLock<Sender<Command>>>,
 }
 
 impl Source for Bms {
@@ -64,14 +72,22 @@ impl Source for Bms {
 
 impl Bms {
     pub fn start(settings: Arc<Settings>, status: Arc<Status>) -> anyhow::Result<Self> {
-        let bms = Self {
-            shared: Arc::new(Watched::new()),
-            settings,
-            status,
-        };
-        let worker = bms.clone();
-        crate::tasks::spawn("bms", 6 * 1024, move || block_on(worker.run()))?;
-        Ok(bms)
+        let network = Arc::new(OnceLock::new());
+        Watched::spawn(
+            "bms",
+            |shared| Self {
+                shared,
+                settings,
+                status,
+                network,
+            },
+            |bms| block_on(bms.run()),
+        )
+    }
+
+    /// The network thread, for a fresh scan of the air.
+    pub fn attach(&self, network: Sender<Command>) {
+        let _ = self.network.set(network);
     }
 
     /// What the page shows: the BMS screen of a build that reads none.
@@ -86,14 +102,15 @@ impl Bms {
             "device": null,
             "reading": null,
             "scanning": state.scanning || state.asked,
-            "found": state.found.iter().map(Found::view).collect::<Vec<_>>(),
+            "found": state.found.iter().map(Found::view)
+                .chain(state.felicity.iter().map(|f| serde_json::json!(f)))
+                .collect::<Vec<_>>(),
         })
     }
 
     /// Looks for devices nearby; the result shows up in `view`.
     pub fn scan(&self) -> Result<&'static str, String> {
-        self.update(|state| state.asked = true);
-        Ok("scanning")
+        self.shared.ask_search(|state| state.asked = true)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -110,9 +127,11 @@ impl Bms {
                 scan(|| crate::web::planned_restart(&self.settings, &self.status)).await;
             self.update(|state| state.found = found.clone());
             identify_likely(&mut found, || !self.lock().stopping).await;
+            self.update(|state| state.found = found);
+            let felicity = felicity_search::everywhere(&self.status, self.network.get());
             self.update(|state| {
                 state.scanning = false;
-                state.found = found;
+                state.felicity = felicity;
             });
         }
         self.update(|state| state.parked = true);
