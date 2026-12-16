@@ -177,20 +177,22 @@ pub(super) async fn scan(stuck: impl FnOnce()) -> Vec<Found> {
     let mut heard = Vec::new();
     {
         let mut scanner = BLEScan::new();
-        let mut search = pin!(scanner.active_scan(true).start(device, SCAN_MS, |seen, data| {
-            let address = seen.addr();
-            heard.push(Found {
-                name: data.name().map(|n| n.to_string()).unwrap_or_default(),
-                address: address.to_string().to_uppercase(),
-                random: matches!(
-                    address.addr_type(),
-                    BLEAddressType::Random | BLEAddressType::RandomID
-                ),
-                rssi: seen.rssi(),
-                service: data.is_advertising_service(&uuid16(jk::SERVICE)),
-            });
-            None::<()>
-        }));
+        let mut search = pin!(scanner
+            .active_scan(true)
+            .start(device, SCAN_MS, |seen, data| {
+                let address = seen.addr();
+                heard.push(Found {
+                    name: data.name().map(|n| n.to_string()).unwrap_or_default(),
+                    address: address.to_string().to_uppercase(),
+                    random: matches!(
+                        address.addr_type(),
+                        BLEAddressType::Random | BLEAddressType::RandomID
+                    ),
+                    rssi: seen.rssi(),
+                    service: data.is_advertising_service(&uuid16(jk::SERVICE)),
+                });
+                None::<()>
+            }));
         match within(SCAN_LIMIT, search.as_mut()).await {
             Some(Ok(_)) => {}
             Some(Err(error)) => log::warn!("bms scan: {error:?}"),
