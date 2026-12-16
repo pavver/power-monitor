@@ -78,6 +78,12 @@ fn check_features() -> Set {
     }
     // The page shows only what the build has.
     println!("cargo:rustc-env=FEATURES={}", set.list());
+    // `notifier`: something passes on what the device measures (Home
+    // Assistant, Telegram); without it there is no notifier thread.
+    println!("cargo::rustc-check-cfg=cfg(notifier)");
+    if set.has("mqtt") || set.has("telegram") {
+        println!("cargo::rustc-cfg=notifier");
+    }
     set
 }
 

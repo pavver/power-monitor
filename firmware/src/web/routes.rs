@@ -2,9 +2,11 @@
 
 mod access;
 mod battery;
+#[cfg(feature = "texts")]
 mod texts;
 pub(super) use access::access;
 pub(super) use battery::battery;
+#[cfg(feature = "texts")]
 pub(super) use texts::texts;
 
 use std::sync::mpsc::Sender;
@@ -18,26 +20,31 @@ use power_core::api::Link;
 use power_core::auth::{expired_cookie, NewPassword, PasswordHash};
 use power_core::form;
 use power_core::pack::Pack;
+#[cfg(feature = "texts")]
 use power_core::power::Line;
 #[cfg(feature = "remote")]
 use power_core::remote::RemoteSettings;
 #[cfg(feature = "bms-jk")]
 use power_core::settings::Battery;
-use power_core::settings::{Bot, Divider, WifiCredentials};
+#[cfg(feature = "telegram")]
+use power_core::settings::Bot;
+use power_core::settings::{Divider, WifiCredentials};
 
 use super::{
-    accept, deny, get, json, json_text, login, planned_restart, post, post_text, read_body,
-    respond, restart_soon, token, Answer, Auth, MAX_FORM,
+    deny, get, json, json_text, login, planned_restart, post, post_text, read_body, respond,
+    restart_soon, Answer, Auth, MAX_FORM,
 };
+#[cfg(feature = "texts")]
+use crate::battery::BMS_MAX_AGE;
 use crate::battery::{Bms, Source};
 use crate::network::Command;
-use crate::notifier::BMS_MAX_AGE;
 use crate::ota;
 use crate::random;
 #[cfg(feature = "remote")]
 use crate::remote::Remote;
 use crate::settings::Settings;
 use crate::status::Status;
+#[cfg(feature = "telegram")]
 use crate::telegram;
 use crate::voltmeter::Voltmeter;
 
@@ -64,6 +71,7 @@ impl Device {
     }
 
     /// Sends the test message to `bot`, with the battery and status as it is now.
+    #[cfg(feature = "telegram")]
     fn send_test(&self, bot: &Bot) -> Result<(), String> {
         let status_tpl = self
             .settings
@@ -139,24 +147,27 @@ pub(super) fn saved_wifi(
     })
 }
 
-/// The bot and the message texts.
+/// The bot, and a test message through it.
+#[cfg(feature = "telegram")]
 pub(super) fn bot(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     bot_lookup(server, auth)?;
     bot_settings(server, auth, d)?;
-    messages(server, auth, d)
+    test_message(server, auth, d)
 }
 
 /// What a token can see, before anything is saved.
+#[cfg(feature = "telegram")]
 fn bot_lookup(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
     post(server, auth, "/api/bot/check", |body| {
-        let username = telegram::bot_username(&token(body)?)?;
+        let username = telegram::bot_username(&super::token(body)?)?;
         json(&serde_json::json!({ "username": username }))
     })?;
     post(server, auth, "/api/bot/chats", |body| {
-        json(&telegram::chats(&token(body)?)?)
+        json(&telegram::chats(&super::token(body)?)?)
     })
 }
 
+#[cfg(feature = "telegram")]
 fn bot_settings(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/bot", move |body| {
@@ -173,14 +184,23 @@ fn bot_settings(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyho
     })
 }
 
-/// The texts' fields, and a test message with them.
-fn messages(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+/// The texts' fields: the device's name.
+pub(super) fn messages(
+    server: &mut Server,
+    auth: &Arc<Auth>,
+    d: &Arc<Device>,
+) -> anyhow::Result<()> {
     let dev = d.clone();
     // `?field=<key>`, and the text as it is.
     post_text(server, auth, "/api/messages", move |query, text| {
         saved(dev.settings.save_message_field(query, text))?;
         json(&"saved")
-    })?;
+    })
+}
+
+/// A test message with the status as it is now.
+#[cfg(feature = "telegram")]
+fn test_message(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
     post(server, auth, "/api/test", move |_| {
         let bot = dev.settings.bot().ok_or("Спершу налаштуйте бота.")?;
@@ -235,6 +255,11 @@ pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> 
     })
 }
 
+/// The resource monitor: memory, tasks, flash, the last crash.
+pub(super) fn system(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
+    get(server, auth, "/api/system", || json(&crate::system::view()))
+}
+
 /// Time zone and wall-clock time.
 pub(super) fn clock(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
@@ -269,6 +294,7 @@ pub(super) fn clock(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
 }
 
 /// The values templates see right now, as the notifier sees them.
+#[cfg(feature = "texts")]
 fn current_values(dev: &Device) -> power_core::texts::Values {
     let device_name = dev.settings.with_messages(|m| m.device_name().to_string());
     let last_ip = dev.settings.last_ip();

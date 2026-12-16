@@ -83,6 +83,7 @@ pub struct Bms {
 
 impl Source for Bms {
     /// The last values read of the saved BMS, if not older than `max_age`.
+    #[cfg(notifier)]
     fn recent_reading(&self, max_age: Duration) -> Option<Reading> {
         self.settings.battery()?;
         let state = self.lock();

@@ -66,6 +66,7 @@ impl Status {
         }
     }
 
+    #[cfg(feature = "texts")]
     pub fn mains1_was(&self) -> Option<u64> {
         *self.mains1_was.lock().unwrap()
     }
@@ -99,12 +100,14 @@ impl Status {
     }
 
     /// The notifier's answer: nothing more goes out until the restart.
+    #[cfg(notifier)]
     pub fn set_notifier_down(&self) {
         self.notifier_down.store(true, Ordering::SeqCst);
     }
 
+    /// A build with no notifier has none to wait for.
     pub fn notifier_down(&self) -> bool {
-        self.notifier_down.load(Ordering::SeqCst)
+        !cfg!(notifier) || self.notifier_down.load(Ordering::SeqCst)
     }
 
     pub fn startup(&self) -> &Startup {
@@ -143,6 +146,7 @@ impl Status {
         })
     }
 
+    #[cfg(feature = "telegram")]
     pub fn set_telegram(&self, text: impl Into<String>) {
         *self.telegram.lock().unwrap() = text.into();
     }
@@ -161,6 +165,7 @@ impl Status {
         &self.firmware
     }
 
+    #[cfg(feature = "telegram")]
     pub fn set_pending(&self, count: usize) {
         self.pending.store(count, Ordering::Relaxed);
     }

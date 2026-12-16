@@ -14,6 +14,7 @@ use super::{read, Settings};
 const NAMES_KEY: &str = "#names";
 const N_KEY: &str = "n";
 const STATUS_CFG: &str = "status_cfg";
+#[cfg(feature = "telegram")]
 const STATUS_LIVE: &str = "status_live";
 
 struct TplNvsLib<'a>(&'a EspNvs<NvsDefault>);
@@ -133,6 +134,7 @@ impl Settings {
     }
 
     /// Returns the current automations and generation counter.
+    #[cfg(feature = "telegram")]
     pub fn automations_with_gen(&self) -> (Vec<Automation>, u32) {
         (
             self.automations.read().unwrap().clone(),
@@ -198,6 +200,7 @@ impl Settings {
     }
 
     /// Last saved live status message state, if any.
+    #[cfg(feature = "telegram")]
     pub fn live(&self) -> Option<Live> {
         read(
             &self.nvs.lock().unwrap(),
@@ -207,6 +210,7 @@ impl Settings {
     }
 
     /// Saves or clears the live status message state in NVS.
+    #[cfg(feature = "telegram")]
     pub fn save_live(&self, live: Option<&Live>) -> anyhow::Result<()> {
         let nvs = self.nvs.lock().unwrap();
         match live {

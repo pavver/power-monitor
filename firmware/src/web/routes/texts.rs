@@ -1,6 +1,7 @@
 //! Templates, automations, and the live status policy.
 
 use super::*;
+use crate::web::accept;
 
 /// Templates, automations, and live status policy.
 pub(in crate::web) fn texts(
@@ -16,10 +17,8 @@ pub(in crate::web) fn texts(
     status(server, auth, d)
 }
 
-/// The resource monitor, and what every value is now, for the page's
-/// pickers (missing ones are null).
+/// What every value is now, for the page's pickers (missing ones are null).
 fn values(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
-    get(server, auth, "/api/system", || json(&crate::system::view()))?;
     let dev = d.clone();
     get(server, auth, "/api/values", move || {
         let values = current_values(&dev);

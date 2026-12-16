@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(notifier)]
 use power_core::battery::Reading;
 
 use crate::settings::Settings;
@@ -16,10 +17,16 @@ use crate::status::Status;
 #[cfg(feature = "bms-jk")]
 pub mod jk;
 
+/// Battery values this old still go into a message. A BMS streams them
+/// about every second while connected; older ones mean the link is down.
+#[cfg(notifier)]
+pub const BMS_MAX_AGE: Duration = Duration::from_secs(60);
+
 /// What every BMS driver gives the rest of the firmware.
 pub trait Source {
     /// The last values read, if not older than `max_age`; never waits.
     /// `None` too while no BMS is chosen.
+    #[cfg(notifier)]
     fn recent_reading(&self, max_age: Duration) -> Option<Reading>;
 
     /// For a firmware update: lets go of the BMS, and of the memory its
@@ -62,6 +69,7 @@ pub struct NoBms;
 
 #[cfg(not(feature = "bms-jk"))]
 impl Source for NoBms {
+    #[cfg(notifier)]
     fn recent_reading(&self, _: Duration) -> Option<Reading> {
         None
     }

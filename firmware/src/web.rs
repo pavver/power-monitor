@@ -19,6 +19,7 @@ use power_core::auth::Sessions;
 use power_core::form;
 use power_core::portal::redirect_target;
 use power_core::power::Line;
+#[cfg(feature = "telegram")]
 use power_core::settings::BotToken;
 use serde::Serialize;
 
@@ -120,7 +121,10 @@ fn api(
     device: &Arc<routes::Device>,
 ) -> anyhow::Result<()> {
     routes::setup(server, auth, device)?;
+    #[cfg(feature = "telegram")]
     routes::bot(server, auth, device)?;
+    routes::messages(server, auth, device)?;
+    #[cfg(feature = "texts")]
     routes::texts(server, auth, device)?;
     routes::battery(server, auth, device)?;
     routes::mains2(server, auth, device)?;
@@ -131,6 +135,7 @@ fn api(
     #[cfg(feature = "remote")]
     routes::saved_wifi(server, auth, device)?;
     routes::clock(server, auth, device)?;
+    routes::system(server, auth)?;
     routes::access(server, auth, device)
 }
 
@@ -211,6 +216,7 @@ fn login(auth: &Auth, body: &str) -> Reply {
     }
 }
 
+#[cfg(feature = "telegram")]
 fn token(body: &str) -> Result<BotToken, String> {
     BotToken::parse(form::field(&form::parse(body), "token")).map_err(|e| e.to_string())
 }

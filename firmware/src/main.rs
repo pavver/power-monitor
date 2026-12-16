@@ -11,6 +11,7 @@ mod crash;
 #[cfg(feature = "mqtt")]
 mod mqtt;
 mod network;
+#[cfg(notifier)]
 mod notifier;
 mod ota;
 mod pins;
@@ -22,6 +23,7 @@ mod startup;
 mod status;
 mod system;
 mod tasks;
+#[cfg(feature = "telegram")]
 mod telegram;
 mod voltmeter;
 mod web;
@@ -128,6 +130,7 @@ fn load(nvs: &EspDefaultNvsPartition) -> anyhow::Result<(Arc<Settings>, Arc<Stat
     clock::apply(&settings.time_zone());
     count_quick_boot(&settings)?;
     let status = Arc::new(Status::new(ota::running()));
+    #[cfg(feature = "telegram")]
     status.set_telegram(telegram_at_start(&settings));
     status.startup().set_plan(Plan {
         bms: battery::chosen(&settings),
@@ -164,6 +167,10 @@ fn watch(
         kept,
         settings.mains2(),
     )?;
+    // Nothing to tell: the notices are dropped as they come.
+    #[cfg(not(notifier))]
+    drop(inbox);
+    #[cfg(notifier)]
     notifier::spawn(
         inbox,
         settings.clone(),
@@ -176,6 +183,7 @@ fn watch(
 }
 
 /// What the panel says of Telegram before anything is sent.
+#[cfg(feature = "telegram")]
 fn telegram_at_start(settings: &Settings) -> &'static str {
     if settings.bot().is_some() {
         "очікує подій"

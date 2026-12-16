@@ -8,12 +8,16 @@ mod bms;
 mod built_in;
 #[cfg(feature = "remote")]
 mod remote;
+#[cfg(feature = "texts")]
 mod texts;
 
+#[cfg(feature = "texts")]
 use std::sync::atomic::AtomicU32;
 use std::sync::{Mutex, RwLock};
 
+#[cfg(feature = "texts")]
 use autotext::automation::Automation;
+#[cfg(feature = "texts")]
 use autotext::status::StatusConfig;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use power_core::api::{self, Stage};
@@ -26,6 +30,7 @@ use power_core::remote::RemoteSettings;
 #[cfg(feature = "mqtt")]
 use power_core::settings::Mqtt;
 use power_core::settings::{mains2, Bot, Divider, Messages, SettingsError, WifiCredentials};
+#[cfg(feature = "texts")]
 use power_core::texts::Templates;
 
 use built_in::{
@@ -74,9 +79,13 @@ pub struct Settings {
     time_zone: RwLock<TimeZone>,
     #[cfg(feature = "remote")]
     remote: RwLock<RemoteSettings>,
+    #[cfg(feature = "texts")]
     pub(super) templates: RwLock<Templates>,
+    #[cfg(feature = "texts")]
     pub(super) automations: RwLock<Vec<Automation>>,
+    #[cfg(feature = "texts")]
     pub(super) auto_generation: AtomicU32,
+    #[cfg(feature = "texts")]
     pub(super) status_config: RwLock<StatusConfig>,
 }
 
@@ -87,6 +96,7 @@ impl Settings {
         let texts = EspNvs::new(partition.clone(), TEXTS_NAMESPACE, true)?;
         let tpl = EspNvs::new(partition.clone(), "tpl", true)?;
         let auto = EspNvs::new(partition, "auto", true)?;
+        #[cfg(feature = "texts")]
         let (templates, automations, status_config) = Self::load_texts(&tpl, &auto, &nvs)?;
         let preset = built_in_preset();
         let wifi = read(&nvs, WIFI, WifiCredentials::from_form).or(preset.wifi);
@@ -136,9 +146,13 @@ impl Settings {
             time_zone: RwLock::new(time_zone),
             #[cfg(feature = "remote")]
             remote: RwLock::new(remote),
+            #[cfg(feature = "texts")]
             templates: RwLock::new(templates),
+            #[cfg(feature = "texts")]
             automations: RwLock::new(automations),
+            #[cfg(feature = "texts")]
             auto_generation: AtomicU32::new(0),
+            #[cfg(feature = "texts")]
             status_config: RwLock::new(status_config),
         })
     }
@@ -153,7 +167,9 @@ impl Settings {
 
     /// How far the setup has got.
     pub fn stage(&self) -> Stage {
-        api::stage(self.wifi().is_some(), self.bot().is_some())
+        // A build without Telegram has no bot to set up.
+        let bot_done = !cfg!(feature = "telegram") || self.bot().is_some();
+        api::stage(self.wifi().is_some(), bot_done)
     }
 
     /// Runs `use_them` on the texts as they are, without copying them all.
@@ -165,11 +181,13 @@ impl Settings {
         self.keep(WIFI, Some(wifi.to_form()), &self.wifi, Some(wifi))
     }
 
+    #[cfg(feature = "telegram")]
     pub fn save_bot(&self, bot: Bot) -> anyhow::Result<()> {
         self.keep(BOT, Some(bot.to_form()), &self.bot, Some(bot))
     }
 
     /// Drops the owner's own bot: the build's, if any, takes over.
+    #[cfg(feature = "telegram")]
     pub fn forget_bot(&self) -> anyhow::Result<()> {
         self.keep(BOT, None, &self.bot, built_in_preset().bot)
     }

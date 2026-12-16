@@ -7,7 +7,7 @@ use std::sync::Mutex;
 #[cfg(feature = "bms-jk")]
 use std::time::Duration;
 
-use power_core::startup::{self, Done, Plan, Step};
+use power_core::startup::{Done, Plan, Step};
 
 use crate::status::now_ms;
 
@@ -52,12 +52,16 @@ impl Startup {
         }
     }
 
+    /// The step whose turn it is: for what waits its turn (Telegram, the
+    /// support server, a BMS driver).
+    #[cfg(any(feature = "telegram", feature = "remote", feature = "bms-jk"))]
     pub fn turn(&self) -> Step {
         let (plan, done) = *self.state.lock().unwrap();
-        startup::turn(plan, done, now_ms())
+        power_core::startup::turn(plan, done, now_ms())
     }
 
     /// Whether `step` may go on: every step before it is over.
+    #[cfg(any(feature = "remote", feature = "bms-jk"))]
     pub fn may(&self, step: Step) -> bool {
         self.turn() >= step
     }
