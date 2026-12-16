@@ -18,6 +18,7 @@ pub mod bans;
 mod build;
 pub mod captcha;
 mod device;
+mod features;
 mod label;
 pub mod relay;
 pub mod sessions;
@@ -135,9 +136,9 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        update::routes(label::routes(build::routes(admin::routes(device::routes(
-            assets::routes(Router::new()),
-        )))))
+        update::routes(label::routes(features::routes(build::routes(
+            admin::routes(device::routes(assets::routes(Router::new()))),
+        ))))
         .fallback(relay)
         .with_state(self)
     }
