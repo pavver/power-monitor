@@ -1,0 +1,84 @@
+//! Modbus RTU, the little an inverter on RS485 needs: a request for
+//! holding registers and its reply.
+
+use std::fmt;
+
+/// Function 3, read holding registers.
+const READ_HOLDING: u8 = 0x03;
+/// Set on the function of a reply that is an exception.
+const EXCEPTION: u8 = 0x80;
+
+/// Why a reply was not the registers asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    /// The device refused, with the specification's exception code.
+    Exception(u8),
+    /// The bytes were damaged on the line.
+    Crc,
+    /// Another unit, function or size: not the answer to this request.
+    Unexpected,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Exception(code) => write!(f, "пристрій відмовив (виняток Modbus {code})"),
+            Error::Crc => f.write_str("відповідь пошкоджена (CRC)"),
+            Error::Unexpected => f.write_str("відповідь не на цей запит"),
+        }
+    }
+}
+
+/// The request for `count` holding registers of `unit` from `start`.
+pub fn read_holding(unit: u8, start: u16, count: u16) -> [u8; 8] {
+    let [start_hi, start_lo] = start.to_be_bytes();
+    let [count_hi, count_lo] = count.to_be_bytes();
+    let body = [unit, READ_HOLDING, start_hi, start_lo, count_hi, count_lo];
+    let [crc_lo, crc_hi] = crc(&body).to_le_bytes();
+    let [a, b, c, d, e, f] = body;
+    [a, b, c, d, e, f, crc_lo, crc_hi]
+}
+
+/// The registers in `reply` to `read_holding(unit, _, count)`; `None`
+/// while more bytes are due.
+pub fn registers(unit: u8, count: u16, reply: &[u8]) -> Result<Option<Vec<u16>>, Error> {
+    // An exception is five bytes; registers come after their byte count.
+    let [address, function, third, ..] = *reply else {
+        return Ok(None);
+    };
+    let exception = function == READ_HOLDING | EXCEPTION;
+    let length = if exception { 5 } else { 5 + usize::from(third) };
+    let Some(frame) = reply.get(..length) else {
+        return Ok(None);
+    };
+    if crc(frame) != 0 {
+        return Err(Error::Crc);
+    }
+    if address != unit {
+        return Err(Error::Unexpected);
+    }
+    if exception {
+        return Err(Error::Exception(third));
+    }
+    if function != READ_HOLDING || usize::from(third) != 2 * usize::from(count) {
+        return Err(Error::Unexpected);
+    }
+    let (words, _) = frame[3..length - 2].as_chunks::<2>();
+    Ok(Some(words.iter().map(|w| u16::from_be_bytes(*w)).collect()))
+}
+
+/// The CRC of `bytes`; over a whole frame, its own CRC included, zero.
+pub fn crc(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0xFFFF, |crc, &byte| {
+        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
+            if crc & 1 == 1 {
+                (crc >> 1) ^ 0xA001
+            } else {
+                crc >> 1
+            }
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests;

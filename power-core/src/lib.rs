@@ -22,6 +22,7 @@ pub mod jk;
 mod jk_frames;
 pub mod json;
 pub mod message;
+pub mod modbus;
 pub mod ota;
 pub mod outbox;
 pub mod pack;
