@@ -75,6 +75,8 @@ p:last-child{margin-bottom:0}
 code{background:var(--surface-alt);border:calc(var(--du)*.25) solid var(--border);padding:0 calc(var(--du)*1)}
 a{color:var(--accent)}
 .hidden{display:none!important}
+/* Not in this build (state.features): never shown, whatever else toggles it. */
+.absent{display:none!important}
 
 /* ControlState frame: base border, running pending segment, status pulse and tint. */
 .ctl{position:relative;isolation:isolate;overflow:hidden;
@@ -371,16 +373,16 @@ darkScheme.addEventListener("change", followScheme);
   <div class="list" style="margin-bottom:calc(var(--du)*4)">
     <div class="item"><span class="k">Wi-Fi</span><span class="v" id="d-wifi"></span></div>
     <div class="item"><span class="k">Точка доступу</span><span class="v" id="d-ap"></span></div>
-    <div class="item"><span class="k">Telegram</span><span class="v" id="d-telegram"></span></div>
-    <div class="item"><span class="k">Чат</span><span class="v" id="d-chat"></span></div>
-    <div class="item"><span class="k">У черзі</span><span class="v" id="d-pending"></span></div>
-    <div class="item"><span class="k">Віддалений доступ</span><span class="v" id="d-remote"></span></div>
-    <div class="item"><span class="k">Home Assistant</span><span class="v" id="d-mqtt"></span></div>
+    <div class="item" data-feature="telegram"><span class="k">Telegram</span><span class="v" id="d-telegram"></span></div>
+    <div class="item" data-feature="telegram"><span class="k">Чат</span><span class="v" id="d-chat"></span></div>
+    <div class="item" data-feature="telegram"><span class="k">У черзі</span><span class="v" id="d-pending"></span></div>
+    <div class="item" data-feature="remote"><span class="k">Віддалений доступ</span><span class="v" id="d-remote"></span></div>
+    <div class="item" data-feature="mqtt"><span class="k">Home Assistant</span><span class="v" id="d-mqtt"></span></div>
   </div>
   <div class="actions grid" style="margin:0 0 calc(var(--du)*4)">
-    <button class="btn" type="button" id="test-btn">Тестове повідомлення</button>
+    <button class="btn" type="button" id="test-btn" data-feature="telegram">Тестове повідомлення</button>
     <button class="btn" type="button" data-go="wifi" data-nav>Змінити Wi-Fi</button>
-    <button class="btn" type="button" data-go="bot" data-nav>Змінити бота</button>
+    <button class="btn" type="button" data-go="bot" data-nav data-feature="telegram">Змінити бота</button>
     <button class="btn" type="button" data-go="bms" data-nav>Батарея</button>
     <button class="btn" type="button" data-go="settings" data-nav>Налаштування</button>
     <button class="btn" type="button" data-go="system" data-nav>Ресурси</button>
@@ -393,6 +395,7 @@ darkScheme.addEventListener("change", followScheme);
       <button class="btn" type="button" id="device-save">Зберегти</button></div>
     <div class="msg" id="device-msg"></div>
 
+    <div data-feature="telegram">
     <div class="sec-head"><h2>Статус</h2></div>
     <p class="small muted">Живе повідомлення в Telegram, яке постійно оновлюється.</p>
     <label class="cap">Вигляд статусу в Telegram — шаблон <code>status</code></label>
@@ -414,7 +417,9 @@ darkScheme.addEventListener("change", followScheme);
       </div>
       <div class="msg" id="status-msg"></div>
     </form>
+    </div>
 
+    <div data-feature="texts">
     <div class="sec-head">
       <h2>Шаблони</h2>
       <button class="btn" type="button" id="tmpl-add" data-icon="add">Додати</button>
@@ -428,6 +433,7 @@ darkScheme.addEventListener("change", followScheme);
     </div>
     <p class="small muted">Реакції на події: надсилання повідомлень або оновлення статусу.</p>
     <div class="list" id="automations-list"></div>
+    </div>
   </div>
 </section>
 
@@ -441,7 +447,7 @@ darkScheme.addEventListener("change", followScheme);
       <button type="button" role="switch" aria-checked="false" id="mains2-switch" aria-label="Стежити за мережею 2"></button></div>
     <div class="msg" id="mains2-msg"></div>
   </div>
-  <div class="card" id="mqtt-card">
+  <div class="card" id="mqtt-card" data-feature="mqtt">
     <h2>Home Assistant (MQTT)</h2>
     <p class="small muted">Пристрій надсилає стан мережі, другого входу й напругу акумулятора з дільника на
       брокер MQTT, і Home Assistant сам додає їх як пристрій (MQTT Discovery). Брокер — доповнення Mosquitto
@@ -460,7 +466,7 @@ darkScheme.addEventListener("change", followScheme);
     <div class="actions"><button class="btn" type="button" id="mqtt-save">Зберегти</button></div>
     <div class="msg" id="mqtt-msg"></div>
   </div>
-  <div class="card" id="remote-card">
+  <div class="card" id="remote-card" data-feature="remote">
     <h2>Віддалена підтримка</h2>
     <div class="power"><span class="badge big" id="remote-badge"></span>
       <div><b id="remote-title"></b><span class="muted small" id="remote-sub"></span></div></div>
@@ -671,14 +677,14 @@ darkScheme.addEventListener("change", followScheme);
 
 <!-- Battery: a JK BMS read over Bluetooth while this screen is open -->
 <section id="s-bms">
-  <div class="card hidden" id="bms-live">
+  <div class="card hidden" id="bms-live" data-feature="bms-jk">
     <div class="power"><span class="badge big pending" id="bms-badge"></span>
       <div><b id="bms-head">—</b><span class="muted small" id="bms-sub"></span></div></div>
     <p class="small muted">Натисніть рядок, щоб скопіювати змінну для тексту повідомлення.</p>
     <div class="list" id="bms-values"></div>
     <p class="small muted" id="bms-device"></p>
   </div>
-  <div class="card">
+  <div class="card" data-feature="bms-jk">
     <h2>BMS</h2>
     <p class="small muted" id="bms-chosen"></p>
     <p class="small muted">Пристрій лише читає дані BMS і нічого в ній не змінює. Поки BMS вибрано,
@@ -1046,6 +1052,8 @@ document.querySelectorAll(".list").forEach(list => {
   const items = [...list.children];
   if (!items.length || !items.every(i => i.matches(".item") && i.querySelector(".k") && i.querySelector(".v"))) return;
   const props = opProps(items.map(i => [i.querySelector(".k").textContent, i.querySelector(".v")]));
+  // A row of a feature stays that feature's (applyFeatures).
+  items.forEach((item, n) => { if (item.dataset.feature) props.children[n].dataset.feature = item.dataset.feature; });
   props.style.cssText = list.style.cssText;
   list.replaceWith(props);
 });
@@ -1366,11 +1374,11 @@ function show(name) {
   ["login", "wifi", "move", "bot", "dashboard", "bms", "text", "automation", "settings", "system"].forEach(s => $("s-" + s).classList.toggle("on", s === name));
   renderNav();
   window.scrollTo(0, 0);
-  if (name === "wifi") { refreshNetworks(); refreshSavedWifi(); }
+  if (name === "wifi") { refreshNetworks(); if (has("remote")) refreshSavedWifi(); }
   if (name === "bot") refreshChats();
   if (name === "bms") refreshBms();
-  if (name === "dashboard") refreshTexts();
-  if (name === "settings") { refreshClock(); refreshMqtt(); }
+  if (name === "dashboard" && has("texts")) refreshTexts();
+  if (name === "settings") { refreshClock(); if (has("mqtt")) refreshMqtt(); }
   if (name === "system") refreshSystem();
 }
 
@@ -1415,7 +1423,17 @@ function firstScreen() {
 }
 
 function render() {
-  renderNav(); renderHeader(); renderLink(); renderDashboard();
+  applyFeatures(); renderNav(); renderHeader(); renderLink(); renderDashboard();
+}
+
+/* What this build has (docs/features.md); firmware from before features
+   says nothing, and has them all. */
+function has(feature) {
+  return !state || !state.features || state.features.includes(feature);
+}
+
+function applyFeatures() {
+  document.querySelectorAll("[data-feature]").forEach(el => el.classList.toggle("absent", !has(el.dataset.feature)));
 }
 
 function linkText(link) {
@@ -1442,7 +1460,7 @@ function renderLink() {
     ? "Мережа «" + link.ssid + "». Адреса панелі вдома: http://" + link.ip + "/"
     : link.state === "failed" ? "«" + link.ssid + "»: " + link.reason : "«" + link.ssid + "»";
   $("link-next").classList.toggle("hidden", !connected || (state.stage === "dashboard" && !onSetupNetwork()));
-  $("link-next").querySelector("button").dataset.go = onSetupNetwork() ? "move" : "bot";
+  $("link-next").querySelector("button").dataset.go = onSetupNetwork() ? "move" : has("telegram") ? "bot" : "dashboard";
   if (connected) renderMove(link);
 }
 
@@ -1478,7 +1496,7 @@ function renderDashboard() {
     ? "Пароль увімкнено. Можна змінити його або вимкнути."
     : "Пароль вимкнено: панель відкрита всім у мережі. Задайте пароль, щоб захистити її.";
   $("access-actions").classList.toggle("hidden", !state.password_set);
-  renderRemote(state.remote);
+  if (state.remote) renderRemote(state.remote);
   renderMains2(state.mains2);
   $("d-mqtt").textContent = state.mqtt;
   $("mqtt-state").textContent = "Зараз: " + state.mqtt + ".";
@@ -1672,7 +1690,7 @@ actionButton($("bot-built-in-btn"), async () => {
 function fillMessages(messages) {
   messagesFilled = true;
   $("m-device_name").value = messages.device_name || "";
-  refreshTexts();
+  if (has("texts")) refreshTexts();
   refreshClock();
 }
 
@@ -2151,7 +2169,9 @@ const BMS_VARS = [["battery_soc", "Заряд"], ["bms_voltage", "Напруга
 let bms = null, divider = null;
 async function refreshBms() {
   if (view !== "bms") return;
-  try { [bms, divider] = await Promise.all([api("/api/bms"), api("/api/divider")]); }
+  // A build without a BMS driver has only the divider.
+  const noBms = Promise.resolve({bluetooth: false, battery: null, found: [], link: "off", reading: null});
+  try { [bms, divider] = await Promise.all([has("bms-jk") ? api("/api/bms") : noBms, api("/api/divider")]); }
   catch (e) { say("bms-msg", e.message, "err"); return; }
   fillDivider();
   renderBms();

@@ -69,6 +69,7 @@ function device() {
         remote: this.remote,
         mains2: this.mains2,
         mqtt: this.mqtt.enabled ? "підключено до " + this.mqtt.host : "вимкнено",
+        ...(this.features ? { features: this.features } : {}),
       };
     },
   };
@@ -78,6 +79,7 @@ function device() {
 function route(page, dev) {
   return page.route("**/*", async route => {
     const url = new URL(route.request().url());
+    (dev.asked ??= []).push(url.pathname);
     const json = body => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (url.pathname === "/") return route.fulfill({ status: 200, contentType: "text/html", body: PAGE });
     if (url.pathname === "/operator-mono.woff") return route.fulfill({ status: 200, contentType: "font/woff", body: fs.readFileSync(path.join(path.dirname(process.argv[2]), "operator-mono.woff")) });
@@ -732,6 +734,47 @@ async function runBuiltInBot() {
   console.log((ok ? "PASS " : "FAIL ") + "built-in-bot", JSON.stringify({ onDashboard, label, forgot: dev.forgot, chat, errors }));
 }
 
+// A build with MQTT only: no bot, texts, remote support or BMS on the page,
+// and nothing asked of them.
+async function runFeatures() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.features = ["mqtt"]; dev.remote = null;
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  const shown = id => page.$eval(id, n => n.offsetParent !== null);
+  const dashboard = {
+    telegram: await shown("#d-telegram"), remote: await shown("#d-remote"), mqtt: await shown("#d-mqtt"),
+    test: await shown("#test-btn"), bot: await shown('[data-go="bot"]'), templates: await shown("#templates-list"),
+    status: await shown("#status-preview"), device: await shown("#m-device_name"),
+  };
+  await page.screenshot({ path: OUT + "/features-0-dashboard.png", fullPage: true });
+  await page.click('[data-go="settings"]');
+  await page.waitForSelector("#s-settings.on");
+  await page.waitForFunction(() => document.getElementById("mqtt-host").value === "homeassistant.local", null, { timeout: 6000 });
+  const settings = { mqtt: await shown("#mqtt-card"), remote: await shown("#remote-card") };
+  await page.click("#back");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.click('[data-go="bms"]');
+  await page.waitForSelector("#s-bms.on");
+  await page.waitForTimeout(500);
+  const bms = { scan: await shown("#bms-scan-btn"), divider: await shown("#divider-form") };
+  await page.screenshot({ path: OUT + "/features-1-battery.png", fullPage: true });
+  await browser.close();
+  const asked = [...new Set(dev.asked)].filter(p => /^\/api\/(texts|bms|wifi\/saved|values|remote)/.test(p));
+  const ok = errors.length === 0 && asked.length === 0
+    && !dashboard.telegram && !dashboard.remote && dashboard.mqtt && !dashboard.test && !dashboard.bot
+    && !dashboard.templates && !dashboard.status && dashboard.device
+    && settings.mqtt && !settings.remote && !bms.scan && bms.divider;
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "features", JSON.stringify({ dashboard, settings, bms, asked, errors }));
+}
+
 async function runMqtt() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -929,6 +972,7 @@ if (require.main === module) (async () => {
   await runBuiltInBot();
   await runSavedWifi();
   await runMqtt();
+  await runFeatures();
   await runSystem();
   await runOpenedOnScreen();
 })().catch(e => { console.error(e); process.exit(1); });

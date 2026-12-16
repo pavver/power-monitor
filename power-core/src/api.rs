@@ -148,6 +148,8 @@ pub struct State<'a> {
     pub password_set: bool,
     /// Remote support, as the firmware reports it.
     pub remote: &'a serde_json::Value,
+    /// What the build has (power_core::features): the page shows only that.
+    pub features: &'a [&'a str],
 }
 
 #[cfg(test)]
@@ -232,9 +234,11 @@ mod tests {
             firmware: &firmware,
             password_set: true,
             remote: &json!({"phase": "off"}),
+            features: &["telegram", "mqtt"],
         };
         let value = serde_json::to_value(&state).unwrap();
         assert_eq!(value["remote"], json!({"phase": "off"}));
+        assert_eq!(value["features"], json!(["telegram", "mqtt"]));
         assert_eq!(value["bot_built_in"], json!(-500));
         assert_eq!(value["stage"], json!("dashboard"));
         assert_eq!(

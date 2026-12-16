@@ -205,6 +205,7 @@ impl Status {
                 firmware: &self.firmware,
                 password_set,
                 remote,
+                features: &crate::features(),
             };
             serde_json::to_string(&state).unwrap_or_default()
         })

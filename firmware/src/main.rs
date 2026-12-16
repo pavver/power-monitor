@@ -228,6 +228,11 @@ fn kept_power(settings: &Settings) -> anyhow::Result<Kept> {
     })
 }
 
+/// What this build has, as build.rs found it (power_core::features).
+pub fn features() -> Vec<&'static str> {
+    env!("FEATURES").split(',').filter(|id| !id.is_empty()).collect()
+}
+
 /// Hardware random bytes; true random once the radio is running.
 pub fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
