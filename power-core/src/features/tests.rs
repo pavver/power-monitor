@@ -42,6 +42,12 @@ fn the_full_set_is_what_every_device_had_before() {
 }
 
 #[test]
+fn the_full_set_has_no_inverter() {
+    assert!(Group::Bms.in_full());
+    assert!(!Group::Inverter.in_full());
+}
+
+#[test]
 fn the_full_set_takes_the_first_of_each_group() {
     assert_eq!(Set::full_of(&TWO_BMS).list(), "telegram,bms-a");
 }

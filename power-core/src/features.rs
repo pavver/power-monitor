@@ -60,8 +60,11 @@ impl Base {
                 flash_kb: 271,
                 heap_kb: 94,
             }),
-            // No driver yet.
-            Base::Uart => None,
+            // Measured with Deye's driver, its only user: in that feature's.
+            Base::Uart => Some(Cost {
+                flash_kb: 0,
+                heap_kb: 0,
+            }),
         }
     }
 }
@@ -81,6 +84,12 @@ impl Group {
             Group::Bms => "bms",
             Group::Inverter => "inverter",
         }
+    }
+
+    /// Whether the full set (`Set::full`) takes the group's first member:
+    /// a device built before an inverter driver existed has none wired.
+    pub fn in_full(self) -> bool {
+        self == Group::Bms
     }
 
     pub fn title(self) -> &'static str {
@@ -114,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 7] = [
+pub const CATALOG: [Feature; 8] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -214,6 +223,20 @@ pub const CATALOG: [Feature; 7] = [
             heap_kb: 1,
         }),
     },
+    // A 3-phase Deye hybrid inverter on RS485 (power_core::deye).
+    Feature {
+        id: "inverter-deye-3p",
+        title: "Інвертор Deye (3 фази, RS485)",
+        group: Some(Group::Inverter),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 10 s with no inverter on the line; the UART driver
+        // and the thread's stack.
+        cost: Some(Cost {
+            flash_kb: 26,
+            heap_kb: 10,
+        }),
+    },
 ];
 
 /// The image every build has: its size, and the lowest free heap it
@@ -288,8 +311,9 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Set {
-    /// Every feature but the alternatives of a group: what every device
-    /// had before builds had features.
+    /// Every feature but the alternatives of a group, and no group that
+    /// needs wiring (`Group::in_full`): what every device had before builds
+    /// had features.
     pub fn full() -> Self {
         Self::full_of(&CATALOG)
     }
@@ -302,7 +326,7 @@ impl Set {
     fn full_of(catalog: &'static [Feature]) -> Self {
         let mut features: Vec<&'static Feature> = Vec::new();
         for feature in catalog {
-            if rival(&features, feature).is_none() {
+            if feature.group.is_none_or(Group::in_full) && rival(&features, feature).is_none() {
                 features.push(feature);
             }
         }
