@@ -1,6 +1,8 @@
-//! `ADMIN_PASSWORD=… [BIND=127.0.0.1:8080] [DATA_DIR=./data] remote-server`
+//! `ADMIN_PASSWORD=… [BIND=127.0.0.1:8080] [AGENT_BIND=…] [DATA_DIR=./data] remote-server`
 //! Point Cloudflare Tunnel (or any HTTPS proxy) at BIND; server/Dockerfile
-//! bundles both.
+//! bundles both. AGENT_BIND, when set, is the agents' door: everything the
+//! admin can do, without a login, so only this machine may reach it (the
+//! compose file publishes it on the host's 127.0.0.1 alone).
 
 use std::path::PathBuf;
 
@@ -24,17 +26,27 @@ async fn main() {
         data: Some(data),
         login_work: remote_server::captcha::Work::LOGIN,
     });
-    let listener = tokio::net::TcpListener::bind(&bind)
-        .await
-        .unwrap_or_else(|error| {
-            eprintln!("BIND {bind}: {error}");
-            std::process::exit(2);
-        });
-    eprintln!("listening on {bind}");
+    let listener = listen("BIND", &bind).await;
+    if let Ok(agents) = std::env::var("AGENT_BIND") {
+        let door = listen("AGENT_BIND", &agents).await;
+        let router = app.clone().agent_router();
+        tokio::spawn(async move { axum::serve(door, router).await.expect("agents' door") });
+    }
     axum::serve(listener, app.router())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await
         .expect("server");
+}
+
+async fn listen(name: &str, address: &str) -> tokio::net::TcpListener {
+    let listener = tokio::net::TcpListener::bind(address)
+        .await
+        .unwrap_or_else(|error| {
+            eprintln!("{name} {address}: {error}");
+            std::process::exit(2);
+        });
+    eprintln!("{name}: listening on {address}");
+    listener
 }

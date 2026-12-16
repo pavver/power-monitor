@@ -103,6 +103,9 @@ struct Inner {
     bans: Mutex<bans::Bans>,
     /// Lets a build script fetch a device's build (`/build/{id}`).
     build_token: String,
+    /// The admin login of the agents' door (`agent_router`): made at each
+    /// start, kept only in memory, never sent anywhere.
+    agent_token: String,
 }
 
 #[derive(Clone)]
@@ -126,6 +129,7 @@ impl App {
         let captchas = captcha::Gate::new(config.login_work, &mut rand::rng());
         Self(Arc::new(Inner {
             build_token,
+            agent_token: random_hex(16),
             config,
             devices: Mutex::new(devices),
             links: Mutex::default(),
@@ -141,6 +145,17 @@ impl App {
         ))))
         .fallback(relay)
         .with_state(self)
+    }
+
+    /// The agents' door: the whole server, every request logged in as the
+    /// admin. Serve it only where nothing but this machine reaches it.
+    pub fn agent_router(self) -> Router {
+        let login = format!("{ADMIN_COOKIE}={}", self.0.agent_token);
+        self.router()
+            .layer(axum::middleware::map_request(move |request| {
+                let login = login.clone();
+                async move { logged_in(request, &login) }
+            }))
     }
 
     pub(crate) fn link(&self, id: &str) -> Arc<Link> {
@@ -205,6 +220,9 @@ impl App {
         let Some(token) = cookie(headers, ADMIN_COOKIE) else {
             return false;
         };
+        if same(token, &self.0.agent_token) {
+            return true;
+        }
         let checked = self
             .0
             .admins
@@ -303,4 +321,26 @@ pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> 
         .filter_map(|pair| pair.trim().split_once('='))
         .find(|(key, _)| *key == name)
         .map(|(_, value)| value)
+}
+
+/// `request` with the agents' admin login among its cookies, in place of any
+/// it brought.
+fn logged_in(mut request: axum::extract::Request, login: &str) -> axum::extract::Request {
+    let theirs = request
+        .headers()
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .map(str::trim)
+        .filter(|pair| !pair.is_empty() && !pair.starts_with(&format!("{ADMIN_COOKIE}=")))
+        .collect::<Vec<_>>();
+    let cookies = std::iter::once(login)
+        .chain(theirs)
+        .collect::<Vec<_>>()
+        .join("; ");
+    if let Ok(value) = cookies.parse() {
+        request.headers_mut().insert(header::COOKIE, value);
+    }
+    request
 }

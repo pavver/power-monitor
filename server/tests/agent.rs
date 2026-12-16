@@ -1,0 +1,120 @@
+//! The agents' door: the same server, reached only from the machine it runs
+//! on, where everything the admin can do needs no login.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::body::{to_bytes, Body};
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use remote_server::{App, Config};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use tower::ServiceExt;
+
+const ID: &str = "0123456789abcdef";
+const SECRET: &str = "00112233445566778899aabbccddeeff";
+
+/// A server that knows the test device (it registered itself, the old way).
+fn app() -> App {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "agent-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hash: String = Sha256::digest(SECRET.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let devices = serde_json::json!({ ID: { "name": "", "version": "", "secret_hash": hash, "last_seen": 0, "waiting": false, "want_session": false } });
+    std::fs::write(dir.join("devices.json"), devices.to_string()).unwrap();
+    App::new(Config {
+        admin_password: "correct horse battery".into(),
+        data: Some(dir),
+        login_work: remote_server::captcha::Work::TRIVIAL,
+    })
+}
+
+async fn call(router: Router, request: Request<Body>) -> (StatusCode, Vec<u8>) {
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, body.to_vec())
+}
+
+fn get(uri: &str, cookies: &str) -> Request<Body> {
+    Request::get(uri)
+        .header(header::COOKIE, cookies)
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn device(method: &str, uri: &str, body: impl Into<Body>) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-device-id", ID)
+        .header("x-device-secret", SECRET)
+        .body(body.into())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_agents_door_needs_no_login_and_the_public_one_still_does() {
+    let app = app();
+    let (status, _) = call(app.clone().router(), get("/admin/api/devices", "")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, body) = call(app.clone().agent_router(), get("/admin/api/devices", "")).await;
+    assert_eq!(status, StatusCode::OK);
+    let list: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(list[0]["id"], ID);
+}
+
+#[tokio::test]
+async fn an_agent_reaches_a_devices_panel_through_its_door() {
+    let app = app();
+    let open = Request::post(format!("/admin/devices/{ID}/open"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _) = call(app.clone().agent_router(), open).await;
+    assert_eq!(status, StatusCode::OK);
+    call(
+        app.clone().router(),
+        device("POST", "/device/checkin", "version=1"),
+    )
+    .await;
+
+    let device_side = {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let (_, job) = call(app.clone().router(), device("GET", "/device/next", "")).await;
+            let job: Value = serde_json::from_slice(&job).unwrap();
+            let rid = job["rid"].as_str().unwrap().to_string();
+            let reply = b"content-type: application/json\n\n[]".to_vec();
+            let mut request = device("POST", &format!("/device/reply/{rid}"), reply);
+            request
+                .headers_mut()
+                .insert("x-status", "200".parse().unwrap());
+            call(app.router(), request).await;
+            job
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let picked = format!("svitlo_device={ID}");
+    let (status, body) = call(app.clone().agent_router(), get("/api/networks", &picked)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"[]");
+    assert_eq!(device_side.await.unwrap()["path"], "/api/networks");
+
+    let (status, _) = call(app.router(), get("/api/networks", &picked)).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "the public door still needs the admin"
+    );
+}
