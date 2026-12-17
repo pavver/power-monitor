@@ -4,13 +4,13 @@
 use std::time::Duration;
 
 use power_core::inverter::Reading;
-use power_core::inverter_probe::Model;
+use power_core::inverter_probe::{Model, UNIT};
 
 use crate::serial::Line;
 
 /// What a feature reads.
 pub struct Map {
-    pub model: &'static str,
+    pub model: Model,
     #[cfg(feature = "mqtt")]
     pub phases: u8,
     blocks: &'static [(u16, u16)],
@@ -21,7 +21,7 @@ pub struct Map {
 
 #[cfg(feature = "inverter-deye-3p")]
 pub const MAP: Map = Map {
-    model: Model::Deye3p.title(),
+    model: Model::Deye3p,
     #[cfg(feature = "mqtt")]
     phases: 3,
     blocks: &power_core::deye::three::BLOCKS,
@@ -31,7 +31,7 @@ pub const MAP: Map = Map {
 
 #[cfg(feature = "inverter-deye-1p")]
 pub const MAP: Map = Map {
-    model: Model::Deye1p.title(),
+    model: Model::Deye1p,
     #[cfg(feature = "mqtt")]
     phases: 1,
     blocks: &power_core::deye::one::BLOCKS,
@@ -41,7 +41,7 @@ pub const MAP: Map = Map {
 
 #[cfg(feature = "inverter-anenji-6k")]
 pub const MAP: Map = Map {
-    model: Model::Anenji6k.title(),
+    model: Model::Anenji6k,
     #[cfg(feature = "mqtt")]
     phases: 1,
     blocks: &power_core::anenji::six::BLOCKS,
@@ -51,7 +51,7 @@ pub const MAP: Map = Map {
 
 #[cfg(feature = "inverter-anenji-11k")]
 pub const MAP: Map = Map {
-    model: Model::Anenji11k.title(),
+    model: Model::Anenji11k,
     #[cfg(feature = "mqtt")]
     phases: 1,
     blocks: &power_core::anenji::eleven::BLOCKS,
@@ -63,7 +63,7 @@ impl Map {
     pub fn read(&self, line: &mut Line) -> Result<Reading, String> {
         let mut answers = Vec::with_capacity(self.blocks.len());
         for &(start, count) in self.blocks {
-            answers.push(line.holding(start, count)?);
+            answers.push(line.holding(UNIT, start, count)?);
             std::thread::sleep(self.gap);
         }
         (self.reading)(&answers).ok_or_else(|| "інвертор дав неповні дані".into())

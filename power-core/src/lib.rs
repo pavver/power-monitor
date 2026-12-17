@@ -40,6 +40,7 @@ pub mod radio;
 pub mod relay_key;
 pub mod remote;
 pub mod reset;
+pub mod serial;
 pub mod settings;
 pub mod startup;
 pub mod telegram;

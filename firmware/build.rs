@@ -37,12 +37,12 @@ fn main() {
     stamp_version();
     check_built_in_divider();
     check_built_in_pack();
-    board_pins();
     mock_mains();
     built_in_mains2();
     check_built_in_identity();
     check_preset();
     let features = check_features();
+    board_pins(&features);
     check_variables(&features);
 }
 
@@ -189,8 +189,10 @@ fn mock_mains() {
 
 /// The board's pins (`PIN_MAINS1`, `PIN_MAINS2`, `PIN_BATTERY`, all three
 /// or none for the breadboard's), checked, as the types `src/pins.rs`
-/// includes: a pin the board does not have stops the build.
-fn board_pins() {
+/// includes: a pin the board does not have, or one a serial line of the
+/// build takes (power_core::serial), stops the build.
+fn board_pins(set: &power_core::features::Set) {
+    use power_core::features::{Base, Group};
     let [mains1, mains2, battery] = power_core::pins::VARIABLES.map(|name| {
         println!("cargo:rerun-if-env-changed={name}");
         env::var(name).ok()
@@ -199,28 +201,19 @@ fn board_pins() {
         power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
             .unwrap_or_else(|error| panic!("{error}"));
     let channel = power_core::pins::adc1_channel(pins.battery()).expect("checked");
-    // The inverter's serial line takes UART2's usual pins: TX GPIO17, RX GPIO16.
-    let serial = env::var("CARGO_FEATURE_UART").is_ok();
-    if serial {
-        for (name, pin) in [
-            ("PIN_MAINS1", pins.mains1()),
-            ("PIN_MAINS2", pins.mains2()),
-            ("PIN_BATTERY", pins.battery()),
-        ] {
-            assert!(
-                !matches!(pin, 16 | 17),
-                "{name}=GPIO{pin} is the inverter line's (GPIO16/17)"
-            );
+    let wired = |group| {
+        set.features()
+            .any(|f| f.group == Some(group) && f.needs.contains(&Base::Uart))
+    };
+    let lines = [
+        (wired(Group::Inverter), power_core::serial::INVERTER),
+        (wired(Group::Bms), power_core::serial::BMS),
+    ];
+    for (_, chips) in lines.iter().filter(|(used, _)| *used) {
+        if let Some(error) = power_core::serial::clash(&pins, chips) {
+            panic!("{error}");
         }
     }
-    let (serial_type, serial_pins) = if serial {
-        (
-            "(gpio::Gpio17<'static>, gpio::Gpio16<'static>)",
-            "(pins.gpio17, pins.gpio16)",
-        )
-    } else {
-        ("()", "()")
-    };
     let code = format!(
         "pub type Mains1 = gpio::Gpio{m1}<'static>;\n\
          pub type Mains2 = gpio::Gpio{m2}<'static>;\n\
@@ -229,9 +222,7 @@ fn board_pins() {
          pub const MAINS1: u8 = {m1};\n\
          pub const MAINS2: u8 = {m2};\n\
          pub const BATTERY: u8 = {b};\n\
-         /// The inverter line's TX and RX, in a build with the `uart` base.\n\
-         pub type Serial = {serial_type};\n\
-         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery, Serial) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b}, {serial_pins})\n}}\n",
+         pub fn take(pins: gpio::Pins) -> (Mains1, Mains2, Battery) {{\n    (pins.gpio{m1}, pins.gpio{m2}, pins.gpio{b})\n}}\n",
         m1 = pins.mains1(),
         m2 = pins.mains2(),
         b = pins.battery(),

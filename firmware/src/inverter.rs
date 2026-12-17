@@ -15,8 +15,8 @@ use power_core::days::Days;
 #[cfg(any(notifier, feature = "texts"))]
 use power_core::days::Finished;
 use power_core::inverter::{Counters, Meter, Reading};
+use power_core::inverter_probe::BAUD;
 
-use crate::pins::Serial;
 use crate::serial::Line;
 use crate::settings::Settings;
 use crate::watched::Watched;
@@ -50,12 +50,8 @@ pub struct Inverter {
 }
 
 impl Inverter {
-    pub fn start(
-        uart: UART2<'static>,
-        pins: Serial,
-        settings: Arc<Settings>,
-    ) -> anyhow::Result<Self> {
-        let line = Line::open(uart, pins)?;
+    pub fn start(uart: UART2<'static>, settings: Arc<Settings>) -> anyhow::Result<Self> {
+        let line = Line::open(uart, map::MAP.model.chip(), BAUD, "інвертор")?;
         let meter = settings.inverter_meter().map(Meter::from);
         let days = settings.inverter_days();
         Watched::spawn(
@@ -93,14 +89,14 @@ impl Inverter {
         });
         let linked = state.error.is_none() && state.reading.is_some();
         serde_json::json!({
-            "model": map::MAP.model,
+            "model": map::MAP.model.title(),
             "link": if linked { "connected" } else if state.error.is_some() { "failed" } else { "connecting" },
             "error": state.error,
             "reading": reading,
         })
     }
 
-    fn run(self, mut line: Line, settings: &Settings) {
+    fn run(self, mut line: Line<'static>, settings: &Settings) {
         loop {
             let outcome = map::MAP.read(&mut line);
             let mut keep = Keep::default();

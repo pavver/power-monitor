@@ -132,3 +132,9 @@ fn what_was_found_is_told_with_its_feature() {
         "Deye, мікроінвертор (тип 0x0400): прошивка такий не читає"
     );
 }
+
+#[test]
+fn deye_talks_rs485_and_anenji_rs232() {
+    let chips = Model::ALL.map(|model| model.chip().name);
+    assert_eq!(chips, ["RS485", "RS485", "RS232", "RS232"]);
+}

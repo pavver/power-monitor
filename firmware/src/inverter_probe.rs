@@ -1,5 +1,5 @@
 //! The `inverter-probe` build's inverter: instead of reading one, it asks
-//! the line every `POLL` who answers (power_core::inverter_probe) and
+//! the line's two chips every `POLL` who answers (power_core::inverter_probe) and
 //! tells the page which feature reads it. The same face as the reading
 //! one, so the rest of the firmware does not tell them apart; it never
 //! has a reading.
@@ -12,9 +12,9 @@ use esp_idf_svc::hal::uart::UART2;
 use power_core::days::Finished;
 #[cfg(any(notifier, feature = "texts"))]
 use power_core::inverter::Reading;
-use power_core::inverter_probe::{self, Found, ASKED};
+use power_core::inverter_probe::{self, Found, Model, ASKED, BAUD, UNIT};
+use power_core::serial::Chip;
 
-use crate::pins::Serial;
 use crate::serial::Line;
 use crate::settings::Settings;
 use crate::watched::Watched;
@@ -42,16 +42,11 @@ pub struct Inverter {
 
 impl Inverter {
     /// Keeps nothing in `_settings`: a search has no energy to keep.
-    pub fn start(
-        uart: UART2<'static>,
-        pins: Serial,
-        _settings: Arc<Settings>,
-    ) -> anyhow::Result<Self> {
-        let line = Line::open(uart, pins)?;
+    pub fn start(uart: UART2<'static>, _settings: Arc<Settings>) -> anyhow::Result<Self> {
         Watched::spawn(
             "inverter",
             |shared| Self { shared },
-            move |inverter| inverter.run(line),
+            move |inverter| inverter.run(uart),
         )
     }
 
@@ -83,9 +78,9 @@ impl Inverter {
         })
     }
 
-    fn run(self, mut line: Line) {
+    fn run(self, mut uart: UART2<'static>) {
         loop {
-            let outcome = find(&mut line);
+            let outcome = find(&mut uart);
             self.shared.update(|state| {
                 state.searched = true;
                 match outcome {
@@ -104,16 +99,17 @@ impl Inverter {
     }
 }
 
-/// Asks Deye's question, then Anenji's: what answered, `Ok(None)` if
-/// something answered but not as a known inverter, `Err` if nothing did.
-fn find(line: &mut Line) -> Result<Option<Found>, String> {
+/// Asks Deye's question through RS485, then Anenji's through RS232: what
+/// answered, `Ok(None)` if something answered but not as a known
+/// inverter, `Err` if nothing did.
+fn find(uart: &mut UART2<'static>) -> Result<Option<Found>, String> {
     let [(deye_start, deye_count), (anenji_start, anenji_count)] = ASKED;
-    let deye = line.holding(deye_start, deye_count);
+    let deye = ask(uart, Model::Deye3p.chip(), deye_start, deye_count);
     if let Some(found) = deye.as_deref().ok().and_then(inverter_probe::deye) {
         return Ok(Some(found));
     }
     std::thread::sleep(GAP);
-    let anenji = line.holding(anenji_start, anenji_count);
+    let anenji = ask(uart, Model::Anenji6k.chip(), anenji_start, anenji_count);
     if let Some(found) = anenji.as_deref().ok().and_then(inverter_probe::anenji) {
         return Ok(Some(found));
     }
@@ -121,4 +117,13 @@ fn find(line: &mut Line) -> Result<Option<Found>, String> {
         (Err(error), Err(_)) => Err(error),
         _ => Ok(None),
     }
+}
+
+/// One question through `chip`, its line open only while it is asked.
+fn ask(uart: &mut UART2<'static>, chip: Chip, start: u16, count: u16) -> Result<Vec<u16>, String> {
+    // SAFETY: the line, the only user of the UART, is dropped before the
+    // next one opens.
+    let uart = unsafe { uart.reborrow() };
+    let mut line = Line::open(uart, chip, BAUD, "інвертор").map_err(|e| e.to_string())?;
+    line.holding(UNIT, start, count)
 }

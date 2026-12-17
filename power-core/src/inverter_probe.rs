@@ -3,9 +3,16 @@
 //! number from register 0; an Anenji its protocol number at 184. Deye is
 //! asked first: it would answer 184 too, with one of its settings.
 
+use crate::serial::{self, Chip};
+
 /// What is asked, `(start, count)`, in this order: Deye's device type and
 /// serial number, then Anenji's protocol number.
 pub const ASKED: [(u16, u16); 2] = [(0, 8), (184, 1)];
+
+/// The line's speed and the inverter's Modbus address as they come from
+/// the factory, the same for every model.
+pub const BAUD: u32 = 9600;
+pub const UNIT: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Model {
@@ -30,6 +37,15 @@ impl Model {
             Model::Deye1p => "Deye (1 фаза)",
             Model::Anenji6k => "Anenji 6,2 кВт",
             Model::Anenji11k => "Anenji 11 кВт",
+        }
+    }
+
+    /// The chip of the inverter line it talks through: Deye's port is
+    /// RS485, Anenji's RS232.
+    pub const fn chip(self) -> Chip {
+        match self {
+            Model::Deye3p | Model::Deye1p => serial::INVERTER_RS485,
+            Model::Anenji6k | Model::Anenji11k => serial::INVERTER_RS232,
         }
     }
 
