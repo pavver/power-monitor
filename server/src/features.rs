@@ -87,6 +87,7 @@ mod tests {
                 "bms-felicity",
                 "bms-ant-ttl",
                 "bms-jk-rs485",
+                "bms-felicity-rs485",
                 "bms-probe",
                 "inverter-deye-3p",
                 "inverter-deye-1p",

@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 14] = [
+pub const CATALOG: [Feature; 15] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -235,6 +235,21 @@ pub const CATALOG: [Feature; 14] = [
         // addresses 1–15): the UART driver, the thread's stack, JK02's frames.
         cost: Some(Cost {
             flash_kb: 51,
+            heap_kb: 10,
+        }),
+    },
+    // A Felicity battery wired to the BMS line's RS485 at 9600 baud
+    // (power_core::felicity_rs485).
+    Feature {
+        id: "bms-felicity-rs485",
+        title: "Felicity (дріт, RS485)",
+        group: Some(Group::Bms),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 2 s with no pack on the line (each time along
+        // addresses 1–15).
+        cost: Some(Cost {
+            flash_kb: 48,
             heap_kb: 10,
         }),
     },

@@ -54,6 +54,7 @@ pub struct Feature {
 | `bms-probe` | `bms` | `bluetooth` | нічого не читає, лише визначає, яка BMS поруч (і Felicity) |
 | `bms-ant-ttl` | `bms` | `uart` | ANT BMS дротом, TTL 3,3 В (див. [wired-bms.md](wired-bms.md)) |
 | `bms-jk-rs485` | `bms` | `uart` | JK-PB дротом, RS485 (паралельна шина пака) |
+| `bms-felicity-rs485` | `bms` | `uart` | батарея Felicity дротом, RS485 |
 | `inverter-deye-3p` | `inverter` | `uart` | трифазний Deye по RS485 (див. [inverters.md](inverters.md)) |
 | `inverter-deye-1p` | `inverter` | `uart` | однофазний Deye по RS485 |
 | `inverter-anenji-6k` | `inverter` | `uart` | Anenji 6,2 кВт по RS232 |
@@ -183,6 +184,7 @@ WIFI_SSID=… WIFI_PASSWORD=… MAC=aa:bb:… MQTT_HOST=… BMS_ADDRESS=… REMO
 | `inverter-probe` (питає щодесять секунд, на лінії нікого) | 1 123 776 | 172 308 |
 | `bms-ant-ttl` (питає щодві секунди, на лінії нікого) | 1 149 040 | 172 204 |
 | `bms-jk-rs485` (так само, щоразу по адресах 1–15) | 1 151 968 | 172 388 |
+| `bms-felicity-rs485` (так само) | 1 149 888 | 172 444 |
 | повний (з ботом) | 1 716 512 | 46 404 |
 | `bms-ant` (читає ANT 16S) | 1 378 288 | 132 192 |
 | повний з `bms-ant` замість `bms-jk` | 1 720 112 | 91 100 |

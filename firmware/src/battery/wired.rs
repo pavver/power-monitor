@@ -45,6 +45,14 @@ const PROTOCOL: Protocol = Protocol {
     ask: ant,
 };
 
+#[cfg(feature = "bms-felicity-rs485")]
+const PROTOCOL: Protocol = Protocol {
+    model: "Felicity",
+    chip: serial::BMS_RS485,
+    baud: power_core::felicity_rs485::BAUD,
+    ask: felicity,
+};
+
 #[cfg(feature = "bms-jk-rs485")]
 const PROTOCOL: Protocol = Protocol {
     model: "JK-PB",
@@ -74,14 +82,7 @@ fn jk_pb(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
             Ok(jk_pb::frame(received))
         })
     };
-    let (address, frame) = match found.address {
-        Some(address) => (address, ask(address, Ask::CellInfo)?),
-        None => ADDRESSES
-            .clone()
-            .find_map(|address| Some((address, ask(address, Ask::CellInfo).ok()?)))
-            .ok_or("BMS не відповідає на адресах 1–15 (перевірте дроти, A/B і DIP-адресу)")?,
-    };
-    found.address = Some(address);
+    let (address, frame) = on_bus(found, ADDRESSES, |address| ask(address, Ask::CellInfo))?;
     if found.device.is_none() {
         // The master of the bus may not say; the cells are read anyway.
         if let Ok(Frame::DeviceInfo(device)) = ask(address, Ask::DeviceInfo) {
@@ -96,6 +97,43 @@ fn jk_pb(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
         Frame::CellInfo(bytes) => Ok(jk::reading(&bytes, layout)),
         _ => Err("BMS відповіла не тим кадром".into()),
     }
+}
+
+/// A Felicity pack at the address that answered, or the first of 1–15
+/// that does (power_core::felicity_rs485).
+#[cfg(feature = "bms-felicity-rs485")]
+fn felicity(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
+    use power_core::felicity_rs485::{self as felicity, ADDRESSES};
+    let (_, words) = on_bus(found, ADDRESSES, |address| {
+        line.exchange(&felicity::request(address), ANSWER, |received| {
+            felicity::registers(address, received).map_err(|e| e.to_string())
+        })
+    })?;
+    felicity::reading(&words).ok_or_else(|| "BMS надіслала неповні дані".into())
+}
+
+/// Asks the pack at the address that answered before, or each of
+/// `addresses` until one does, and keeps that one.
+#[cfg(any(feature = "bms-jk-rs485", feature = "bms-felicity-rs485"))]
+fn on_bus<T>(
+    found: &mut Found,
+    addresses: std::ops::RangeInclusive<u8>,
+    mut ask: impl FnMut(u8) -> Result<T, String>,
+) -> Result<(u8, T), String> {
+    let (from, to) = (*addresses.start(), *addresses.end());
+    let answer = match found.address {
+        Some(address) => (address, ask(address)?),
+        None => addresses
+            .into_iter()
+            .find_map(|address| Some((address, ask(address).ok()?)))
+            .ok_or_else(|| {
+                format!(
+                    "BMS не відповідає на адресах {from}–{to} (перевірте дроти, A/B і DIP-адресу)"
+                )
+            })?,
+    };
+    found.address = Some(answer.0);
+    Ok(answer)
 }
 
 #[derive(Default)]

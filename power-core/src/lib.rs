@@ -18,6 +18,7 @@ pub mod deye;
 pub mod dns;
 pub mod features;
 pub mod felicity;
+pub mod felicity_rs485;
 pub mod form;
 pub mod ha;
 pub mod inverter;
