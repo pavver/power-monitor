@@ -99,7 +99,7 @@ fn only_what_is_fitted_is_announced() {
 #[test]
 fn an_entity_no_longer_fitted_is_taken_away_with_an_empty_announcement() {
     // Every topic is always sent, so switching a part off clears it in Home Assistant.
-    assert_eq!(discovery(&DEVICE, &NOTHING).len(), ENTITIES.len());
+    assert_eq!(discovery(&DEVICE, &NOTHING).count(), ENTITIES.len());
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn an_announcement_ties_the_entity_to_the_device_and_its_state() {
         mains2: true,
         ..NOTHING
     };
-    let all = discovery(&device, &fitted);
+    let all: Vec<_> = discovery(&device, &fitted).collect();
     let payload = |key: &str| -> Value {
         let (_, payload) = all
             .iter()
@@ -137,10 +137,10 @@ fn an_announcement_ties_the_entity_to_the_device_and_its_state() {
         },
     );
     let (_, voltage) = voltage
-        .iter()
+        .into_iter()
         .find(|(topic, _)| topic.contains("/battery_voltage/"))
         .unwrap();
-    let voltage: Value = serde_json::from_str(voltage).unwrap();
+    let voltage: Value = serde_json::from_str(&voltage).unwrap();
     assert_eq!(
         (&voltage["unit_of_meas"], &voltage["stat_cla"]),
         (&json!("V"), &json!("measurement"))
@@ -296,7 +296,7 @@ fn the_inverter_s_entities_read_its_own_topic_and_its_counters_only_grow() {
         inverter_phases: 1,
         ..NOTHING
     };
-    let all = discovery(&DEVICE, &fitted);
+    let all: Vec<_> = discovery(&DEVICE, &fitted).collect();
     let payload = |key: &str| -> Value {
         let (_, payload) = all.iter().find(|(topic, _)| *topic == sensor(key)).unwrap();
         serde_json::from_str(payload).unwrap()

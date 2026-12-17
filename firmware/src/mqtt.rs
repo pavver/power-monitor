@@ -24,6 +24,9 @@ pub const STACK: usize = 4 * 1024;
 /// Bytes of messages waiting for the broker before the oldest are dropped.
 const OUTBOX_LIMIT: usize = 8 * 1024;
 const RETRY_MS: u64 = 30_000;
+/// Announcements queued in one tick: about 2 KB, so a full set (19, near
+/// 9 KB) goes out over a few seconds instead of overflowing the outbox.
+const ANNOUNCE_PER_TICK: usize = 4;
 
 #[derive(Default)]
 pub struct Ha {
@@ -34,6 +37,8 @@ pub struct Ha {
     /// What the announcements last sent were made from, to send them again
     /// when it changes.
     announced: Option<String>,
+    /// The next announcement to send; `None` once all are out.
+    announcing: Option<usize>,
     retry_at_ms: u64,
     /// Why the last start failed, shown until the next try.
     failed: String,
@@ -139,10 +144,21 @@ impl Ha {
         let (device, fitted) = announced(settings, status, snap, id);
         let made_from = format!("{device:?}{fitted:?}");
         if self.announced.as_ref() != Some(&made_from) {
-            for (topic, payload) in ha::discovery(&device, &fitted) {
-                send(&mut link.client, &topic, &payload);
-            }
             self.announced = Some(made_from);
+            self.announcing = Some(0);
+        }
+        if let Some(next) = self.announcing {
+            let batch = ha::discovery(&device, &fitted)
+                .skip(next)
+                .take(ANNOUNCE_PER_TICK);
+            let mut sent = 0;
+            for (topic, payload) in batch {
+                send(&mut link.client, &topic, &payload);
+                sent += 1;
+            }
+            self.announcing = (sent == ANNOUNCE_PER_TICK).then_some(next + sent);
+            // The states wait for the entities that read them.
+            return Ok(());
         }
         let state = ha::state(snap);
         if self.pacer.due(&state, now_ms) {

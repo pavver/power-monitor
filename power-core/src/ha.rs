@@ -60,10 +60,14 @@ use entities::{Entity, Needs, ENTITIES};
 
 /// Every entity's announcement topic and payload; an empty payload takes
 /// away one that is not fitted (any more).
-pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
+/// Each is made only when taken, so they can go out a few at a time.
+pub fn discovery<'a>(
+    device: &'a Device,
+    fitted: &'a Fitted,
+) -> impl Iterator<Item = (String, String)> + 'a {
     ENTITIES
         .iter()
-        .map(|entity| {
+        .map(move |entity| {
             let component = if entity.binary {
                 "binary_sensor"
             } else {
@@ -88,7 +92,6 @@ pub fn discovery(device: &Device, fitted: &Fitted) -> Vec<(String, String)> {
                     .unwrap_or_default(),
             )
         })
-        .collect()
 }
 
 fn announce(entity: &Entity, device: &Device) -> Value {
