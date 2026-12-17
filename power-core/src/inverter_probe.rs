@@ -49,6 +49,21 @@ impl Model {
         }
     }
 
+    /// The grid phases it reads.
+    pub const fn phases(self) -> u8 {
+        match self {
+            Model::Deye3p => 3,
+            Model::Deye1p | Model::Anenji6k | Model::Anenji11k => 1,
+        }
+    }
+
+    /// The one its feature names, as NVS keeps it.
+    pub fn of_feature(feature: &str) -> Option<Model> {
+        Model::ALL
+            .into_iter()
+            .find(|model| model.feature() == feature)
+    }
+
     /// The feature that reads it.
     pub fn feature(self) -> &'static str {
         match self {

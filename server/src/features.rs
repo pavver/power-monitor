@@ -94,7 +94,8 @@ mod tests {
                 "inverter-deye-1p",
                 "inverter-anenji-6k",
                 "inverter-anenji-11k",
-                "inverter-probe"
+                "inverter-probe",
+                "inverter-auto"
             ]
         );
         assert_eq!(all["features"][3]["group"]["id"], "bms");

@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 16] = [
+pub const CATALOG: [Feature; 17] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -350,6 +350,21 @@ pub const CATALOG: [Feature; 16] = [
         cost: Some(Cost {
             flash_kb: 23,
             heap_kb: 10,
+        }),
+    },
+    // Whichever inverter answers on the inverter line: found as
+    // inverter-probe finds it, kept in NVS, then read with its map.
+    Feature {
+        id: "inverter-auto",
+        title: "Інвертор (визначити й читати)",
+        group: Some(Group::Inverter),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Searching every 10 s with no inverter on the line, the four maps;
+        // the line opens only for a question then.
+        cost: Some(Cost {
+            flash_kb: 39,
+            heap_kb: 6,
         }),
     },
 ];

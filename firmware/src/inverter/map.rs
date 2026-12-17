@@ -1,5 +1,6 @@
-//! The inverter's register map, the one of this build's feature, and the
-//! reading asked block by block over the serial line.
+//! The inverters' register maps: the one of this build's feature (`MAP`),
+//! or with `inverter-auto` each model's (`of`); the reading asked block by
+//! block over the serial line.
 
 use std::time::Duration;
 
@@ -11,53 +12,63 @@ use crate::serial::Line;
 /// What a feature reads.
 pub struct Map {
     pub model: Model,
-    #[cfg(feature = "mqtt")]
-    pub phases: u8,
     blocks: &'static [(u16, u16)],
     /// Between requests, as the makers' own loggers leave.
     gap: Duration,
     reading: fn(&[Vec<u16>]) -> Option<Reading>,
 }
 
-#[cfg(feature = "inverter-deye-3p")]
-pub const MAP: Map = Map {
+#[cfg(any(feature = "inverter-deye-3p", feature = "inverter-auto"))]
+const DEYE_3P: Map = Map {
     model: Model::Deye3p,
-    #[cfg(feature = "mqtt")]
-    phases: 3,
     blocks: &power_core::deye::three::BLOCKS,
     gap: Duration::from_millis(100),
     reading: power_core::deye::three::reading,
 };
 
-#[cfg(feature = "inverter-deye-1p")]
-pub const MAP: Map = Map {
+#[cfg(any(feature = "inverter-deye-1p", feature = "inverter-auto"))]
+const DEYE_1P: Map = Map {
     model: Model::Deye1p,
-    #[cfg(feature = "mqtt")]
-    phases: 1,
     blocks: &power_core::deye::one::BLOCKS,
     gap: Duration::from_millis(100),
     reading: power_core::deye::one::reading,
 };
 
-#[cfg(feature = "inverter-anenji-6k")]
-pub const MAP: Map = Map {
+#[cfg(any(feature = "inverter-anenji-6k", feature = "inverter-auto"))]
+const ANENJI_6K: Map = Map {
     model: Model::Anenji6k,
-    #[cfg(feature = "mqtt")]
-    phases: 1,
     blocks: &power_core::anenji::six::BLOCKS,
     gap: Duration::from_millis(200),
     reading: power_core::anenji::six::reading,
 };
 
-#[cfg(feature = "inverter-anenji-11k")]
-pub const MAP: Map = Map {
+#[cfg(any(feature = "inverter-anenji-11k", feature = "inverter-auto"))]
+const ANENJI_11K: Map = Map {
     model: Model::Anenji11k,
-    #[cfg(feature = "mqtt")]
-    phases: 1,
     blocks: &power_core::anenji::eleven::BLOCKS,
     gap: Duration::from_millis(200),
     reading: power_core::anenji::eleven::reading,
 };
+
+#[cfg(feature = "inverter-deye-3p")]
+pub const MAP: &Map = &DEYE_3P;
+#[cfg(feature = "inverter-deye-1p")]
+pub const MAP: &Map = &DEYE_1P;
+#[cfg(feature = "inverter-anenji-6k")]
+pub const MAP: &Map = &ANENJI_6K;
+#[cfg(feature = "inverter-anenji-11k")]
+pub const MAP: &Map = &ANENJI_11K;
+
+/// Each model's map, for the automatic build.
+#[cfg(feature = "inverter-auto")]
+pub fn of(model: Model) -> &'static Map {
+    match model {
+        Model::Deye3p => &DEYE_3P,
+        Model::Deye1p => &DEYE_1P,
+        Model::Anenji6k => &ANENJI_6K,
+        Model::Anenji11k => &ANENJI_11K,
+    }
+}
 
 impl Map {
     pub fn read(&self, line: &mut Line) -> Result<Reading, String> {

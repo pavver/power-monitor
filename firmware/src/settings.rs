@@ -14,7 +14,7 @@ mod inverter;
 mod remote;
 #[cfg(feature = "texts")]
 mod texts;
-#[cfg(feature = "bms-wired-auto")]
+#[cfg(any(feature = "bms-wired-auto", feature = "inverter-auto"))]
 mod wire;
 
 #[cfg(feature = "texts")]

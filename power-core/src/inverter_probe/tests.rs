@@ -138,3 +138,12 @@ fn deye_talks_rs485_and_anenji_rs232() {
     let chips = Model::ALL.map(|model| model.chip().name);
     assert_eq!(chips, ["RS485", "RS485", "RS232", "RS232"]);
 }
+
+#[test]
+fn a_model_is_kept_by_its_feature_and_knows_its_phases() {
+    for model in Model::ALL {
+        assert_eq!(Model::of_feature(model.feature()), Some(model));
+    }
+    assert_eq!(Model::of_feature("inverter-probe"), None);
+    assert_eq!(Model::ALL.map(Model::phases), [3, 1, 1, 1]);
+}

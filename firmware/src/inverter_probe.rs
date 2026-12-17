@@ -12,19 +12,17 @@ use esp_idf_svc::hal::uart::UART2;
 use power_core::days::Finished;
 #[cfg(any(notifier, feature = "texts"))]
 use power_core::inverter::Reading;
-use power_core::inverter_probe::{self, Found, Model, ASKED, BAUD, UNIT};
-use power_core::serial::Chip;
+use power_core::inverter_probe::Found;
 
-use crate::serial::Line;
 use crate::settings::Settings;
 use crate::watched::Watched;
 
 const POLL: Duration = Duration::from_secs(10);
-/// Between the questions: Anenji wants 200 ms.
-const GAP: Duration = Duration::from_millis(200);
 /// Nothing is read, so nothing goes to Home Assistant.
 #[cfg(feature = "mqtt")]
-pub const PHASES: u8 = 0;
+pub fn phases(_: &Settings) -> u8 {
+    0
+}
 
 #[derive(Default)]
 struct State {
@@ -80,7 +78,7 @@ impl Inverter {
 
     fn run(self, mut uart: UART2<'static>) {
         loop {
-            let outcome = find(&mut uart);
+            let outcome = crate::inverter_search::find(&mut uart);
             self.shared.update(|state| {
                 state.searched = true;
                 match outcome {
@@ -97,33 +95,4 @@ impl Inverter {
             std::thread::sleep(POLL);
         }
     }
-}
-
-/// Asks Deye's question through RS485, then Anenji's through RS232: what
-/// answered, `Ok(None)` if something answered but not as a known
-/// inverter, `Err` if nothing did.
-fn find(uart: &mut UART2<'static>) -> Result<Option<Found>, String> {
-    let [(deye_start, deye_count), (anenji_start, anenji_count)] = ASKED;
-    let deye = ask(uart, Model::Deye3p.chip(), deye_start, deye_count);
-    if let Some(found) = deye.as_deref().ok().and_then(inverter_probe::deye) {
-        return Ok(Some(found));
-    }
-    std::thread::sleep(GAP);
-    let anenji = ask(uart, Model::Anenji6k.chip(), anenji_start, anenji_count);
-    if let Some(found) = anenji.as_deref().ok().and_then(inverter_probe::anenji) {
-        return Ok(Some(found));
-    }
-    match (deye, anenji) {
-        (Err(error), Err(_)) => Err(error),
-        _ => Ok(None),
-    }
-}
-
-/// One question through `chip`, its line open only while it is asked.
-fn ask(uart: &mut UART2<'static>, chip: Chip, start: u16, count: u16) -> Result<Vec<u16>, String> {
-    // SAFETY: the line, the only user of the UART, is dropped before the
-    // next one opens.
-    let uart = unsafe { uart.reborrow() };
-    let mut line = Line::open(uart, chip, BAUD, "інвертор").map_err(|e| e.to_string())?;
-    line.holding(UNIT, start, count)
 }

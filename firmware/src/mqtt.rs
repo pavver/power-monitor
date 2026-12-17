@@ -274,7 +274,7 @@ fn announced<'a>(
         url: settings.last_ip().map(|ip| format!("http://{ip}/")),
     };
     #[cfg(inverter)]
-    let inverter_phases = crate::inverter::PHASES;
+    let inverter_phases = crate::inverter::phases(settings);
     #[cfg(not(inverter))]
     let inverter_phases = 0;
     let divider = settings.divider().is_some();

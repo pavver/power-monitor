@@ -13,6 +13,8 @@ mod inverter;
 #[cfg(feature = "inverter-probe")]
 #[path = "inverter_probe.rs"]
 mod inverter;
+#[cfg(any(feature = "inverter-probe", feature = "inverter-auto"))]
+mod inverter_search;
 #[cfg(feature = "mqtt")]
 mod mqtt;
 mod network;

@@ -1,5 +1,7 @@
 //! The inverter: the one of the `inverter` group this build has
-//! (power_core::features), read through its register map (`map`). Its
+//! (power_core::features), read through its register map (`map`); with
+//! `inverter-auto` whichever answers (crate::inverter_search), kept in
+//! NVS and searched for again once it stays silent `LOST` times. Its
 //! thread asks the inverter every `POLL` and keeps the last reading
 //! (power_core::inverter) for the page, the messages and the daily
 //! report; for an inverter that counts no energy, a `Meter` counts it
@@ -15,7 +17,7 @@ use power_core::days::Days;
 #[cfg(any(notifier, feature = "texts"))]
 use power_core::days::Finished;
 use power_core::inverter::{Counters, Meter, Reading};
-use power_core::inverter_probe::BAUD;
+use power_core::inverter_probe::{Model, BAUD};
 
 use crate::serial::Line;
 use crate::settings::Settings;
@@ -30,11 +32,46 @@ const KEEP_METER: Duration = Duration::from_secs(15 * 60);
 /// askings in a row failed.
 #[cfg(any(notifier, feature = "texts"))]
 const MAX_AGE: Duration = Duration::from_secs(60);
-/// The grid phases this build's inverter reads.
+/// Askings in a row without an answer after which an automatic build
+/// searches again: a minute and a half. A build of one model never does.
+#[cfg(feature = "inverter-auto")]
+const LOST: Option<u32> = Some(9);
+#[cfg(not(feature = "inverter-auto"))]
+const LOST: Option<u32> = None;
+
+/// The grid phases the inverter read reads: 0 while none is known.
 #[cfg(feature = "mqtt")]
-pub const PHASES: u8 = map::MAP.phases;
+pub fn phases(settings: &Settings) -> u8 {
+    known(settings).map_or(0, Model::phases)
+}
+
+/// The model this build reads, or the one found before.
+#[cfg(not(feature = "inverter-auto"))]
+fn known(_: &Settings) -> Option<Model> {
+    Some(map::MAP.model)
+}
+
+#[cfg(feature = "inverter-auto")]
+fn known(settings: &Settings) -> Option<Model> {
+    settings
+        .wired_inverter()
+        .as_deref()
+        .and_then(Model::of_feature)
+}
+
+#[cfg(not(feature = "inverter-auto"))]
+fn map_of(_: Model) -> &'static map::Map {
+    map::MAP
+}
+
+#[cfg(feature = "inverter-auto")]
+fn map_of(model: Model) -> &'static map::Map {
+    map::of(model)
+}
 #[derive(Default)]
 struct State {
+    /// The model read, once known.
+    model: Option<Model>,
     reading: Option<(Instant, Reading)>,
     meter: Meter,
     /// When the meter was last kept.
@@ -51,7 +88,6 @@ pub struct Inverter {
 
 impl Inverter {
     pub fn start(uart: UART2<'static>, settings: Arc<Settings>) -> anyhow::Result<Self> {
-        let line = Line::open(uart, map::MAP.model.chip(), BAUD, "інвертор")?;
         let meter = settings.inverter_meter().map(Meter::from);
         let days = settings.inverter_days();
         Watched::spawn(
@@ -63,7 +99,7 @@ impl Inverter {
                 });
                 Self { shared }
             },
-            move |inverter| inverter.run(line, &settings),
+            move |inverter| inverter.run(uart, &settings),
         )
     }
 
@@ -89,16 +125,52 @@ impl Inverter {
         });
         let linked = state.error.is_none() && state.reading.is_some();
         serde_json::json!({
-            "model": map::MAP.model.title(),
+            "model": state.model.map_or("Пошук інвертора", Model::title),
             "link": if linked { "connected" } else if state.error.is_some() { "failed" } else { "connecting" },
             "error": state.error,
             "reading": reading,
         })
     }
 
-    fn run(self, mut line: Line<'static>, settings: &Settings) {
+    fn run(self, mut uart: UART2<'static>, settings: &Settings) {
+        let mut known = known(settings);
         loop {
-            let outcome = map::MAP.read(&mut line);
+            let model = match known {
+                Some(model) => model,
+                None => match self.search(&mut uart, settings) {
+                    Some(model) => model,
+                    None => {
+                        std::thread::sleep(POLL);
+                        continue;
+                    }
+                },
+            };
+            self.shared.update(|state| state.model = Some(model));
+            // SAFETY: the line, the only user of the UART, closes before
+            // a search opens another.
+            let uart = unsafe { uart.reborrow() };
+            known = self.serve(uart, map_of(model), settings).then_some(model);
+        }
+    }
+
+    /// Reads through `map` while its model answers; `false` once it
+    /// stayed silent `LOST` times, or its line would not open.
+    fn serve(&self, uart: UART2<'_>, map: &map::Map, settings: &Settings) -> bool {
+        let mut line = match Line::open(uart, map.model.chip(), BAUD, "інвертор") {
+            Ok(line) => line,
+            Err(error) => {
+                self.shared
+                    .update(|state| state.error = Some(error.to_string()));
+                return false;
+            }
+        };
+        let mut misses = 0;
+        loop {
+            let outcome = map.read(&mut line);
+            misses = if outcome.is_ok() { 0 } else { misses + 1 };
+            if LOST.is_some_and(|lost| misses >= lost) {
+                return false;
+            }
             let mut keep = Keep::default();
             self.shared.update(|state| match outcome {
                 Ok(reading) => keep = state.took(reading),
@@ -117,6 +189,40 @@ impl Inverter {
             }
             std::thread::sleep(POLL);
         }
+    }
+
+    /// Asks who is on the line; the model found is kept for a restart.
+    #[cfg(feature = "inverter-auto")]
+    fn search(&self, uart: &mut UART2<'static>, settings: &Settings) -> Option<Model> {
+        use power_core::inverter_probe::Found;
+        let outcome = crate::inverter_search::find(uart);
+        let model = match outcome {
+            Ok(Some(Found::Known { model, .. })) => Ok(model),
+            Ok(Some(found @ Found::Unsupported(_))) => Err(found.text()),
+            Ok(None) => Err("на лінії відповіло щось, що не схоже на відомий інвертор".into()),
+            Err(error) => Err(error),
+        };
+        match model {
+            Ok(model) => {
+                if let Err(e) = settings.save_wired_inverter(model.feature()) {
+                    log::warn!("inverter: the model found not kept: {e}");
+                }
+                Some(model)
+            }
+            Err(error) => {
+                self.shared.update(|state| {
+                    state.model = None;
+                    state.error = Some(error);
+                });
+                None
+            }
+        }
+    }
+
+    /// A build of one model never searches: it knows its model.
+    #[cfg(not(feature = "inverter-auto"))]
+    fn search(&self, _: &mut UART2<'static>, _: &Settings) -> Option<Model> {
+        Some(map::MAP.model)
     }
 }
 
