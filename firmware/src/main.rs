@@ -186,7 +186,7 @@ fn watch(
     let bms = battery::start(settings, status)?;
     let (mains1, mains2, battery, serial) = pins::take(pins);
     #[cfg(inverter)]
-    let inverter = inverter::Inverter::start(uart2, serial)?;
+    let inverter = inverter::Inverter::start(uart2, serial, settings.clone())?;
     #[cfg(not(inverter))]
     let ((), _) = (serial, uart2);
     #[cfg(not(inverter))]

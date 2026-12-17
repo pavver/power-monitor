@@ -153,9 +153,9 @@ impl Notifier {
         let reading = self.bms.recent_reading(BMS_MAX_AGE);
         let ip = self.ip.clone();
         #[cfg(inverter)]
-        let inverter = self.inverter.recent();
+        let (inverter, yesterday) = (self.inverter.recent(), self.inverter.yesterday());
         #[cfg(not(inverter))]
-        let inverter = None;
+        let (inverter, yesterday) = (None, None);
         let snap = Snapshot {
             device: &device,
             mains: self.mains,
@@ -167,6 +167,7 @@ impl Notifier {
             pack: self.settings.pack(),
             local: crate::clock::local(),
             inverter: inverter.as_ref(),
+            yesterday,
         };
         #[cfg(feature = "mqtt")]
         self.ha.tick(&self.settings, &self.status, &snap, now_ms());

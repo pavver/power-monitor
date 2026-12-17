@@ -779,11 +779,18 @@ const VARS = {
   load_power: "споживання будинку за інвертором, Вт",
   inverter_battery_power: "потужність акумулятора за інвертором, Вт: плюс — розряд, мінус — заряд",
   grid_voltage: "напруга мережі за інвертором, В (по фазах через «/»)",
+  yesterday_date: "дата минулої доби, якщо інвертор бачили від її початку до кінця (змінюється одразу після 00:00)",
+  yesterday_solar: "енергія сонця за минулу добу, кВт·год",
+  yesterday_bought: "куплено з мережі за минулу добу, кВт·год",
+  yesterday_sold: "продано в мережу за минулу добу, кВт·год",
+  yesterday_charged: "заряджено в акумулятор за минулу добу, кВт·год",
+  yesterday_discharged: "віддано акумулятором за минулу добу, кВт·год",
+  yesterday_load: "спожито будинком за минулу добу, кВт·год",
   time: "поточний час (ГГ:ХХ)",
   date: "поточна дата (ДД.ММ.РРРР)",
 };
 // The unit of each measured value, as the pages show it next to the number.
-const UNITS = {battery_voltage: "В", battery_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт", solar_power: "Вт", grid_power: "Вт", load_power: "Вт", inverter_battery_power: "Вт", grid_voltage: "В"};
+const UNITS = {battery_voltage: "В", battery_soc: "%", bms_voltage: "В", bms_energy: "кВт·год", bms_current: "А", bms_power: "Вт", solar_power: "Вт", grid_power: "Вт", load_power: "Вт", inverter_battery_power: "Вт", grid_voltage: "В", yesterday_solar: "кВт·год", yesterday_bought: "кВт·год", yesterday_sold: "кВт·год", yesterday_charged: "кВт·год", yesterday_discharged: "кВт·год", yesterday_load: "кВт·год"};
 // Only a number gets one: "шум" or "—" stay as they are.
 const withUnit = (name, value) => value + (UNITS[name] && isFinite(parseFloat(value)) ? " " + UNITS[name] : "");
 let state = null, view = null, picked = null, verifiedToken = null, messagesFilled = false, joining = false;

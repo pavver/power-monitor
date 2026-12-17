@@ -3,22 +3,29 @@
 //! thread asks the inverter every `POLL` and keeps the last reading
 //! (power_core::inverter) for the page, the messages and the daily
 //! report; for an inverter that counts no energy, a `Meter` counts it
-//! from the readings (from zero at each start, for now).
+//! from the readings. Its days (power_core::days) and the meter are kept
+//! in NVS: the days when a new one begins, the meter every `KEEP_METER`
+//! (a restart loses at most that much of what it counted).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use esp_idf_svc::hal::uart::UART2;
-use power_core::inverter::{Meter, Reading};
+use power_core::days::Days;
+#[cfg(any(notifier, feature = "texts"))]
+use power_core::days::Finished;
+use power_core::inverter::{Counters, Meter, Reading};
 
 use crate::pins::Serial;
 use crate::serial::Line;
+use crate::settings::Settings;
 use crate::watched::Watched;
 
 mod map;
 
 /// How often the inverter is asked.
 const POLL: Duration = Duration::from_secs(10);
+const KEEP_METER: Duration = Duration::from_secs(15 * 60);
 /// A reading older than this is no longer what the inverter does: six
 /// askings in a row failed.
 #[cfg(any(notifier, feature = "texts"))]
@@ -30,6 +37,9 @@ pub const PHASES: u8 = map::MAP.phases;
 struct State {
     reading: Option<(Instant, Reading)>,
     meter: Meter,
+    /// When the meter was last kept.
+    meter_kept: Option<Instant>,
+    days: Days,
     /// Why the last asking failed; `None` after one that worked.
     error: Option<String>,
 }
@@ -40,12 +50,24 @@ pub struct Inverter {
 }
 
 impl Inverter {
-    pub fn start(uart: UART2<'static>, pins: Serial) -> anyhow::Result<Self> {
+    pub fn start(
+        uart: UART2<'static>,
+        pins: Serial,
+        settings: Arc<Settings>,
+    ) -> anyhow::Result<Self> {
         let line = Line::open(uart, pins)?;
+        let meter = settings.inverter_meter().map(Meter::from);
+        let days = settings.inverter_days();
         Watched::spawn(
             "inverter",
-            |shared| Self { shared },
-            move |inverter| inverter.run(line),
+            |shared| {
+                shared.update(|state: &mut State| {
+                    state.meter = meter.unwrap_or_default();
+                    state.days = days;
+                });
+                Self { shared }
+            },
+            move |inverter| inverter.run(line, &settings),
         )
     }
 
@@ -55,6 +77,12 @@ impl Inverter {
         let state = self.shared.lock();
         let (at, reading) = state.reading.as_ref()?;
         (at.elapsed() <= MAX_AGE).then(|| reading.clone())
+    }
+
+    /// The day before's energy, when it was watched whole.
+    #[cfg(any(notifier, feature = "texts"))]
+    pub fn yesterday(&self) -> Option<Finished> {
+        self.shared.lock().days.yesterday
     }
 
     /// What the page shows.
@@ -72,22 +100,43 @@ impl Inverter {
         })
     }
 
-    fn run(self, mut line: Line) {
+    fn run(self, mut line: Line, settings: &Settings) {
         loop {
             let outcome = map::MAP.read(&mut line);
+            let mut keep = Keep::default();
             self.shared.update(|state| match outcome {
-                Ok(reading) => state.took(reading),
+                Ok(reading) => keep = state.took(reading),
                 Err(error) => state.error = Some(error),
             });
+            // Written out of the lock: the page and the notifier read on.
+            if let Some(days) = keep.days {
+                if let Err(e) = settings.save_inverter_days(&days) {
+                    log::warn!("inverter: days not kept: {e}");
+                }
+            }
+            if let Some(counters) = keep.meter {
+                if let Err(e) = settings.save_inverter_meter(&counters) {
+                    log::warn!("inverter: meter not kept: {e}");
+                }
+            }
             std::thread::sleep(POLL);
         }
     }
 }
 
+/// What a reading brought that NVS should keep.
+#[derive(Default)]
+struct Keep {
+    days: Option<Days>,
+    meter: Option<Counters>,
+}
+
 impl State {
-    /// A new reading; its energy counted by the meter if it has no counters.
-    fn took(&mut self, mut reading: Reading) {
+    /// A new reading; its energy counted by the meter if it has no counters,
+    /// and its counters into the days once the clock is set.
+    fn took(&mut self, mut reading: Reading) -> Keep {
         let now = Instant::now();
+        let mut keep = Keep::default();
         if reading.counters.is_none() {
             if let Some((at, _)) = &self.reading {
                 let ms = now.duration_since(*at).as_millis();
@@ -95,8 +144,21 @@ impl State {
                     .add(&reading, u64::try_from(ms).unwrap_or(u64::MAX));
             }
             reading.counters = Some(self.meter.counters());
+            if self
+                .meter_kept
+                .is_none_or(|at| now.duration_since(at) >= KEEP_METER)
+            {
+                self.meter_kept = Some(now);
+                keep.meter = reading.counters;
+            }
+        }
+        if let (Some(counters), Some(local)) = (reading.counters, crate::clock::local()) {
+            if self.days.take(counters, local) {
+                keep.days = Some(self.days);
+            }
         }
         self.reading = Some((now, reading));
         self.error = None;
+        keep
     }
 }
