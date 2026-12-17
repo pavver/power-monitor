@@ -371,7 +371,7 @@ darkScheme.addEventListener("change", followScheme);
       <div><b id="mains2-text"></b><span class="muted small" id="mains2-for"></span></div></div>
   </div>
   <!-- The inverter, read over its serial line every 10 s -->
-  <div class="card" id="inverter-card" data-feature="inverter-deye-3p inverter-deye-1p inverter-anenji-6k inverter-anenji-11k">
+  <div class="card" id="inverter-card" data-feature="inverter-deye-3p inverter-deye-1p inverter-anenji-6k inverter-anenji-11k inverter-probe">
     <div class="power"><span class="badge big pending" id="inv-badge"></span>
       <div><b id="inv-head">ІНВЕРТОР</b><span class="muted small" id="inv-sub"></span></div></div>
     <div class="list" id="inv-values"></div>
@@ -2201,7 +2201,7 @@ let bms = null, divider = null;
 /* ---------- inverter ---------- */
 let inverter = null;
 async function refreshInverter() {
-  if (view !== "dashboard" || !hasAny("inverter-deye-3p inverter-deye-1p inverter-anenji-6k inverter-anenji-11k")) return;
+  if (view !== "dashboard" || !hasAny("inverter-deye-3p inverter-deye-1p inverter-anenji-6k inverter-anenji-11k inverter-probe")) return;
   try { inverter = await api("/api/inverter"); } catch (e) { return; }
   renderInverter();
 }
@@ -2220,7 +2220,11 @@ function renderInverter() {
   const r = inverter.reading && inverter.reading.values;
   $("inv-badge").className = "badge big " + ({connected: "online", failed: "error"}[inverter.link] || "pending");
   $("inv-head").textContent = inverter.model.toUpperCase();
+  // The search build: what answered, and which feature reads it.
+  const searching = "found" in inverter;
   $("inv-sub").textContent = inverter.link === "failed" ? "помилка: " + inverter.error
+    : searching ? (inverter.found ? "знайдено: " + inverter.found
+      : inverter.searched ? "щось відповідає, але це не відомий інвертор" : "шукаю…")
     : r ? "оновлено " + inverter.reading.age_s + " с тому" : "чекаю даних…";
   const grid = r && r.grid_phase_dv.some(v => v > 0) ? r.grid_phase_dv.map(v => Math.round(v / 10) + " В").join(" / ") : "немає";
   const rows = !r ? [] : [

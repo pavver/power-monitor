@@ -856,13 +856,19 @@ async function runInverter() {
   await page.waitForFunction(() => document.getElementById("inv-sub").textContent.startsWith("помилка"), null, { timeout: 6000 });
   const failed = { sub: await page.$eval("#inv-sub", n => n.textContent), rows: await page.$$eval("#inv-values .op-list-item", ns => ns.length) };
   await page.screenshot({ path: OUT + "/inverter-1-failed.png", fullPage: true });
+  dev.inverter = { model: "Пошук інвертора", link: "connected", error: null, searched: true, reading: null,
+    found: "Deye (3 фази), SN AH12345678 · фіча «inverter-deye-3p»" };
+  await page.waitForFunction(() => document.getElementById("inv-sub").textContent.startsWith("знайдено"), null, { timeout: 6000 });
+  const probe = { head: await page.$eval("#inv-head", n => n.textContent), sub: await page.$eval("#inv-sub", n => n.textContent) };
+  await page.screenshot({ path: OUT + "/inverter-2-probe.png", fullPage: true });
   await browser.close();
   const ok = errors.length === 0 && head === "DEYE (3 ФАЗИ)"
     && JSON.stringify(rows) === JSON.stringify(["Сонце 4.2 кВт", "Мережа продаю 913 Вт", "Напруга мережі 230 В / 229 В / 232 В",
       "Будинок 1.4 кВт", "Заряд акумулятора 87 %", "Акумулятор заряд 1.9 кВт", "Температура 42.3 °C"])
-    && failed.sub === "помилка: інвертор не відповідає (перевірте дроти й адресу)" && failed.rows === 0;
+    && failed.sub === "помилка: інвертор не відповідає (перевірте дроти й адресу)" && failed.rows === 0
+    && probe.head === "ПОШУК ІНВЕРТОРА" && probe.sub === "знайдено: Deye (3 фази), SN AH12345678 · фіча «inverter-deye-3p»";
   if (!ok) process.exitCode = 1;
-  console.log((ok ? "PASS " : "FAIL ") + "inverter", JSON.stringify({ head, rows, failed, errors }));
+  console.log((ok ? "PASS " : "FAIL ") + "inverter", JSON.stringify({ head, rows, failed, probe, errors }));
 }
 
 async function runFelicity() {

@@ -21,6 +21,7 @@ pub mod felicity;
 pub mod form;
 pub mod ha;
 pub mod inverter;
+pub mod inverter_probe;
 pub mod jk;
 #[cfg(test)]
 mod jk_frames;

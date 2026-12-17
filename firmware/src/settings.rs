@@ -8,7 +8,7 @@ mod bms;
 mod built_in;
 #[cfg(feature = "bms-felicity")]
 mod felicity;
-#[cfg(inverter)]
+#[cfg(all(inverter, not(feature = "inverter-probe")))]
 mod inverter;
 #[cfg(feature = "remote")]
 mod remote;

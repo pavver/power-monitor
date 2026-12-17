@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 11] = [
+pub const CATALOG: [Feature; 12] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -274,6 +274,21 @@ pub const CATALOG: [Feature; 11] = [
         // Asking every 10 s with no inverter on the line, as Deye's.
         cost: Some(Cost {
             flash_kb: 26,
+            heap_kb: 10,
+        }),
+    },
+    // Which inverter answers on the line (power_core::inverter_probe) and
+    // which feature reads it; reads nothing.
+    Feature {
+        id: "inverter-probe",
+        title: "Пошук інвертора (визначити тип)",
+        group: Some(Group::Inverter),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 10 s with nothing on the line: the UART driver and
+        // the thread's stack, as the reading ones.
+        cost: Some(Cost {
+            flash_kb: 23,
             heap_kb: 10,
         }),
     },

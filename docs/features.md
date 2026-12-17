@@ -56,6 +56,7 @@ pub struct Feature {
 | `inverter-deye-1p` | `inverter` | `uart` | однофазний Deye по RS485 |
 | `inverter-anenji-6k` | `inverter` | `uart` | Anenji 6,2 кВт по RS232 |
 | `inverter-anenji-11k` | `inverter` | `uart` | Anenji 11 кВт по RS232 |
+| `inverter-probe` | `inverter` | `uart` | пошук інвертора: хто відповідає на лінії і яка фіча його читає; сам нічого не читає |
 
 `texts` (autotext: шаблони, умови, автоматизації) — основа, а не база: пристрою лише з MQTT
 форматування текстів не потрібне.
@@ -177,6 +178,7 @@ WIFI_SSID=… WIFI_PASSWORD=… MAC=aa:bb:… MQTT_HOST=… BMS_ADDRESS=… REMO
 | `inverter-anenji-6k` (так само) | 1 126 528 | 172 096 |
 | `inverter-anenji-11k` (так само) | 1 126 528 | 172 132 |
 | `inverter-deye-1p` (так само; уже зі збереженням доби й лічильника в NVS) | 1 134 096 | 171 980 |
+| `inverter-probe` (питає щодесять секунд, на лінії нікого) | 1 123 776 | 172 308 |
 | повний (з ботом) | 1 716 512 | 46 404 |
 | `bms-ant` (читає ANT 16S) | 1 378 288 | 132 192 |
 | повний з `bms-ant` замість `bms-jk` | 1 720 112 | 91 100 |

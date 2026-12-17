@@ -8,7 +8,10 @@
 mod battery;
 mod clock;
 mod crash;
-#[cfg(inverter)]
+#[cfg(all(inverter, not(feature = "inverter-probe")))]
+mod inverter;
+#[cfg(feature = "inverter-probe")]
+#[path = "inverter_probe.rs"]
 mod inverter;
 #[cfg(feature = "mqtt")]
 mod mqtt;
