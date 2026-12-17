@@ -30,9 +30,19 @@ pub const MAP: Map = Map {
     model: "Deye (3 фази)",
     #[cfg(feature = "mqtt")]
     phases: 3,
-    blocks: &power_core::deye::BLOCKS,
+    blocks: &power_core::deye::three::BLOCKS,
     gap: Duration::from_millis(100),
-    reading: power_core::deye::reading,
+    reading: power_core::deye::three::reading,
+};
+
+#[cfg(feature = "inverter-deye-1p")]
+pub const MAP: Map = Map {
+    model: "Deye (1 фаза)",
+    #[cfg(feature = "mqtt")]
+    phases: 1,
+    blocks: &power_core::deye::one::BLOCKS,
+    gap: Duration::from_millis(100),
+    reading: power_core::deye::one::reading,
 };
 
 #[cfg(feature = "inverter-anenji-6k")]

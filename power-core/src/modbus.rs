@@ -94,11 +94,6 @@ impl<'a> Registers<'a> {
     pub fn signed(&self, address: u16) -> Option<i32> {
         self.word(address).map(|w| i32::from(w as i16))
     }
-
-    /// Two registers from `low`, the low word first.
-    pub fn low_first(&self, low: u16) -> Option<u32> {
-        Some(u32::from(self.word(low)?) | u32::from(self.word(low + 1)?) << 16)
-    }
 }
 
 /// The CRC of `bytes`; over a whole frame, its own CRC included, zero.

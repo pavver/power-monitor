@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 10] = [
+pub const CATALOG: [Feature; 11] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -223,7 +223,7 @@ pub const CATALOG: [Feature; 10] = [
             heap_kb: 1,
         }),
     },
-    // A 3-phase Deye hybrid inverter on RS485 (power_core::deye).
+    // A 3-phase Deye hybrid inverter on RS485 (power_core::deye::three).
     Feature {
         id: "inverter-deye-3p",
         title: "Інвертор Deye (3 фази, RS485)",
@@ -234,6 +234,20 @@ pub const CATALOG: [Feature; 10] = [
         // and the thread's stack.
         cost: Some(Cost {
             flash_kb: 26,
+            heap_kb: 10,
+        }),
+    },
+    // A single-phase Deye hybrid inverter on RS485 (power_core::deye::one).
+    Feature {
+        id: "inverter-deye-1p",
+        title: "Інвертор Deye (1 фаза, RS485)",
+        group: Some(Group::Inverter),
+        needs: &[Base::Uart],
+        variables: &[],
+        // As Deye's 3-phase, with the days and the meter kept in NVS
+        // since (measured after them; the others before).
+        cost: Some(Cost {
+            flash_kb: 33,
             heap_kb: 10,
         }),
     },

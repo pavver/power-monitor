@@ -1,10 +1,14 @@
-use super::*;
+use super::three::*;
 use crate::inverter::{Counters, Reading};
 
 /// Each block as the inverter would answer it, from `(address, value)`;
 /// every other register zero.
 fn answered(values: &[(u16, u16)]) -> Vec<Vec<u16>> {
-    BLOCKS
+    answered_to(&BLOCKS, values)
+}
+
+fn answered_to(blocks: &[(u16, u16)], values: &[(u16, u16)]) -> Vec<Vec<u16>> {
+    blocks
         .iter()
         .map(|&(start, count)| {
             (start..start + count)
@@ -131,4 +135,84 @@ fn a_charge_past_full_is_left_out_alone() {
     let mut blocks = noon();
     blocks[1][588 - 586] = 100;
     assert_eq!(reading(&blocks).unwrap().battery_soc, Some(100));
+}
+
+mod one_phase {
+    use super::{answered_to, s16};
+    use crate::deye::one::*;
+    use crate::inverter::{Counters, Reading};
+
+    /// An evening on a single-phase Deye: the battery feeds the house,
+    /// the panels nearly done, a little bought.
+    fn evening() -> Vec<Vec<u16>> {
+        answered_to(
+            &BLOCKS,
+            &[
+                (70, 61),
+                (72, 0x1234),
+                (73, 0x0002),
+                (74, 51_000),
+                (78, 9_000),
+                (79, 5_000),
+                (80, 0x0001),
+                (81, 650),
+                (85, 7_000),
+                (90, 1_385),
+                (96, 30_000),
+                (97, 0x0003),
+                (150, 2_288),
+                (169, 120),
+                (178, 1_640),
+                (183, 5_120),
+                (184, 63),
+                (186, 210),
+                (187, 95),
+                (190, s16(1_330)),
+                (191, s16(2_598)),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_reading_takes_each_flow_from_the_house_s_side() {
+        assert_eq!(
+            reading(&evening()),
+            Some(Reading {
+                solar_w: 305,
+                grid_w: 120,
+                load_w: 1_640,
+                battery_w: 1_330,
+                battery_soc: Some(63),
+                battery_mv: Some(51_200),
+                battery_ma: Some(25_980),
+                grid_phase_dv: vec![2_288],
+                grid_phase_w: vec![120],
+                temperature_dc: Some(385),
+                counters: Some(Counters {
+                    solar_wh: (3 << 16 | 30_000) * 100,
+                    // Low word at 78, high at 80: 79 is the grid's frequency.
+                    bought_wh: (1 << 16 | 9_000) * 100,
+                    sold_wh: 650 * 100,
+                    charged_wh: (2 << 16 | 0x1234) * 100,
+                    discharged_wh: 51_000 * 100,
+                    load_wh: 7_000 * 100,
+                }),
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_or_short_block_gives_no_reading() {
+        let mut blocks = evening();
+        blocks[1].pop();
+        assert_eq!(reading(&blocks), None);
+        assert_eq!(reading(&evening()[..1]), None);
+    }
+
+    #[test]
+    fn the_blocks_are_requests_a_deye_answers() {
+        for (start, count) in BLOCKS {
+            assert!((1..=125).contains(&count), "{start}: {count}");
+        }
+    }
 }

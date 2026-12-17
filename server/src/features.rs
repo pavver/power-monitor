@@ -87,6 +87,7 @@ mod tests {
                 "bms-felicity",
                 "bms-probe",
                 "inverter-deye-3p",
+                "inverter-deye-1p",
                 "inverter-anenji-6k",
                 "inverter-anenji-11k"
             ]
