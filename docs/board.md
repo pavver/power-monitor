@@ -6,12 +6,14 @@
 
 | Роз'єм | Мікросхема | Ноги ESP32 (TX, RX, DE) | Для |
 | --- | --- | --- | --- |
-| RJ45 «Інвертор RS485» | MAX3485 / SP3485 | 17, 16, 18 | Deye/Sunsynk, Growatt SPH, Must |
-| RJ45 «Інвертор RS232» | MAX3232 | 19, 39 | Voltronic/Axpert, MPP, EASun SMG, Anenji, PowMr |
-| RJ45 «BMS RS485» | MAX3485 / SP3485 | 21, 22, 23 | JK-PB, Pace, Seplos, Daly |
+| RJ45 «Інвертор RS485» | THVD2450 | 17, 16, 18 | Deye/Sunsynk, Growatt SPH, Must |
+| RJ45 «Інвертор RS232» | SP3232 | 19, 39 | Voltronic/Axpert, MPP, EASun SMG, Anenji, PowMr |
+| RJ45 «BMS RS485» | THVD2450 | 21, 22, 23 | JK-PB, Pace, Seplos, Daly |
 | TTL «BMS» (JST) | — | 25, 26 | ANT (новий протокол) |
 
 Акумулятори й BMS не передають дані через RS232, тому RS232 є лише на роз'ємі інвертора.
+
+Схема плати в KiCad: [hardware/board-v2](../hardware/board-v2/README.md).
 
 ## Розкладка RJ45 RS485 (обидва роз'єми RS485)
 
