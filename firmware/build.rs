@@ -90,6 +90,14 @@ fn check_features() -> Set {
     if set.features().any(|f| f.variables.contains(&"BMS_ADDRESS")) {
         println!("cargo::rustc-cfg=bms");
     }
+    // `wired_bms`: a BMS of the group is read through the BMS line.
+    println!("cargo::rustc-check-cfg=cfg(wired_bms)");
+    if set.features().any(|f| {
+        f.group == Some(power_core::features::Group::Bms)
+            && f.needs.contains(&power_core::features::Base::Uart)
+    }) {
+        println!("cargo::rustc-cfg=wired_bms");
+    }
     // `inverter`: a driver of the `inverter` group reads one.
     println!("cargo::rustc-check-cfg=cfg(inverter)");
     if set

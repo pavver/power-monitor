@@ -1,6 +1,6 @@
 //! A driver's state, shared between its thread and the page.
 
-#[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter))]
+#[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter, wired_bms))]
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex, MutexGuard};
 
@@ -34,7 +34,7 @@ impl<T> Watched<T> {
 
 /// For the drivers that always run a thread: the BMS search, Felicity's
 /// and the inverter's.
-#[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter))]
+#[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter, wired_bms))]
 impl<T: Default + Send + 'static> Watched<T> {
     /// A driver's start: its state, and its thread running `work` on it.
     pub fn spawn<D: Clone + Send + 'static>(

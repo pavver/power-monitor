@@ -914,6 +914,35 @@ async function runFelicity() {
   console.log((ok ? "PASS " : "FAIL ") + "felicity", JSON.stringify({ rows, away, chosen, saved: dev.bmsSaved, errors }));
 }
 
+async function runWiredBms() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.features = ["bms-jk-rs485"];
+  dev.bms = { wired: true, battery: { name: "JK-PB", address: "RS485, адреса 1" }, link: "connected", error: null,
+    device: { model: "JK_PB2A16S20P", hardware: "15A", software: "15.38" },
+    reading: BMS_READING, scanning: false, found: [] };
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.click('[data-go="bms"]');
+  await page.waitForSelector("#s-bms.on");
+  await page.waitForFunction(() => !document.getElementById("bms-live").classList.contains("hidden"), null, { timeout: 6000 });
+  const chosen = await page.$eval("#bms-chosen", n => n.textContent);
+  const scan = await page.$eval("#bms-scan-btn", b => b.offsetParent !== null);
+  const intro = await page.$eval("#s-bms", s => s.innerText.includes("під'єднана дротом"));
+  const model = await page.$eval("#bms-device", n => n.textContent);
+  await page.screenshot({ path: OUT + "/bms-wired.png", fullPage: true });
+  await browser.close();
+  const ok = errors.length === 0 && intro && !scan && chosen === "JK-PB по дроту, RS485, адреса 1."
+    && model.startsWith("JK_PB2A16S20P");
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "wired bms", JSON.stringify({ chosen, scan, intro, model, errors }));
+}
+
 async function runMqtt() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -1114,6 +1143,7 @@ if (require.main === module) (async () => {
   await runFeatures();
   await runProbe();
   await runFelicity();
+  await runWiredBms();
   await runInverter();
   await runSystem();
   await runOpenedOnScreen();

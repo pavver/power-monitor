@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 12] = [
+pub const CATALOG: [Feature; 14] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -206,6 +206,36 @@ pub const CATALOG: [Feature; 12] = [
         cost: Some(Cost {
             flash_kb: 95,
             heap_kb: 16,
+        }),
+    },
+    // An ANT BMS (2021 and later) wired to the BMS line's TTL socket at
+    // 19200 baud: the frames are Bluetooth's (power_core::ant).
+    Feature {
+        id: "bms-ant-ttl",
+        title: "ANT BMS (дріт, TTL)",
+        group: Some(Group::Bms),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 2 s with no BMS on the line: the UART driver, the
+        // thread's stack and ANT's frames.
+        cost: Some(Cost {
+            flash_kb: 48,
+            heap_kb: 10,
+        }),
+    },
+    // A JK-PB wired to the BMS line's RS485 at 115200 baud, on the
+    // pack's parallel bus (power_core::jk_pb).
+    Feature {
+        id: "bms-jk-rs485",
+        title: "JK-PB BMS (дріт, RS485)",
+        group: Some(Group::Bms),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Asking every 2 s with no pack on the line (each time along
+        // addresses 1–15): the UART driver, the thread's stack, JK02's frames.
+        cost: Some(Cost {
+            flash_kb: 51,
+            heap_kb: 10,
         }),
     },
     // For a board whose BMS is not known yet: it says which one is near

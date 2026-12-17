@@ -12,11 +12,13 @@ use esp_idf_svc::hal::uart::{config, Uart, UartDriver};
 use esp_idf_svc::hal::units::Hertz;
 use esp_idf_svc::sys;
 
+#[cfg(inverter)]
 use power_core::modbus;
 use power_core::serial::Chip;
 
 /// A block of 40 registers takes about 0.1 s at 9600 baud; inverters
 /// answer within half a second.
+#[cfg(inverter)]
 const ANSWER: Duration = Duration::from_secs(1);
 /// The longest silence inside an answer before it is given up on.
 const READ_WAIT: Duration = Duration::from_millis(100);
@@ -56,6 +58,7 @@ impl<'d> Line<'d> {
     }
 
     /// `count` holding registers from `start` of the device at `unit`.
+    #[cfg(inverter)]
     pub fn holding(&mut self, unit: u8, start: u16, count: u16) -> Result<Vec<u16>, String> {
         let request = modbus::read_holding(unit, start, count);
         self.exchange(&request, ANSWER, |reply| {

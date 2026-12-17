@@ -2,12 +2,16 @@
 //! (power_core::features), or none. The rest of the firmware sees `Bms`
 //! and what `Source` gives; only the page's BMS screen knows the driver.
 //!
+//! A wired BMS (`wired`) talks through the BMS line, UART1.
+//!
 //! A new Bluetooth BMS: a module here behind its feature with a
 //! `reader::Driver`, its arm in `Bms`, its `Kind` in power_core::bms and
 //! its feature in power_core::features (with BMS_ADDRESS).
 
 use std::sync::Arc;
 use std::time::Duration;
+
+use esp_idf_svc::hal::uart::UART1;
 
 #[cfg(notifier)]
 use power_core::battery::Reading;
@@ -29,6 +33,8 @@ mod jk;
 pub mod probe;
 #[cfg(bms)]
 pub mod reader;
+#[cfg(wired_bms)]
+mod wired;
 
 /// Battery values this old still go into a message. A BMS streams them
 /// about every second while connected; older ones mean the link is down.
@@ -55,27 +61,50 @@ pub type Bms = reader::Bms<ant::Ant>;
 pub type Bms = probe::Bms;
 #[cfg(feature = "bms-felicity")]
 pub type Bms = felicity::Bms;
-#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
+#[cfg(wired_bms)]
+pub type Bms = wired::Bms;
+#[cfg(not(any(bms, wired_bms, feature = "bms-probe", feature = "bms-felicity")))]
 pub type Bms = NoBms;
 
-/// Starts the build's driver.
+/// Starts the build's driver; a wired one takes the BMS line's UART.
 #[cfg(bms)]
-pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
+pub fn start(
+    settings: &Arc<Settings>,
+    status: &Arc<Status>,
+    _: UART1<'static>,
+) -> anyhow::Result<Bms> {
     Bms::start(settings.clone(), status.clone())
 }
 
 #[cfg(feature = "bms-probe")]
-pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
+pub fn start(
+    settings: &Arc<Settings>,
+    status: &Arc<Status>,
+    _: UART1<'static>,
+) -> anyhow::Result<Bms> {
     probe::Bms::start(settings.clone(), status.clone())
 }
 
 #[cfg(feature = "bms-felicity")]
-pub fn start(settings: &Arc<Settings>, status: &Arc<Status>) -> anyhow::Result<Bms> {
+pub fn start(
+    settings: &Arc<Settings>,
+    status: &Arc<Status>,
+    _: UART1<'static>,
+) -> anyhow::Result<Bms> {
     felicity::Bms::start(settings.clone(), status.clone())
 }
 
-#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
-pub fn start(_: &Arc<Settings>, _: &Arc<Status>) -> anyhow::Result<Bms> {
+#[cfg(wired_bms)]
+pub fn start(
+    settings: &Arc<Settings>,
+    status: &Arc<Status>,
+    uart: UART1<'static>,
+) -> anyhow::Result<Bms> {
+    wired::Bms::start(uart, settings.clone(), status.clone())
+}
+
+#[cfg(not(any(bms, wired_bms, feature = "bms-probe", feature = "bms-felicity")))]
+pub fn start(_: &Arc<Settings>, _: &Arc<Status>, _: UART1<'static>) -> anyhow::Result<Bms> {
     Ok(NoBms)
 }
 
@@ -91,17 +120,23 @@ pub fn chosen(settings: &Settings) -> bool {
     settings.felicity().is_some()
 }
 
-#[cfg(not(any(bms, feature = "bms-felicity")))]
+/// A wired BMS is chosen by the build: the wire.
+#[cfg(wired_bms)]
+pub fn chosen(_: &Settings) -> bool {
+    true
+}
+
+#[cfg(not(any(bms, wired_bms, feature = "bms-felicity")))]
 pub fn chosen(_: &Settings) -> bool {
     false
 }
 
 /// A build with no BMS driver: nothing is ever read.
-#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
+#[cfg(not(any(bms, wired_bms, feature = "bms-probe", feature = "bms-felicity")))]
 #[derive(Clone)]
 pub struct NoBms;
 
-#[cfg(not(any(bms, feature = "bms-probe", feature = "bms-felicity")))]
+#[cfg(not(any(bms, wired_bms, feature = "bms-probe", feature = "bms-felicity")))]
 impl Source for NoBms {
     #[cfg(notifier)]
     fn recent_reading(&self, _: Duration) -> Option<Reading> {

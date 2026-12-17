@@ -75,3 +75,38 @@ fn errors_say_what_went_wrong() {
     assert!(Error::Exception(2).to_string().contains("2"));
     assert_ne!(Error::Crc.to_string(), Error::Unexpected.to_string());
 }
+
+#[test]
+fn a_write_of_registers_is_laid_out_as_jk_pb_hears_it() {
+    // Vectors JK-PB packs answer (txubelaxu/esphome-jk-bms scripts/script_crc.py).
+    let hex = |bytes: Vec<u8>| {
+        bytes
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        hex(write_registers(1, 0x1620, &[0])),
+        "01 10 16 20 00 01 02 00 00 D6 F1"
+    );
+    assert_eq!(
+        hex(write_registers(2, 0x1620, &[0])),
+        "02 10 16 20 00 01 02 00 00 C2 01"
+    );
+    assert_eq!(
+        hex(write_registers(15, 0x1620, &[0])),
+        "0F 10 16 20 00 01 02 00 00 9A 91"
+    );
+    assert_eq!(
+        hex(write_registers(1, 0x161C, &[0])),
+        "01 10 16 1C 00 01 02 00 00 D3 CD"
+    );
+    assert_eq!(
+        hex(write_registers(1, 0x0010, &[0x1234, 0xABCD])),
+        format!("01 10 00 10 00 02 04 12 34 AB CD {}", {
+            let c = crc(&[1, 0x10, 0, 0x10, 0, 2, 4, 0x12, 0x34, 0xAB, 0xCD]).to_le_bytes();
+            format!("{:02X} {:02X}", c[0], c[1])
+        })
+    );
+}

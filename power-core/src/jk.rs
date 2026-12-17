@@ -9,8 +9,8 @@ use crate::battery::Reading;
 pub const SERVICE: u16 = 0xFFE0;
 pub const CHARACTERISTIC: u16 = 0xFFE1;
 
-const FRAME_LEN: usize = 300;
-const HEADER: [u8; 4] = [0x55, 0xAA, 0xEB, 0x90];
+pub(crate) const FRAME_LEN: usize = 300;
+pub(crate) const HEADER: [u8; 4] = [0x55, 0xAA, 0xEB, 0x90];
 /// Longer than any frame: something got lost, start over.
 const MAX_BUFFER: usize = 400;
 

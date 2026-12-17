@@ -14,7 +14,16 @@ pub(in crate::web) fn battery(
     bms(server, auth, d)?;
     #[cfg(feature = "bms-felicity")]
     felicity(server, auth, d)?;
+    #[cfg(wired_bms)]
+    wired(server, auth, d)?;
     divider(server, auth, d)
+}
+
+/// A wired BMS: only its values; the wire chose it.
+#[cfg(wired_bms)]
+fn wired(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
+    let dev = d.clone();
+    get(server, auth, "/api/bms", move || json(&dev.bms.view()))
 }
 
 /// The BMS screen and the search for BMS nearby, which says which kind each is.

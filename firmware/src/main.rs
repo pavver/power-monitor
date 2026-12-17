@@ -33,7 +33,7 @@ mod tasks;
 #[cfg(feature = "telegram")]
 mod telegram;
 mod voltmeter;
-#[cfg(any(feature = "bluetooth", feature = "bms-felicity", inverter))]
+#[cfg(any(feature = "bluetooth", feature = "bms-felicity", inverter, wired_bms))]
 mod watched;
 mod web;
 
@@ -48,7 +48,7 @@ use esp_idf_svc::hal::adc::ADC1;
 use esp_idf_svc::hal::gpio::Pins;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::reset::ResetReason;
-use esp_idf_svc::hal::uart::UART2;
+use esp_idf_svc::hal::uart::{UART1, UART2};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use power_core::api::Link;
 use power_core::power::{Kept, Line};
@@ -76,7 +76,7 @@ fn main() -> anyhow::Result<()> {
     let (bms, voltmeter, notices, inverter) = watch(
         peripherals.pins,
         peripherals.adc1,
-        peripherals.uart2,
+        (peripherals.uart1, peripherals.uart2),
         &settings,
         &status,
     )?;
@@ -172,12 +172,13 @@ type Inverter = inverter::Inverter;
 type Inverter = ();
 
 /// Starts what watches the mains, the battery and the inverter, and the
-/// notifier that tells of it; returns the notices' sender for the
+/// notifier that tells of it (UART1 is the BMS line's, UART2 the
+/// inverter's); returns the notices' sender for the
 /// network's own.
 fn watch(
     pins: Pins,
     adc1: ADC1<'static>,
-    uart2: UART2<'static>,
+    (uart1, uart2): (UART1<'static>, UART2<'static>),
     settings: &Arc<Settings>,
     status: &Arc<Status>,
 ) -> anyhow::Result<(
@@ -186,7 +187,7 @@ fn watch(
     mpsc::Sender<power_core::message::Notice>,
     Inverter,
 )> {
-    let bms = battery::start(settings, status)?;
+    let bms = battery::start(settings, status, uart1)?;
     let (mains1, mains2, battery) = pins::take(pins);
     #[cfg(inverter)]
     let inverter = inverter::Inverter::start(uart2, settings.clone())?;

@@ -5,6 +5,8 @@ use std::fmt;
 
 /// Function 3, read holding registers.
 const READ_HOLDING: u8 = 0x03;
+/// Function 16, write multiple registers.
+const WRITE_MULTIPLE: u8 = 0x10;
 /// Set on the function of a reply that is an exception.
 const EXCEPTION: u8 = 0x80;
 
@@ -27,6 +29,19 @@ impl fmt::Display for Error {
             Error::Unexpected => f.write_str("відповідь не на цей запит"),
         }
     }
+}
+
+/// The request that writes `values` to the registers of `unit` from
+/// `start`.
+pub fn write_registers(unit: u8, start: u16, values: &[u16]) -> Vec<u8> {
+    let count = u16::try_from(values.len()).expect("a few registers");
+    let mut frame = vec![unit, WRITE_MULTIPLE];
+    frame.extend_from_slice(&start.to_be_bytes());
+    frame.extend_from_slice(&count.to_be_bytes());
+    frame.push(u8::try_from(values.len() * 2).expect("a few registers"));
+    frame.extend(values.iter().flat_map(|value| value.to_be_bytes()));
+    frame.extend_from_slice(&crc(&frame).to_le_bytes());
+    frame
 }
 
 /// The request for `count` holding registers of `unit` from `start`.
