@@ -26,22 +26,9 @@ pub fn status_request() -> Vec<u8> {
 fn frame(body: &[u8]) -> Vec<u8> {
     let mut frame = vec![START[0]];
     frame.extend_from_slice(body);
-    frame.extend_from_slice(&crc16(body).to_le_bytes());
+    frame.extend_from_slice(&crate::modbus::crc(body).to_le_bytes());
     frame.extend_from_slice(&END);
     frame
-}
-
-/// CRC-16/MODBUS.
-fn crc16(bytes: &[u8]) -> u16 {
-    bytes.iter().fold(0xFFFF, |crc, &byte| {
-        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
-            if crc & 1 == 1 {
-                (crc >> 1) ^ 0xA001
-            } else {
-                crc >> 1
-            }
-        })
-    })
 }
 
 /// Glues notifications into whole status frames, dropping the rest.
@@ -84,7 +71,7 @@ impl Assembler {
 fn is_whole(frame: &[u8]) -> bool {
     let data_end = frame.len() - 4;
     let crc = u16::from_le_bytes([frame[data_end], frame[data_end + 1]]);
-    frame[data_end + 2..] == END && crc16(&frame[1..data_end]) == crc
+    frame[data_end + 2..] == END && crate::modbus::crc(&frame[1..data_end]) == crc
 }
 
 /// The values of a whole status frame; `None` when its cells and sensors

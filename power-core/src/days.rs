@@ -87,30 +87,37 @@ impl Days {
 
     pub fn from_form(body: &str) -> Option<Self> {
         let fields = form::parse(body);
-        let today = optional(form::field(&fields, "today"), |text| {
-            let mut parts = text.splitn(3, ',');
-            let began = parse_moment(parts.next()?)?;
-            let whole = match parts.next()? {
-                "1" => true,
-                "0" => false,
-                _ => return None,
-            };
-            let start = Counters::parse(parts.next()?)?;
-            Some(Day {
-                began,
-                start,
-                whole,
-            })
-        })?;
-        let yesterday = optional(form::field(&fields, "yesterday"), |text| {
-            let (date, energy) = text.split_once(',')?;
-            Some(Finished {
-                date: parse_moment(date)?,
-                energy: Counters::parse(energy)?,
-            })
-        })?;
-        Some(Self { today, yesterday })
+        Some(Self {
+            today: optional(form::field(&fields, "today"), parse_day)?,
+            yesterday: optional(form::field(&fields, "yesterday"), parse_finished)?,
+        })
     }
+}
+
+/// "2026-12-16 00:01,1,<counters>".
+fn parse_day(text: &str) -> Option<Day> {
+    let mut parts = text.splitn(3, ',');
+    let began = parse_moment(parts.next()?)?;
+    let whole = match parts.next()? {
+        "1" => true,
+        "0" => false,
+        _ => return None,
+    };
+    let start = Counters::parse(parts.next()?)?;
+    Some(Day {
+        began,
+        start,
+        whole,
+    })
+}
+
+/// "2026-12-16 00:01,<counters>".
+fn parse_finished(text: &str) -> Option<Finished> {
+    let (date, energy) = text.split_once(',')?;
+    Some(Finished {
+        date: parse_moment(date)?,
+        energy: Counters::parse(energy)?,
+    })
 }
 
 /// Empty is `None`; anything else must parse.
@@ -131,10 +138,7 @@ fn moment(at: &Local) -> String {
 
 fn parse_moment(text: &str) -> Option<Local> {
     let (date, time) = text.split_once(' ')?;
-    let mut date = date.split('-');
-    let year = date.next()?.parse().ok()?;
-    let month = date.next()?.parse().ok()?;
-    let day = date.next()?.parse().ok()?;
+    let (year, month, day) = parse_date(date)?;
     let (hour, minute) = time.split_once(':')?;
     Some(Local::new(
         year,
@@ -143,6 +147,15 @@ fn parse_moment(text: &str) -> Option<Local> {
         hour.parse().ok()?,
         minute.parse().ok()?,
     ))
+}
+
+/// "2026-12-16".
+fn parse_date(text: &str) -> Option<(i32, u8, u8)> {
+    let mut parts = text.split('-');
+    let year = parts.next()?.parse().ok()?;
+    let month = parts.next()?.parse().ok()?;
+    let day = parts.next()?.parse().ok()?;
+    Some((year, month, day))
 }
 
 #[cfg(test)]
