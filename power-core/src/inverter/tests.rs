@@ -127,3 +127,12 @@ fn a_meter_goes_on_from_saved_counters() {
     assert_eq!(meter.counters().solar_wh, 1_006 + 3_600);
     assert_eq!(meter.counters().load_wh, 1_001);
 }
+
+#[test]
+fn counters_are_kept_as_text_and_read_back() {
+    let kept = counters(1_000);
+    assert_eq!(Counters::parse(&kept.to_text()), Some(kept));
+    assert_eq!(Counters::parse("1,2,3,4,5"), None, "one short");
+    assert_eq!(Counters::parse("1,2,3,4,5,6,7"), None, "one over");
+    assert_eq!(Counters::parse("1,2,3,x,5,6"), None);
+}

@@ -46,6 +46,38 @@ pub struct Counters {
 }
 
 impl Counters {
+    /// As kept: the six numbers in Wh, comma-separated.
+    pub fn to_text(&self) -> String {
+        format!(
+            "{},{},{},{},{},{}",
+            self.solar_wh,
+            self.bought_wh,
+            self.sold_wh,
+            self.charged_wh,
+            self.discharged_wh,
+            self.load_wh
+        )
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let numbers: Vec<u64> = text
+            .split(',')
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .ok()?;
+        let [solar_wh, bought_wh, sold_wh, charged_wh, discharged_wh, load_wh] = numbers[..] else {
+            return None;
+        };
+        Some(Self {
+            solar_wh,
+            bought_wh,
+            sold_wh,
+            charged_wh,
+            discharged_wh,
+            load_wh,
+        })
+    }
+
     /// The energy from `earlier` to these; `None` if any counter went back
     /// (an inverter reset or replaced): that time has no honest energy.
     pub fn since(&self, earlier: &Counters) -> Option<Counters> {

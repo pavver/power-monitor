@@ -33,6 +33,7 @@ fn main() {
         pack: None,
         local: Some(Local::new(2026, 12, 13, 14, 30)),
         inverter: None,
+        yesterday: None,
     };
     let values = values(&snapshot);
     let slice = values.as_slice();

@@ -65,33 +65,31 @@ pub fn discovery<'a>(
     device: &'a Device,
     fitted: &'a Fitted,
 ) -> impl Iterator<Item = (String, String)> + 'a {
-    ENTITIES
-        .iter()
-        .map(move |entity| {
-            let component = if entity.binary {
-                "binary_sensor"
-            } else {
-                "sensor"
-            };
-            let topic = format!(
-                "{DISCOVERY_PREFIX}/{component}/{}/{}/config",
-                device.id, entity.key
-            );
-            let fitted_here = match entity.needs {
-                Needs::Always => true,
-                Needs::Mains2 => fitted.mains2,
-                Needs::Divider => fitted.divider,
-                Needs::Charge => fitted.charge,
-                Needs::Phase(phase) => fitted.inverter_phases >= phase,
-            };
-            let payload = fitted_here.then(|| announce(entity, device));
-            (
-                topic,
-                payload
-                    .map(|payload| payload.to_string())
-                    .unwrap_or_default(),
-            )
-        })
+    ENTITIES.iter().map(move |entity| {
+        let component = if entity.binary {
+            "binary_sensor"
+        } else {
+            "sensor"
+        };
+        let topic = format!(
+            "{DISCOVERY_PREFIX}/{component}/{}/{}/config",
+            device.id, entity.key
+        );
+        let fitted_here = match entity.needs {
+            Needs::Always => true,
+            Needs::Mains2 => fitted.mains2,
+            Needs::Divider => fitted.divider,
+            Needs::Charge => fitted.charge,
+            Needs::Phase(phase) => fitted.inverter_phases >= phase,
+        };
+        let payload = fitted_here.then(|| announce(entity, device));
+        (
+            topic,
+            payload
+                .map(|payload| payload.to_string())
+                .unwrap_or_default(),
+        )
+    })
 }
 
 fn announce(entity: &Entity, device: &Device) -> Value {

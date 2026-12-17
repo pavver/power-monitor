@@ -42,15 +42,33 @@ pub fn default_templates() -> [(&'static str, &'static str); 7] {
 
 /// Returns the standard automations installed by default.
 pub fn default_automations() -> Vec<Automation> {
-    vec![Automation {
-        trigger: Trigger::Change {
-            sensor: "ip".to_string(),
+    vec![
+        Automation {
+            trigger: Trigger::Change {
+                sensor: "ip".to_string(),
+            },
+            conditions: Vec::new(),
+            action: Action::Send,
+            text: "🌐 {device}: нова адреса панелі http://{ip}/".to_string(),
         },
-        conditions: Vec::new(),
-        action: Action::Send,
-        text: "🌐 {device}: нова адреса панелі http://{ip}/".to_string(),
-    }]
+        // The day report: the day before's energy appears with the
+        // inverter's first reading after midnight.
+        Automation {
+            trigger: Trigger::Change {
+                sensor: "yesterday_date".to_string(),
+            },
+            conditions: Vec::new(),
+            action: Action::Send,
+            text: DAY_REPORT.to_string(),
+        },
+    ]
 }
+
+const DAY_REPORT: &str = "📊 {device}: енергія за {yesterday_date}, кВт·год\n\
+    ☀️ Сонце: {yesterday_solar}\n\
+    🔌 Мережа: куплено {yesterday_bought}, продано {yesterday_sold}\n\
+    🔋 Акумулятор: заряджено {yesterday_charged}, віддано {yesterday_discharged}\n\
+    🏠 Будинок: {yesterday_load}";
 
 /// Returns the default status message configuration.
 pub fn default_status_config() -> StatusConfig {
@@ -97,7 +115,7 @@ mod tests {
     #[test]
     fn default_automation_passes_validation() {
         let autos = default_automations();
-        assert_eq!(autos.len(), 1);
+        assert_eq!(autos.len(), 2);
         let lib = DEFAULT_TEMPLATES;
         let has_tmpl = |name: &str| lib.iter().any(|(n, _)| *n == name);
 
@@ -121,6 +139,43 @@ mod tests {
             autotext::library::check_calls("", &auto.text, &lib)
                 .unwrap_or_else(|e| panic!("default automation text failed check_calls: {e}"));
         }
+    }
+
+    /// Sent as the day before's energy appears: right after midnight.
+    #[test]
+    fn the_day_report_tells_the_day_before_s_energy() {
+        let report = &default_automations()[1];
+        assert_eq!(
+            report.trigger,
+            Trigger::Change {
+                sensor: "yesterday_date".into()
+            }
+        );
+        let snap = Snapshot {
+            yesterday: Some(crate::days::Finished {
+                date: crate::clock::Local::new(2026, 12, 16, 0, 0),
+                energy: crate::inverter::Counters {
+                    solar_wh: 18_440,
+                    bought_wh: 3_210,
+                    sold_wh: 1_020,
+                    charged_wh: 6_050,
+                    discharged_wh: 5_349,
+                    load_wh: 15_901,
+                },
+            }),
+            ..divider_snapshot(PowerState::Present, None)
+        };
+        let v = values(&snap);
+        let mut out = String::new();
+        render_with(&report.text, &v.as_slice(), &DEFAULT_TEMPLATES, &mut out).unwrap();
+        assert_eq!(
+            out,
+            "📊 Дім: енергія за 16.12.2026, кВт·год\n\
+             ☀️ Сонце: 18.4\n\
+             🔌 Мережа: куплено 3.2, продано 1.0\n\
+             🔋 Акумулятор: заряджено 6.1, віддано 5.3\n\
+             🏠 Будинок: 15.9"
+        );
     }
 
     fn render_status(snap: &Snapshot) -> String {
@@ -154,6 +209,7 @@ mod tests {
             pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 14, 30)),
             inverter: None,
+            yesterday: None,
         };
 
         let rendered = render_status(&snap);
@@ -185,6 +241,7 @@ mod tests {
             pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 18, 0)),
             inverter: None,
+            yesterday: None,
         };
 
         let rendered = render_status(&snap);
@@ -208,6 +265,7 @@ mod tests {
             pack: None,
             local: Some(clock::Local::new(2026, 11, 20, 10, 15)),
             inverter: None,
+            yesterday: None,
         };
 
         let rendered = render_status(&snap);
@@ -230,6 +288,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         };
 
         let rendered = render_status(&snap);
@@ -266,6 +325,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         }
     }
 
@@ -331,6 +391,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         }
     }
 

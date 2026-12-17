@@ -13,6 +13,7 @@ pub mod bms;
 pub mod build;
 pub mod clock;
 pub mod cpu;
+pub mod days;
 pub mod deye;
 pub mod dns;
 pub mod features;

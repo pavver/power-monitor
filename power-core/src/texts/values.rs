@@ -2,6 +2,7 @@
 
 use crate::battery;
 use crate::clock;
+use crate::days;
 use crate::inverter;
 use crate::message::format_duration;
 use crate::pack::Pack;
@@ -26,10 +27,12 @@ pub struct Snapshot<'a> {
     pub local: Option<clock::Local>,
     /// The inverter's last reading, in a build with one.
     pub inverter: Option<&'a inverter::Reading>,
+    /// The day before's energy, when the inverter was watched all of it.
+    pub yesterday: Option<days::Finished>,
 }
 
 /// Template variable names in standard display order.
-pub const NAMES: [&str; 20] = [
+pub const NAMES: [&str; 27] = [
     "device",
     "mains1",
     "mains2",
@@ -48,6 +51,13 @@ pub const NAMES: [&str; 20] = [
     "load_power",
     "inverter_battery_power",
     "grid_voltage",
+    "yesterday_date",
+    "yesterday_solar",
+    "yesterday_bought",
+    "yesterday_sold",
+    "yesterday_charged",
+    "yesterday_discharged",
+    "yesterday_load",
     "time",
     "date",
 ];
@@ -60,7 +70,7 @@ pub fn known(name: &str) -> bool {
 /// Owned string representations of template variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    entries: [(&'static str, Option<String>); 20],
+    entries: [(&'static str, Option<String>); 27],
 }
 
 impl Values {
@@ -103,6 +113,13 @@ pub fn values(s: &Snapshot) -> Values {
     };
 
     let inverter = |shown: fn(&inverter::Reading) -> String| s.inverter.map(shown);
+    let yesterday = |wh: fn(&inverter::Counters) -> u64| {
+        // In tenths of a kilowatt-hour, rounded half up.
+        let tenths = |wh: u64| (wh + 50) / 100;
+        s.yesterday
+            .map(|day| tenths(wh(&day.energy)))
+            .map(|t| format!("{}.{}", t / 10, t % 10))
+    };
 
     Values {
         entries: [
@@ -137,6 +154,13 @@ pub fn values(s: &Snapshot) -> Values {
                 inverter(|r| r.battery_w.to_string()),
             ),
             ("grid_voltage", inverter(grid_voltage)),
+            ("yesterday_date", s.yesterday.map(|day| day.date.date())),
+            ("yesterday_solar", yesterday(|c| c.solar_wh)),
+            ("yesterday_bought", yesterday(|c| c.bought_wh)),
+            ("yesterday_sold", yesterday(|c| c.sold_wh)),
+            ("yesterday_charged", yesterday(|c| c.charged_wh)),
+            ("yesterday_discharged", yesterday(|c| c.discharged_wh)),
+            ("yesterday_load", yesterday(|c| c.load_wh)),
             ("time", time_str),
             ("date", date_str),
         ],
@@ -206,6 +230,7 @@ mod tests {
             pack: None,
             local: Some(local),
             inverter: None,
+            yesterday: None,
         };
 
         let v = values(&snap);
@@ -248,6 +273,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         };
 
         let v = values(&snap);
@@ -278,6 +304,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         };
         assert_eq!(values(&snap_on).get("mains1"), Some("on"));
 
@@ -292,6 +319,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         };
         assert_eq!(values(&snap_off).get("mains1"), Some("off"));
     }
@@ -318,6 +346,7 @@ mod tests {
             pack,
             local: None,
             inverter: None,
+            yesterday: None,
         };
         let soc = |s: Snapshot| values(&s).get("battery_soc").map(str::to_string);
         assert_eq!(soc(snap(Some(52_160), None, lfp)), Some("50".into()));
@@ -352,6 +381,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         };
         assert_eq!(values(&snap).get("bms_runtime"), Some("10 год"));
     }
@@ -369,6 +399,7 @@ mod tests {
             pack: None,
             local: None,
             inverter: None,
+            yesterday: None,
         };
         let was = |ms| values(&snap(ms)).get("mains1_was").map(str::to_string);
         assert_eq!(
@@ -409,6 +440,7 @@ mod tests {
             pack: None,
             local: None,
             inverter,
+            yesterday: None,
         }
     }
 
@@ -464,5 +496,35 @@ mod tests {
             ..with_inverter(Some(&without_soc), None)
         };
         assert_eq!(values(&snap).get("battery_soc"), Some("50"), "the estimate");
+    }
+
+    #[test]
+    fn the_day_before_s_energy_in_kilowatt_hours() {
+        let yesterday = days::Finished {
+            date: clock::Local::new(2026, 12, 16, 0, 0),
+            energy: crate::inverter::Counters {
+                solar_wh: 18_440,
+                bought_wh: 3_210,
+                sold_wh: 0,
+                charged_wh: 6_050,
+                discharged_wh: 5_349,
+                load_wh: 15_901,
+            },
+        };
+        let snap = Snapshot {
+            yesterday: Some(yesterday),
+            ..with_inverter(None, None)
+        };
+        let v = values(&snap);
+        assert_eq!(v.get("yesterday_date"), Some("16.12.2026"));
+        assert_eq!(v.get("yesterday_solar"), Some("18.4"));
+        assert_eq!(v.get("yesterday_bought"), Some("3.2"));
+        assert_eq!(v.get("yesterday_sold"), Some("0.0"));
+        assert_eq!(v.get("yesterday_charged"), Some("6.1"));
+        assert_eq!(v.get("yesterday_discharged"), Some("5.3"));
+        assert_eq!(v.get("yesterday_load"), Some("15.9"));
+        let v = values(&with_inverter(None, None));
+        assert_eq!(v.get("yesterday_date"), None);
+        assert_eq!(v.get("yesterday_solar"), None);
     }
 }

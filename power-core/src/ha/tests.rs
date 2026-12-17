@@ -27,6 +27,7 @@ fn snap(mains: Option<PowerState>, mains2: Option<PowerState>) -> Snapshot<'stat
         pack: None,
         local: None,
         inverter: None,
+        yesterday: None,
     }
 }
 
@@ -40,7 +41,6 @@ fn parsed(state: &State) -> Value {
 
 fn announced(fitted: &Fitted) -> Vec<String> {
     discovery(&DEVICE, fitted)
-        .into_iter()
         .filter(|(_, payload)| !payload.is_empty())
         .map(|(topic, _)| topic)
         .collect()
