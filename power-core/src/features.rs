@@ -123,7 +123,7 @@ pub struct Feature {
 }
 
 /// Every feature, in the order a build lists them.
-pub const CATALOG: [Feature; 15] = [
+pub const CATALOG: [Feature; 16] = [
     Feature {
         id: "telegram",
         title: "Telegram-бот",
@@ -250,6 +250,21 @@ pub const CATALOG: [Feature; 15] = [
         // addresses 1–15).
         cost: Some(Cost {
             flash_kb: 48,
+            heap_kb: 10,
+        }),
+    },
+    // Whichever wired BMS answers on the BMS line (JK-PB, Felicity,
+    // ANT): found by trying each, kept in NVS, then read.
+    Feature {
+        id: "bms-wired-auto",
+        title: "BMS дротом (визначити й читати)",
+        group: Some(Group::Bms),
+        needs: &[Base::Uart],
+        variables: &[],
+        // Searching every round with no BMS on the line: the three
+        // protocols and the search.
+        cost: Some(Cost {
+            flash_kb: 57,
             heap_kb: 10,
         }),
     },

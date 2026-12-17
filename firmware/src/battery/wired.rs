@@ -1,6 +1,9 @@
-//! A BMS wired to the BMS line (UART1): the one of this build's features
-//! (`Protocol`), asked every `POLL`. The line stays open on the protocol's
-//! chip; nothing is chosen on the page, the wire chooses.
+//! A BMS wired to the BMS line (UART1), asked every `POLL` by its
+//! `Protocol`: the one of this build's feature, or with `bms-wired-auto`
+//! whichever of them answers. That one is kept in NVS and asked first
+//! after a restart; once it stays silent for `LOST` askings, all are
+//! tried again. The line is open on one protocol's chip at a time;
+//! nothing is chosen on the page, the wire chooses.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,6 +23,9 @@ use crate::watched::Watched;
 const POLL: Duration = Duration::from_secs(2);
 /// Within this a BMS answers; most do within 100 ms.
 const ANSWER: Duration = Duration::from_millis(500);
+/// Askings in a row without an answer after which the BMS is gone: about
+/// a minute and a half.
+const LOST: u32 = 30;
 
 /// What the protocol learned of the BMS and keeps between askings.
 #[derive(Default)]
@@ -29,7 +35,7 @@ struct Found {
     device: Option<DeviceInfo>,
 }
 
-/// How this build's BMS is asked.
+/// How a BMS is asked.
 struct Protocol {
     model: &'static str,
     chip: Chip,
@@ -37,32 +43,43 @@ struct Protocol {
     ask: fn(&mut Line, &mut Found) -> Result<Reading, String>,
 }
 
-#[cfg(feature = "bms-ant-ttl")]
-const PROTOCOL: Protocol = Protocol {
+#[cfg(any(feature = "bms-ant-ttl", feature = "bms-wired-auto"))]
+const ANT: Protocol = Protocol {
     model: "ANT",
     chip: serial::BMS_TTL,
     baud: 19_200,
     ask: ant,
 };
 
-#[cfg(feature = "bms-felicity-rs485")]
-const PROTOCOL: Protocol = Protocol {
+#[cfg(any(feature = "bms-felicity-rs485", feature = "bms-wired-auto"))]
+const FELICITY: Protocol = Protocol {
     model: "Felicity",
     chip: serial::BMS_RS485,
     baud: power_core::felicity_rs485::BAUD,
     ask: felicity,
 };
 
-#[cfg(feature = "bms-jk-rs485")]
-const PROTOCOL: Protocol = Protocol {
+#[cfg(any(feature = "bms-jk-rs485", feature = "bms-wired-auto"))]
+const JK_PB: Protocol = Protocol {
     model: "JK-PB",
     chip: serial::BMS_RS485,
     baud: power_core::jk_pb::BAUD,
     ask: jk_pb,
 };
 
-/// ANT answers each status request once (power_core::ant).
+/// The protocols this build tries, in this order.
 #[cfg(feature = "bms-ant-ttl")]
+const PROTOCOLS: &[Protocol] = &[ANT];
+#[cfg(feature = "bms-felicity-rs485")]
+const PROTOCOLS: &[Protocol] = &[FELICITY];
+#[cfg(feature = "bms-jk-rs485")]
+const PROTOCOLS: &[Protocol] = &[JK_PB];
+/// Each at its own speed, so none takes another's question for its own.
+#[cfg(feature = "bms-wired-auto")]
+const PROTOCOLS: &[Protocol] = &[JK_PB, FELICITY, ANT];
+
+/// ANT answers each status request once (power_core::ant).
+#[cfg(any(feature = "bms-ant-ttl", feature = "bms-wired-auto"))]
 fn ant(line: &mut Line, _: &mut Found) -> Result<Reading, String> {
     use power_core::ant;
     let frame = line.exchange(&ant::status_request(), ANSWER, |received| {
@@ -73,7 +90,7 @@ fn ant(line: &mut Line, _: &mut Found) -> Result<Reading, String> {
 
 /// A JK-PB at the address that answered, or the first of 1–15 that does;
 /// its device info once, for its layout and the page.
-#[cfg(feature = "bms-jk-rs485")]
+#[cfg(any(feature = "bms-jk-rs485", feature = "bms-wired-auto"))]
 fn jk_pb(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
     use power_core::jk::{self, Frame, Layout};
     use power_core::jk_pb::{self, Ask, ADDRESSES};
@@ -101,7 +118,7 @@ fn jk_pb(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
 
 /// A Felicity pack at the address that answered, or the first of 1–15
 /// that does (power_core::felicity_rs485).
-#[cfg(feature = "bms-felicity-rs485")]
+#[cfg(any(feature = "bms-felicity-rs485", feature = "bms-wired-auto"))]
 fn felicity(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
     use power_core::felicity_rs485::{self as felicity, ADDRESSES};
     let (_, words) = on_bus(found, ADDRESSES, |address| {
@@ -114,7 +131,11 @@ fn felicity(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
 
 /// Asks the pack at the address that answered before, or each of
 /// `addresses` until one does, and keeps that one.
-#[cfg(any(feature = "bms-jk-rs485", feature = "bms-felicity-rs485"))]
+#[cfg(any(
+    feature = "bms-jk-rs485",
+    feature = "bms-felicity-rs485",
+    feature = "bms-wired-auto"
+))]
 fn on_bus<T>(
     found: &mut Found,
     addresses: std::ops::RangeInclusive<u8>,
@@ -139,6 +160,10 @@ fn on_bus<T>(
 #[derive(Default)]
 struct State {
     reading: Option<(Instant, Reading)>,
+    /// Who is asked now: the BMS read, or the protocol tried.
+    protocol: Option<&'static Protocol>,
+    /// No protocol answered yet: all are being tried.
+    searching: bool,
     found: Found,
     /// Why the last asking failed; `None` after one that worked.
     error: Option<String>,
@@ -152,14 +177,13 @@ pub struct Bms {
 impl Bms {
     pub fn start(
         uart: UART1<'static>,
-        _: Arc<Settings>,
+        settings: Arc<Settings>,
         status: Arc<Status>,
     ) -> anyhow::Result<Self> {
-        let line = Line::open(uart, PROTOCOL.chip, PROTOCOL.baud, "BMS")?;
         Watched::spawn(
             "bms",
             |shared| Self { shared },
-            move |bms| bms.run(line, &status),
+            move |bms| bms.run(uart, &settings, &status),
         )
     }
 
@@ -172,14 +196,18 @@ impl Bms {
                 "values": reading.values().into_iter().collect::<std::collections::BTreeMap<_, _>>(),
             })
         });
-        let place = match state.found.address {
-            Some(address) => format!("{}, адреса {address}", PROTOCOL.chip.name),
-            None => PROTOCOL.chip.name.to_string(),
-        };
+        let battery = state.protocol.filter(|_| !state.searching).map(|protocol| {
+            let place = match state.found.address {
+                Some(address) => format!("{}, адреса {address}", protocol.chip.name),
+                None => protocol.chip.name.to_string(),
+            };
+            serde_json::json!({ "name": protocol.model, "address": place })
+        });
         let linked = state.error.is_none() && state.reading.is_some();
         serde_json::json!({
             "wired": true,
-            "battery": { "name": PROTOCOL.model, "address": place },
+            "battery": battery,
+            "searching": state.searching,
             "link": if linked { "connected" } else if state.error.is_some() { "failed" } else { "connecting" },
             "error": state.error,
             "device": state.found.device,
@@ -189,32 +217,123 @@ impl Bms {
         })
     }
 
-    fn run(self, mut line: Line<'static>, status: &Status) {
+    fn run(self, mut uart: UART1<'static>, settings: &Settings, status: &Status) {
+        let mut known = saved(settings);
+        loop {
+            let tried: Vec<&'static Protocol> = match known {
+                Some(protocol) => vec![protocol],
+                None => PROTOCOLS.iter().collect(),
+            };
+            self.shared
+                .update(|state| state.searching = known.is_none());
+            let mut answered = None;
+            for protocol in tried {
+                // SAFETY: the line, the only user of the UART, closes
+                // before the next one opens.
+                let uart = unsafe { uart.reborrow() };
+                if self.serve(uart, protocol, known.is_some(), status) {
+                    answered = Some(protocol);
+                    break;
+                }
+            }
+            let name = |protocol: Option<&Protocol>| protocol.map(|p| p.model);
+            if answered.is_some() && name(answered) != name(known) {
+                save(settings, answered);
+            }
+            known = answered;
+            if known.is_none() {
+                std::thread::sleep(POLL);
+            }
+        }
+    }
+
+    /// Asks through `protocol` while it answers; gives up after the first
+    /// silence, or after `LOST` when it was the known one (`patient`).
+    /// Whether it ever answered.
+    fn serve(
+        &self,
+        uart: UART1<'_>,
+        protocol: &'static Protocol,
+        patient: bool,
+        status: &Status,
+    ) -> bool {
+        let mut line = match Line::open(uart, protocol.chip, protocol.baud, "BMS") {
+            Ok(line) => line,
+            Err(error) => {
+                self.shared
+                    .update(|state| state.error = Some(error.to_string()));
+                return false;
+            }
+        };
+        let (mut answered, mut misses) = (false, 0);
         loop {
             let mut found = std::mem::take(&mut self.shared.lock().found);
-            let outcome = (PROTOCOL.ask)(&mut line, &mut found);
+            let outcome = (protocol.ask)(&mut line, &mut found);
             let read = outcome.is_ok();
-            self.shared.update(|state| {
-                state.found = found;
-                match outcome {
-                    Ok(reading) => {
-                        state.reading = Some((Instant::now(), reading));
-                        state.error = None;
-                    }
-                    Err(error) => {
-                        // A pack moved or gone: look along the bus again.
-                        state.found.address = None;
-                        state.error = Some(error);
-                    }
-                }
-            });
+            self.shared
+                .update(|state| state.took(protocol, found, outcome));
             if read {
                 status.startup().done(Step::Bms);
+                (answered, misses) = (true, 0);
+            } else {
+                misses += 1;
+                if misses >= if answered || patient { LOST } else { 1 } {
+                    return answered;
+                }
             }
             std::thread::sleep(POLL);
         }
     }
 }
+
+impl State {
+    fn took(
+        &mut self,
+        protocol: &'static Protocol,
+        found: Found,
+        outcome: Result<Reading, String>,
+    ) {
+        self.protocol = Some(protocol);
+        self.found = found;
+        match outcome {
+            Ok(reading) => {
+                self.reading = Some((Instant::now(), reading));
+                self.searching = false;
+                self.error = None;
+            }
+            Err(error) => {
+                // A pack moved or gone: look along the bus again.
+                self.found.address = None;
+                self.error = Some(error);
+            }
+        }
+    }
+}
+
+/// The protocol that answered before a restart.
+#[cfg(feature = "bms-wired-auto")]
+fn saved(settings: &Settings) -> Option<&'static Protocol> {
+    let name = settings.wired_bms()?;
+    PROTOCOLS.iter().find(|protocol| protocol.model == name)
+}
+
+#[cfg(feature = "bms-wired-auto")]
+fn save(settings: &Settings, protocol: Option<&'static Protocol>) {
+    if let Some(protocol) = protocol {
+        if let Err(e) = settings.save_wired_bms(protocol.model) {
+            log::warn!("bms: the protocol found not kept: {e}");
+        }
+    }
+}
+
+/// A build of one protocol knows it.
+#[cfg(not(feature = "bms-wired-auto"))]
+fn saved(_: &Settings) -> Option<&'static Protocol> {
+    PROTOCOLS.first()
+}
+
+#[cfg(not(feature = "bms-wired-auto"))]
+fn save(_: &Settings, _: Option<&'static Protocol>) {}
 
 impl Source for Bms {
     #[cfg(notifier)]

@@ -943,6 +943,32 @@ async function runWiredBms() {
   console.log((ok ? "PASS " : "FAIL ") + "wired bms", JSON.stringify({ chosen, scan, intro, model, errors }));
 }
 
+async function runWiredAuto() {
+  const browser = await chromium.launch({ executablePath: exe });
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  page.on("pageerror", e => errors.push(e.message));
+  const dev = device();
+  dev.stage = "dashboard"; dev.setupAp = false; dev.link = { state: "connected", ssid: "Home", ip: "192.168.1.50" };
+  dev.features = ["bms-wired-auto"];
+  dev.bms = { wired: true, searching: true, battery: null, link: "failed", error: "BMS не відповідає (перевірте дроти й адресу)",
+    device: null, reading: null, scanning: false, found: [] };
+  await route(page, dev);
+  await page.goto("http://192.168.1.50/");
+  await page.waitForSelector("#s-dashboard.on");
+  await page.click('[data-go="bms"]');
+  await page.waitForSelector("#s-bms.on");
+  await page.waitForFunction(() => document.getElementById("bms-chosen").textContent.length > 0, null, { timeout: 6000 });
+  const chosen = await page.$eval("#bms-chosen", n => n.textContent);
+  const live = await page.$eval("#bms-live", n => n.offsetParent !== null);
+  const intro = await page.$eval("#s-bms", s => s.innerText.includes("сама визначає, яка BMS на дроті"));
+  await page.screenshot({ path: OUT + "/bms-wired-auto.png", fullPage: true });
+  await browser.close();
+  const ok = errors.length === 0 && intro && !live && chosen.startsWith("Шукаю BMS на лінії");
+  if (!ok) process.exitCode = 1;
+  console.log((ok ? "PASS " : "FAIL ") + "wired auto", JSON.stringify({ chosen, live, intro, errors }));
+}
+
 async function runMqtt() {
   const browser = await chromium.launch({ executablePath: exe });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -1144,6 +1170,7 @@ if (require.main === module) (async () => {
   await runProbe();
   await runFelicity();
   await runWiredBms();
+  await runWiredAuto();
   await runInverter();
   await runSystem();
   await runOpenedOnScreen();

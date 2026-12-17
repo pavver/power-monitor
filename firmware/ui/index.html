@@ -683,16 +683,16 @@ darkScheme.addEventListener("change", followScheme);
 
 <!-- Battery: a BMS read over Bluetooth while this screen is open -->
 <section id="s-bms">
-  <div class="card hidden" id="bms-live" data-feature="bms-jk bms-ant bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485">
+  <div class="card hidden" id="bms-live" data-feature="bms-jk bms-ant bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485 bms-wired-auto">
     <div class="power"><span class="badge big pending" id="bms-badge"></span>
       <div><b id="bms-head">—</b><span class="muted small" id="bms-sub"></span></div></div>
     <p class="small muted">Натисніть рядок, щоб скопіювати змінну для тексту повідомлення.</p>
     <div class="list" id="bms-values"></div>
     <p class="small muted" id="bms-device"></p>
   </div>
-  <div class="card" data-feature="bms-jk bms-ant bms-probe bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485">
+  <div class="card" data-feature="bms-jk bms-ant bms-probe bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485 bms-wired-auto">
     <h2>BMS</h2>
-    <p class="small muted" id="bms-chosen" data-feature="bms-jk bms-ant bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485"></p>
+    <p class="small muted" id="bms-chosen" data-feature="bms-jk bms-ant bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485 bms-wired-auto"></p>
     <p class="small muted" data-feature="bms-felicity">Батарея Felicity читається по Wi-Fi, коли вона в тій самій
       мережі, що й пристрій. Якщо батарея ще не в мережі, пошук знайде її точку доступу, і кнопка «Додати в мережу»
       передасть їй назву й пароль домашньої мережі: пристрій на хвилину відійде до точки доступу батареї й
@@ -703,9 +703,11 @@ darkScheme.addEventListener("change", followScheme);
     <p class="small muted" data-feature="bms-jk bms-ant">Пристрій лише читає дані BMS і нічого в ній не змінює. Поки BMS вибрано,
       пристрій тримає з'єднання з нею, тож застосунок BMS на телефоні до неї не підключиться — для нього
       натисніть «Забути BMS».</p>
-    <p class="small muted" data-feature="bms-ant-ttl bms-jk-rs485 bms-felicity-rs485">BMS під'єднана дротом до лінії BMS і читається раз
+    <p class="small muted" data-feature="bms-ant-ttl bms-jk-rs485 bms-felicity-rs485 bms-wired-auto">BMS під'єднана дротом до лінії BMS і читається раз
       на 2 с; її вибрала збірка, тож шукати й вибирати нічого не треба. Пристрій лише читає дані й нічого в BMS не
       змінює.</p>
+    <p class="small muted" data-feature="bms-wired-auto">Ця збірка сама визначає, яка BMS на дроті: по черзі питає
+      кожним відомим протоколом і запам'ятовує ту, що відповіла. Якщо BMS довго мовчить, пошук починається знову.</p>
     <div class="actions" data-feature="bms-jk bms-ant bms-probe bms-felicity">
       <button class="btn" type="button" id="bms-scan-btn">Шукати поруч</button>
       <button class="btn hidden" type="button" id="bms-forget-btn">Забути BMS</button>
@@ -2246,7 +2248,7 @@ async function refreshBms() {
   if (view !== "bms") return;
   // A build without a BMS driver or the search has only the divider.
   const noBms = Promise.resolve({bluetooth: false, battery: null, found: [], link: "off", reading: null});
-  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-ant bms-probe bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485") ? api("/api/bms") : noBms, api("/api/divider")]); }
+  try { [bms, divider] = await Promise.all([hasAny("bms-jk bms-ant bms-probe bms-felicity bms-ant-ttl bms-jk-rs485 bms-felicity-rs485 bms-wired-auto") ? api("/api/bms") : noBms, api("/api/divider")]); }
   catch (e) { say("bms-msg", e.message, "err"); return; }
   fillDivider();
   renderBms();
@@ -2267,7 +2269,8 @@ function renderBms() {
   const b = bms.battery, r = bms.reading;
   renderDivider();
   $("bms-live").classList.toggle("hidden", !b);
-  $("bms-chosen").textContent = bms.wired ? b.name + " по дроту, " + b.address + "."
+  $("bms-chosen").textContent = bms.wired ? (b ? b.name + " по дроту, " + b.address + "."
+      : "Шукаю BMS на лінії: JK-PB і Felicity по RS485, ANT по TTL…")
     : b ? "Вибрано «" + b.name + "», " + (b.address || "адресу в мережі ще шукаю") + "."
     : "BMS ще не вибрано. Натисніть «Шукати поруч» і оберіть свою BMS зі списку.";
   $("bms-forget-btn").classList.toggle("hidden", !b);

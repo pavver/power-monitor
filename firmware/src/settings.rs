@@ -14,6 +14,8 @@ mod inverter;
 mod remote;
 #[cfg(feature = "texts")]
 mod texts;
+#[cfg(feature = "bms-wired-auto")]
+mod wire;
 
 #[cfg(feature = "texts")]
 use std::sync::atomic::AtomicU32;
