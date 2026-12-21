@@ -33,7 +33,9 @@ const CHUNK: usize = 4096;
 
 /// Runs `request` against this panel and streams the answer back. A panel
 /// that fails before answering is still answered (502), so the browser is
-/// not left hanging.
+/// not left hanging. That answer goes through a new client in place of
+/// `client`: the failure may have left `client` halfway through fetching
+/// the body, where reusing it panics.
 pub(super) fn serve(
     client: &mut HttpClient,
     server: &Server,
@@ -72,6 +74,7 @@ pub(super) fn serve(
     answer.unwrap_or_else(|error| {
         log::warn!("remote {}: {error}", request.path);
         let head = "content-type: text/plain; charset=utf-8\n";
+        *client = new_client(true)?;
         send_reply(
             client,
             server,
