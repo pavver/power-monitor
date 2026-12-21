@@ -2,7 +2,7 @@
 
 #[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter, wired_bms))]
 use std::sync::Arc;
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 /// A driver's state, and the condition its thread and the page wait on for
 /// a change of it.
@@ -21,8 +21,10 @@ impl<T: Default> Watched<T> {
 }
 
 impl<T> Watched<T> {
+    /// After a panic of the driver's thread the state is used as it was
+    /// left: the thread starts again (`spawn`) and puts it right.
     pub fn lock(&self) -> MutexGuard<'_, T> {
-        self.state.lock().unwrap()
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Changes the state and wakes whoever waits on it.
@@ -36,15 +38,21 @@ impl<T> Watched<T> {
 /// and the inverter's.
 #[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter, wired_bms))]
 impl<T: Default + Send + 'static> Watched<T> {
-    /// A driver's start: its state, and its thread running `work` on it.
+    /// A driver's start: its state, and its thread running `work` on it,
+    /// started again after a panic.
     pub fn spawn<D: Clone + Send + 'static>(
         name: &'static str,
         driver: impl FnOnce(Arc<Self>) -> D,
-        work: impl FnOnce(D) + Send + 'static,
+        mut work: impl FnMut(D) + Send + 'static,
     ) -> anyhow::Result<D> {
         let driver = driver(Arc::new(Self::new()));
         let worker = driver.clone();
-        crate::tasks::spawn(name, 6 * 1024, move || work(worker))?;
+        crate::tasks::spawn(name, 6 * 1024, move || {
+            crate::tasks::keep_running(
+                || work(worker.clone()),
+                |what| log::error!("{name}: {what}"),
+            )
+        })?;
         Ok(driver)
     }
 }

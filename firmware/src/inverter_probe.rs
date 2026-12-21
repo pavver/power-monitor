@@ -40,11 +40,11 @@ pub struct Inverter {
 
 impl Inverter {
     /// Keeps nothing in `_settings`: a search has no energy to keep.
-    pub fn start(uart: UART2<'static>, _settings: Arc<Settings>) -> anyhow::Result<Self> {
+    pub fn start(mut uart: UART2<'static>, _settings: Arc<Settings>) -> anyhow::Result<Self> {
         Watched::spawn(
             "inverter",
             |shared| Self { shared },
-            move |inverter| inverter.run(uart),
+            move |inverter| inverter.run(&mut uart),
         )
     }
 
@@ -76,9 +76,9 @@ impl Inverter {
         })
     }
 
-    fn run(self, mut uart: UART2<'static>) {
+    fn run(self, uart: &mut UART2<'static>) {
         loop {
-            let outcome = crate::inverter_search::find(&mut uart);
+            let outcome = crate::inverter_search::find(uart);
             self.shared.update(|state| {
                 state.searched = true;
                 match outcome {

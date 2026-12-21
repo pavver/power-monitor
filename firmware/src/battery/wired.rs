@@ -176,14 +176,14 @@ pub struct Bms {
 
 impl Bms {
     pub fn start(
-        uart: UART1<'static>,
+        mut uart: UART1<'static>,
         settings: Arc<Settings>,
         status: Arc<Status>,
     ) -> anyhow::Result<Self> {
         Watched::spawn(
             "bms",
             |shared| Self { shared },
-            move |bms| bms.run(uart, &settings, &status),
+            move |bms| bms.run(&mut uart, &settings, &status),
         )
     }
 
@@ -217,7 +217,7 @@ impl Bms {
         })
     }
 
-    fn run(self, mut uart: UART1<'static>, settings: &Settings, status: &Status) {
+    fn run(self, uart: &mut UART1<'static>, settings: &Settings, status: &Status) {
         let mut known = saved(settings);
         loop {
             let tried: Vec<&'static Protocol> = match known {

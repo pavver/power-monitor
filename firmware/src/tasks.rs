@@ -7,8 +7,10 @@
 //! its first Wi-Fi join. So each thread records its own task here instead.
 
 use std::io;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use esp_idf_svc::sys::{self, xTaskGetCurrentTaskHandle, TaskHandle_t};
 
@@ -34,6 +36,27 @@ pub fn spawn<T: Send + 'static>(
             let _listed = Listed::new(name, stack_size);
             run()
         })
+}
+
+/// Before a thread's work starts again after a panic.
+const AFTER_PANIC: Duration = Duration::from_secs(60);
+
+/// Runs `run` for good: a panic ends only its thread, which would leave
+/// that thread's job undone while the rest of the device goes on. After
+/// each panic `panicked` hears its message, and `run` starts again a
+/// minute later.
+pub fn keep_running(mut run: impl FnMut(), mut panicked: impl FnMut(&str)) -> ! {
+    loop {
+        if let Err(panic) = panic::catch_unwind(AssertUnwindSafe(&mut run)) {
+            let what = panic
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or_default();
+            panicked(what);
+        }
+        thread::sleep(AFTER_PANIC);
+    }
 }
 
 /// The current task on the list while this lives.

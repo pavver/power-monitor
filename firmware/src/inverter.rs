@@ -87,7 +87,7 @@ pub struct Inverter {
 }
 
 impl Inverter {
-    pub fn start(uart: UART2<'static>, settings: Arc<Settings>) -> anyhow::Result<Self> {
+    pub fn start(mut uart: UART2<'static>, settings: Arc<Settings>) -> anyhow::Result<Self> {
         let meter = settings.inverter_meter().map(Meter::from);
         let days = settings.inverter_days();
         Watched::spawn(
@@ -99,7 +99,7 @@ impl Inverter {
                 });
                 Self { shared }
             },
-            move |inverter| inverter.run(uart, &settings),
+            move |inverter| inverter.run(&mut uart, &settings),
         )
     }
 
@@ -132,12 +132,12 @@ impl Inverter {
         })
     }
 
-    fn run(self, mut uart: UART2<'static>, settings: &Settings) {
+    fn run(self, uart: &mut UART2<'static>, settings: &Settings) {
         let mut known = known(settings);
         loop {
             let model = match known {
                 Some(model) => model,
-                None => match self.search(&mut uart, settings) {
+                None => match self.search(uart, settings) {
                     Some(model) => model,
                     None => {
                         std::thread::sleep(POLL);

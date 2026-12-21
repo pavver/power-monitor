@@ -3,7 +3,6 @@
 //! own web server answers them over loopback, so every page and API call,
 //! firmware uploads included, works remotely exactly as it does at home.
 
-use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -31,8 +30,6 @@ const STARTUP_LOOK_MS: u64 = 250;
 /// Polls failing in a row before the session is given up.
 const FAILURES_TO_END: u32 = 3;
 const MAX_ANSWER: usize = 4096;
-/// Before the remote thread starts again after a panic.
-const AFTER_PANIC_MS: u64 = 60_000;
 /// How often the last-resort restart looks at the server's silence.
 const SILENCE_LOOK: Duration = Duration::from_secs(10 * 60);
 
@@ -78,7 +75,16 @@ impl Remote {
         };
         let worker = remote.clone();
         // TLS handshakes need a large stack.
-        crate::tasks::spawn("remote", 8 * 1024, move || worker.keep_running())?;
+        crate::tasks::spawn("remote", 8 * 1024, move || {
+            crate::tasks::keep_running(
+                || worker.clone().run(),
+                |what| {
+                    worker.record(&Err(format!(
+                        "збій віддаленої підтримки ({what}), перезапуск"
+                    )))
+                },
+            )
+        })?;
         remote.watch_silence()?;
         Ok(remote)
     }
@@ -198,25 +204,6 @@ impl Remote {
             }
             Err(error) => state.error = Some(error.clone()),
         });
-    }
-
-    /// `run`, started again after a panic: a dead remote thread leaves the
-    /// device out of reach while everything else goes on.
-    fn keep_running(self) {
-        loop {
-            let worker = self.clone();
-            if let Err(panic) = panic::catch_unwind(AssertUnwindSafe(|| worker.run())) {
-                let what = panic
-                    .downcast_ref::<&str>()
-                    .map(|s| s.to_string())
-                    .or_else(|| panic.downcast_ref::<String>().cloned())
-                    .unwrap_or_default();
-                self.record(&Err(format!(
-                    "збій віддаленої підтримки ({what}), перезапуск"
-                )));
-            }
-            self.sleep(Some(AFTER_PANIC_MS));
-        }
     }
 
     fn run(self) {
