@@ -5,3 +5,4 @@ target/
 /power-monitor-full.bin
 /server/data/
 /server/.env
+/firmware/target-*/
