@@ -3,15 +3,17 @@
 //! own web server answers them over loopback, so every page and API call,
 //! firmware uploads included, works remotely exactly as it does at home.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use embedded_svc::http::client::Client;
 use embedded_svc::http::Method as HttpMethod;
 use embedded_svc::io::{Read, Write};
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
+use esp_idf_svc::timer::EspTaskTimerService;
 use power_core::api::Link;
-use power_core::remote::{self, Due, Identity, Next, Phase, Schedule, Server};
+use power_core::remote::{self, Due, Identity, Next, Phase, Schedule, Server, Silence};
 use power_core::startup::Step;
 use serde_json::json;
 
@@ -29,6 +31,10 @@ const STARTUP_LOOK_MS: u64 = 250;
 /// Polls failing in a row before the session is given up.
 const FAILURES_TO_END: u32 = 3;
 const MAX_ANSWER: usize = 4096;
+/// Before the remote thread starts again after a panic.
+const AFTER_PANIC_MS: u64 = 60_000;
+/// How often the last-resort restart looks at the server's silence.
+const SILENCE_LOOK: Duration = Duration::from_secs(10 * 60);
 
 mod relay;
 pub use relay::key as relay_key;
@@ -72,13 +78,48 @@ impl Remote {
         };
         let worker = remote.clone();
         // TLS handshakes need a large stack.
-        crate::tasks::spawn("remote", 8 * 1024, move || worker.run())?;
+        crate::tasks::spawn("remote", 8 * 1024, move || worker.keep_running())?;
+        remote.watch_silence()?;
         Ok(remote)
+    }
+
+    /// The last resort (see `RESTART_AFTER_SILENCE_MS`): a timer, so that it
+    /// fires even when the remote thread hangs or is gone.
+    fn watch_silence(&self) -> anyhow::Result<()> {
+        let remote = self.clone();
+        let mut restarting = false;
+        let timer = EspTaskTimerService::new()?.timer(move || {
+            if restarting || !remote.silence().restart_due(now_ms()) {
+                return;
+            }
+            restarting = true;
+            let (settings, status) = (remote.settings.clone(), remote.status.clone());
+            // The timer task's stack is small: the restart writes settings.
+            let spawned = crate::tasks::spawn("restart", 4 * 1024, move || {
+                crate::web::planned_restart(&settings, &status);
+            });
+            if let Err(error) = spawned {
+                log::error!("remote: restart after silence: {error}");
+                restarting = false;
+            }
+        })?;
+        timer.every(SILENCE_LOOK)?;
+        // Checks for as long as the device runs.
+        std::mem::forget(timer);
+        Ok(())
+    }
+
+    fn silence(&self) -> Silence {
+        Silence {
+            server_on: self.settings.remote().active_server().is_some(),
+            linked: matches!(self.status.link(), Link::Connected { .. }),
+            last_contact_ms: self.lock().last_contact_ms,
+        }
     }
 
     /// Whether the server has answered since this start.
     pub fn reached(&self) -> bool {
-        self.shared.0.lock().unwrap().last_contact_ms.is_some()
+        self.lock().last_contact_ms.is_some()
     }
 
     /// For the panel.
@@ -119,8 +160,10 @@ impl Remote {
         self.update(|state| state.schedule.end(now_ms()));
     }
 
+    /// A panic of the remote thread leaves `State` whole: each change of it
+    /// is a single assignment.
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.shared.0.lock().unwrap()
+        self.shared.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
@@ -136,9 +179,14 @@ impl Remote {
                 self.shared
                     .1
                     .wait_timeout(state, Duration::from_millis(ms))
-                    .unwrap(),
+                    .unwrap_or_else(PoisonError::into_inner),
             ),
-            None => drop(self.shared.1.wait(state).unwrap()),
+            None => drop(
+                self.shared
+                    .1
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner),
+            ),
         }
     }
 
@@ -150,6 +198,25 @@ impl Remote {
             }
             Err(error) => state.error = Some(error.clone()),
         });
+    }
+
+    /// `run`, started again after a panic: a dead remote thread leaves the
+    /// device out of reach while everything else goes on.
+    fn keep_running(self) {
+        loop {
+            let worker = self.clone();
+            if let Err(panic) = panic::catch_unwind(AssertUnwindSafe(|| worker.run())) {
+                let what = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
+                self.record(&Err(format!(
+                    "збій віддаленої підтримки ({what}), перезапуск"
+                )));
+            }
+            self.sleep(Some(AFTER_PANIC_MS));
+        }
     }
 
     fn run(self) {

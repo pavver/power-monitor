@@ -460,12 +460,72 @@ impl Schedule {
     }
 }
 
+/// A day without the server while on Wi-Fi: the remote thread is stuck or
+/// gone, and a device nobody can reach in person restarts to get it back.
+pub const RESTART_AFTER_SILENCE_MS: u64 = 24 * CHECKIN_EVERY_MS;
+
+/// What the last-resort restart looks at, from outside the remote thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Silence {
+    /// Remote support is on, with a server to call.
+    pub server_on: bool,
+    /// On the home network now.
+    pub linked: bool,
+    /// When the server last answered; never: counted from the start.
+    pub last_contact_ms: Option<u64>,
+}
+
+impl Silence {
+    pub fn restart_due(&self, now_ms: u64) -> bool {
+        let silent_ms = now_ms.saturating_sub(self.last_contact_ms.unwrap_or(0));
+        self.server_on && self.linked && silent_ms >= RESTART_AFTER_SILENCE_MS
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const MIN: u64 = 60_000;
     const HOUR: u64 = 60 * MIN;
+
+    #[test]
+    fn a_device_the_server_has_not_heard_for_a_day_restarts() {
+        let linked = Silence {
+            server_on: true,
+            linked: true,
+            last_contact_ms: Some(HOUR),
+        };
+        assert!(!linked.restart_due(HOUR + RESTART_AFTER_SILENCE_MS - 1));
+        assert!(linked.restart_due(HOUR + RESTART_AFTER_SILENCE_MS));
+    }
+
+    #[test]
+    fn a_server_never_heard_since_the_start_counts_from_the_start() {
+        let never = Silence {
+            server_on: true,
+            linked: true,
+            last_contact_ms: None,
+        };
+        assert!(!never.restart_due(RESTART_AFTER_SILENCE_MS - 1));
+        assert!(never.restart_due(RESTART_AFTER_SILENCE_MS));
+    }
+
+    #[test]
+    fn no_restart_without_remote_support_or_wifi() {
+        let off = Silence {
+            server_on: false,
+            linked: true,
+            last_contact_ms: None,
+        };
+        let no_wifi = Silence {
+            server_on: true,
+            linked: false,
+            last_contact_ms: None,
+        };
+        assert!(!off.restart_due(10 * RESTART_AFTER_SILENCE_MS));
+        assert!(!no_wifi.restart_due(10 * RESTART_AFTER_SILENCE_MS));
+    }
 
     #[test]
     fn a_new_device_calls_only_the_server_it_was_built_for() {
