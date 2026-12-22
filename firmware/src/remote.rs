@@ -3,7 +3,7 @@
 //! own web server answers them over loopback, so every page and API call,
 //! firmware uploads included, works remotely exactly as it does at home.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use embedded_svc::http::client::Client;
@@ -333,8 +333,9 @@ impl Remote {
         let mut client = new_client(true)?;
         let version = crate::ota::running().version;
         let start = self.lock().schedule.starting();
+        let note = run_note();
         let body = self.settings.with_messages(|messages| {
-            remote::checkin_form(messages.device_name(), &version, start)
+            remote::checkin_form(messages.device_name(), &version, start, &note)
         });
         let length = body.len().to_string();
         let mut headers = identity.headers().to_vec();
@@ -352,6 +353,26 @@ impl Remote {
         })()
         .map_err(|e| format!("немає зв'язку з сервером ({e})"))?;
         remote::checkin_answer(status, &String::from_utf8_lossy(&answer)).map_err(|e| e.to_string())
+    }
+}
+
+/// What every check-in of this run tells the device's journal on the
+/// server: this run's number, why the device started, and how the run
+/// before crashed, if it did. The server makes a new entry of a note that
+/// differs from the last, so the number keeps two runs apart while a
+/// retried check-in or remote support switched on again add none.
+fn run_note() -> String {
+    static RUN: LazyLock<u16> = LazyLock::new(|| {
+        let mut random = [0u8; 2];
+        // SAFETY: fills the buffer it is given, of the length given.
+        unsafe { esp_idf_svc::sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
+        u16::from_le_bytes(random)
+    });
+    let reason = esp_idf_svc::hal::reset::ResetReason::get();
+    let run = *RUN;
+    match crate::crash::take() {
+        Some(crash) => format!("запуск {run:04x}: {reason:?}\nпадіння: {crash}"),
+        None => format!("запуск {run:04x}: {reason:?}"),
     }
 }
 

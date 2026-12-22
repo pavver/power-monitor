@@ -198,12 +198,33 @@ impl Identity {
     }
 }
 
-/// The check-in body: who and what this device is, and whether it has just
-/// started (the server then waits for it).
-pub fn checkin_form(name: &str, version: &str, start: bool) -> String {
+/// The longest note a check-in carries, in bytes.
+pub const MAX_NOTE: usize = 512;
+
+/// `text` as a check-in's note: trimmed, and cut to `MAX_NOTE` bytes on a
+/// whole character. The device cuts it before sending, the server again
+/// on receipt.
+pub fn clip_note(text: &str) -> &str {
+    let text = text.trim();
+    let mut end = text.len().min(MAX_NOTE);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// The check-in body: who and what this device is, whether it has just
+/// started (the server then waits for it), and its note: what the server
+/// keeps in the device's journal, such as why it started or how it last
+/// crashed. A server from before notes ignores it.
+pub fn checkin_form(name: &str, version: &str, start: bool, note: &str) -> String {
     let mut fields = vec![("name", name), ("version", version)];
     if start {
         fields.push(("start", "1"));
+    }
+    let note = clip_note(note);
+    if !note.is_empty() {
+        fields.push(("note", note));
     }
     form::encode(&fields)
 }
@@ -774,15 +795,38 @@ mod tests {
     }
 
     #[test]
+    fn a_check_in_carries_the_device_note_when_it_has_one() {
+        assert_eq!(
+            checkin_form("Дім", "0.1.0", false, "запуск: PowerOn"),
+            "name=%D0%94%D1%96%D0%BC&version=0.1.0&note=%D0%B7%D0%B0%D0%BF%D1%83%D1%81%D0%BA%3A+PowerOn"
+        );
+        assert_eq!(
+            checkin_form("Дім", "0.1.0", false, "  "),
+            checkin_form("Дім", "0.1.0", false, "")
+        );
+    }
+
+    #[test]
+    fn a_note_is_cut_to_its_limit_on_a_whole_character() {
+        assert_eq!(clip_note("  запуск  "), "запуск");
+        let long = "я".repeat(MAX_NOTE);
+        let clipped = clip_note(&long);
+        assert_eq!(clipped.len(), MAX_NOTE);
+        assert!(long.starts_with(clipped));
+        let odd = format!("a{long}");
+        assert_eq!(clip_note(&odd).len(), MAX_NOTE - 1);
+    }
+
+    #[test]
     fn a_start_asks_the_owner_to_wait_until_the_server_heard_it() {
         let mut schedule = Schedule::new(true, 0);
         assert!(schedule.starting());
         assert_eq!(
-            checkin_form("Дім", "0.1.0", true),
+            checkin_form("Дім", "0.1.0", true, ""),
             "name=%D0%94%D1%96%D0%BC&version=0.1.0&start=1"
         );
         assert_eq!(
-            checkin_form("Дім", "0.1.0", false),
+            checkin_form("Дім", "0.1.0", false, ""),
             "name=%D0%94%D1%96%D0%BC&version=0.1.0"
         );
         // No server yet (Wi-Fi still joining): tried again in two minutes, not an hour.
