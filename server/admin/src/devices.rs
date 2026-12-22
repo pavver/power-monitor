@@ -5,6 +5,7 @@ use operator_ui::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::add::{AddButton, BuildButton, BuildForm, BuildInfo, Draft};
+use crate::journal::{JournalButton, JournalView};
 use crate::label::{LabelButton, LabelForm, Note};
 use crate::model::DeviceItem;
 use crate::panel;
@@ -18,6 +19,7 @@ pub fn DevicesScreen(admin: Admin) -> impl IntoView {
             <SidePanel title=Signal::stored("Пристрої".to_string()) collapsed=admin.side_collapsed width=85.0>
                 <AddButton admin draft/>
                 <LabelForm admin/>
+                <JournalView admin/>
                 {move || {
                     let list = admin.devices.get();
                     let messages = admin.device_messages.get();
@@ -128,6 +130,7 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
                     />
                 }))}
                 <LabelButton admin device=device.clone()/>
+                <JournalButton admin device=device.clone()/>
                 {device.build.is_some().then(|| view! { <BuildButton admin id=device.id.clone()/> })}
                 <ActionButton
                     text=Signal::stored("Забути".to_string())

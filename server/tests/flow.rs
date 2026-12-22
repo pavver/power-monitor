@@ -188,6 +188,44 @@ async fn a_started_device_is_waited_for() {
     assert_eq!(checkin(&app).await["soon"], true);
 }
 
+#[tokio::test]
+async fn the_notes_of_check_ins_make_the_device_journal() {
+    let app = app();
+    let cookies = admin(&app).await;
+    let checkin_with = |body: &'static str| {
+        let app = app.clone();
+        async move {
+            call(&app, device("POST", "/device/checkin", SECRET, body))
+                .await
+                .0
+        }
+    };
+    let started = "version=0.1.0&start=1&note=%D0%B7%D0%B0%D0%BF%D1%83%D1%81%D0%BA%3A+PowerOn";
+    let again = "version=0.1.0&note=%D0%B7%D0%B0%D0%BF%D1%83%D1%81%D0%BA%3A+PowerOn";
+    assert_eq!(checkin_with(started).await, StatusCode::OK);
+    assert_eq!(checkin_with(again).await, StatusCode::OK);
+    // Firmware from before notes: nothing changes.
+    assert_eq!(checkin_with("version=0.1.0").await, StatusCode::OK);
+    assert_eq!(
+        checkin_with("version=0.1.0&note=crash%0A%07x").await,
+        StatusCode::OK
+    );
+    let uri = format!("/admin/api/devices/{ID}/journal");
+    let (status, _, body) = call(&app, browser("GET", &uri, &cookies, "")).await;
+    assert_eq!(status, StatusCode::OK);
+    let journal = json(&body);
+    let texts: Vec<&str> = journal
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["text"].as_str().unwrap())
+        .collect();
+    // Newest first; control characters other than line breaks dropped.
+    assert_eq!(texts, ["crash\nx", "запуск: PowerOn"]);
+    let (status, _, _) = call(&app, browser("GET", &uri, "", "")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
 // Paused time: the long poll below runs out without waiting 25 real seconds.
 #[tokio::test(start_paused = true)]
 async fn waiting_flag_brings_the_device_back_soon_and_open_asks_for_a_session() {

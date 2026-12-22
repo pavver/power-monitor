@@ -21,6 +21,7 @@ function createMockServer() {
     captchaCounter: 0,
     payloads: [],
     featuresAsked: [],
+    journalAsked: [],
     failWaitingOnce: false,
     lastPostedView: null,
     viewPostCount: 0,
@@ -214,6 +215,17 @@ async function setupRoutes(page, state) {
 
     if (pathname === "/admin/api/build-token" && method === "GET") {
       return state.isLoggedIn ? json(200, { token: "b".repeat(48) }) : json(401, { login: true });
+    }
+
+    const journal = pathname.match(/^\/admin\/api\/devices\/([0-9a-f]+)\/journal$/);
+    if (journal && method === "GET") {
+      if (!state.isLoggedIn) return json(401, { login: true });
+      state.journalAsked.push(journal[1]);
+      const now = 1766412000;
+      return json(200, journal[1] === state.devices[0].id ? [
+        { text: "запуск: Panic\nпадіння: {\"backtrace\":\"0x400d1234 0x400d5678\",\"details\":\"\",\"free_heap\":41234,\"reason\":\"LoadProhibited\",\"task\":\"remote\",\"uptime_s\":97745}", first: now, last: now + 7200 },
+        { text: "запуск: PowerOn", first: now - 86400, last: now - 3600 },
+      ] : []);
     }
 
     const labelling = pathname.match(/^\/admin\/devices\/([0-9a-f]+)\/label$/);
@@ -719,6 +731,31 @@ async function run() {
   await page.screenshot({ path: path.join(OUT, "15d-labelled.png") });
   if (state.devices.filter(d => d.requested).length !== requestedBefore) {
     throw new Error("Labelling a device asked for its session");
+  }
+
+  console.log("15f. A device's journal...");
+  const journalCard = page.locator(".admin-dev-card").first();
+  const journalId = state.devices[0].id;
+  const requestedBeforeJournal = state.devices.filter(d => d.requested).length;
+  await journalCard.locator("button:has-text('Журнал')").click();
+  await page.waitForSelector(".admin-label-form .op-props", { timeout: 5000 });
+  const journalText = await page.locator(".admin-label-form").innerText();
+  if (!journalText.includes("LoadProhibited") || !journalText.includes("запуск: PowerOn") || !journalText.includes("–")) {
+    throw new Error(`the journal does not show its entries: ${journalText}`);
+  }
+  if (journalText.indexOf("LoadProhibited") > journalText.indexOf("запуск: PowerOn")) {
+    throw new Error("the journal is not newest first");
+  }
+  if (!state.journalAsked.includes(journalId)) throw new Error("the journal was not asked for");
+  await page.screenshot({ path: path.join(OUT, "15f-journal.png") });
+  await page.locator(".admin-label-form button:has-text('Закрити')").click();
+  await page.waitForSelector(".admin-label-form", { state: "detached", timeout: 5000 });
+  await page.locator(".admin-dev-card").nth(1).locator("button:has-text('Журнал')").click();
+  await page.waitForSelector(".admin-label-form .op-empty", { timeout: 5000 });
+  await page.screenshot({ path: path.join(OUT, "15f-journal-empty.png") });
+  await page.locator(".admin-label-form button:has-text('Закрити')").click();
+  if (state.devices.filter(d => d.requested).length !== requestedBeforeJournal) {
+    throw new Error("Opening a journal asked for a session");
   }
 
   console.log("16. Forgetting all remaining devices to show empty state...");

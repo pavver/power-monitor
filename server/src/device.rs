@@ -33,6 +33,9 @@ struct CheckInForm {
     /// "1" on the first check-in after the device started.
     #[serde(default)]
     start: String,
+    /// For the device's journal; firmware from before notes sends none.
+    #[serde(default)]
+    note: String,
 }
 
 async fn checkin(
@@ -58,6 +61,8 @@ async fn checkin(
         let device = devices.get_mut(&id).expect("registered by device()");
         device.name = form.name.chars().take(64).collect();
         device.version = form.version.chars().take(64).collect();
+        let note = crate::label::clean(remote::clip_note(&form.note), remote::MAX_NOTE);
+        crate::journal::record(&mut device.notes, &note, crate::unix_now());
         // A device that has just started is waited for, so a session is soon at hand.
         device.waiting |= started;
         device.want_session |= resumed;

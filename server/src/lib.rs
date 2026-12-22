@@ -19,6 +19,7 @@ mod build;
 pub mod captcha;
 mod device;
 mod features;
+mod journal;
 mod label;
 pub mod relay;
 pub mod sessions;
@@ -92,6 +93,9 @@ struct Device {
     pending_secret_hash: Option<String>,
     #[serde(default)]
     pending_since: u64,
+    /// What its check-ins said (`journal`).
+    #[serde(default)]
+    notes: Vec<journal::Note>,
 }
 
 struct Inner {
@@ -140,8 +144,8 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        update::routes(label::routes(features::routes(build::routes(
-            admin::routes(device::routes(assets::routes(Router::new()))),
+        journal::routes(update::routes(label::routes(features::routes(
+            build::routes(admin::routes(device::routes(assets::routes(Router::new())))),
         ))))
         .fallback(relay)
         .with_state(self)

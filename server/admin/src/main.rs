@@ -8,6 +8,7 @@ mod add;
 mod api;
 mod devices;
 mod features;
+mod journal;
 mod label;
 mod login;
 mod model;
