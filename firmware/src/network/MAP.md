@@ -1,0 +1,6 @@
+# firmware/src/network
+
+Parts of the Wi-Fi thread.
+
+- `setup_ap.rs` - the setup access point and the captive portal hints
+- `visit.rs` - a short visit to another network and the way back home

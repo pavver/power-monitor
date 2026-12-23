@@ -1,0 +1,61 @@
+# power-core/src
+
+The library's modules: protocols, settings, texts, the page's API shapes. No esp-idf here.
+
+- `lib.rs` - the crate root
+- `adc.rs` - a burst of ADC conversions and whether it is steady
+- `anenji.rs` - Anenji hybrid inverters over Modbus RTU
+- `anenji/` - tests of anenji
+- `ant.rs` - the ANT BMS over Bluetooth LE
+- `ant_frames.rs` - recorded ANT BMS frames, for the tests
+- `api.rs` - what the web page reads: setup stage, live status, networks
+- `auth.rs` - the page's optional password, stored as a salted hash
+- `battery.rs` - a battery as any BMS reports it
+- `bin/` - the `features` tool flash.sh builds with
+- `bms.rs` - which BMS a Bluetooth device is
+- `build.rs` - what one device's firmware is built with
+- `clock.rs` - wall-clock time and the local time zone
+- `cpu.rs` - processor load from FreeRTOS run-time counters
+- `days.rs` - the inverter's energy by local day
+- `days/` - tests of days
+- `deye.rs` - Deye hybrid inverters over Modbus RTU
+- `deye/` - tests of deye
+- `dns.rs` - captive-portal DNS answers
+- `features.rs` - the features a firmware can be built with, and their cost
+- `features/` - tests of features
+- `felicity.rs` - Felicity Solar batteries over Wi-Fi
+- `felicity/` - tests of felicity
+- `felicity_rs485.rs` - a Felicity battery on its RS485 port
+- `form.rs` - `application/x-www-form-urlencoded` encoding and decoding
+- `ha.rs` - Home Assistant over MQTT: the entities and their states
+- `ha/` - the entity list and tests of ha
+- `inverter.rs` - an inverter as any driver reports it
+- `inverter/` - tests of inverter
+- `inverter_probe.rs` - which inverter answers on a line
+- `inverter_probe/` - tests of inverter_probe
+- `jk.rs` - the JK BMS over Bluetooth LE (JK02)
+- `jk_frames.rs` - recorded JK BMS frames, for the tests
+- `jk_pb.rs` - a JK-PB BMS on its RS485 parallel bus
+- `json.rs` - escaping JSON strings and counting output length
+- `json/` - reading JSON a byte at a time
+- `message.rs` - Telegram message types and duration formatting
+- `modbus.rs` - Modbus RTU requests and answers
+- `modbus/` - tests of modbus
+- `ota.rs` - checks an uploaded firmware image before it is written
+- `outbox.rs` - messages waiting for delivery
+- `pack.rs` - the battery pack without a BMS: chemistry and cell count
+- `pins.rs` - which ESP32 pins the board wires
+- `portal.rs` - the captive portal: the access point's address and redirects
+- `power.rs` - mains presence from an unfiltered optocoupler
+- `preset.rs` - settings built into one device's firmware
+- `probation.rs` - a fresh image on probation and its rollback
+- `radio.rs` - radio planning for the setup access point
+- `relay_key.rs` - telling a relayed request from a local one
+- `remote.rs` - remote support: check-ins, sessions, the silence restart
+- `reset.rs` - factory reset by power cycles
+- `serial.rs` - the board's serial lines and the chips on them
+- `settings.rs` - device settings in independent parts
+- `settings/` - the settings' smaller parts
+- `startup.rs` - the order of start-up and each step's timeout
+- `telegram.rs` - Telegram Bot API request shapes and response parsing
+- `texts/` - templates, automations and status policies as the device stores them
