@@ -38,7 +38,7 @@ pub const STACK: usize = 8 * 1024;
 /// ui/index.html, gzipped at build time (see build.rs).
 const PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
 /// Cascadia Code cut down to the page's characters (see ui/make-font.py).
-const FONT: &[u8] = include_bytes!("../ui/operator-mono.woff");
+const FONT: &[u8] = include_bytes!("../../ui/operator-mono.woff");
 /// A form: the largest is a new password typed twice, 64 characters each,
 /// which the page sends as %XX, up to 12 bytes a character.
 pub(super) const MAX_FORM: usize = 2048;

@@ -8,10 +8,10 @@
 
 | Потік | Де | Було | Пік використання | Стало | Вільно після |
 |---|---|---|---|---|---|
-| HTTP-сервер | `firmware/src/web.rs` (`STACK`) | 14 КБ | 4 664 | 8 КБ | 3 608 |
-| Сповіщення | `firmware/src/notifier.rs` | 12 КБ | 4 116 | 7 КБ | 3 084 |
-| Віддалена підтримка | `firmware/src/remote.rs` | 12 КБ | 4 212 | 8 КБ | 3 980 |
-| Мережа | `firmware/src/network.rs` | 8 КБ | 2 388 (з точкою доступу) | 5 КБ | 3 068 |
+| HTTP-сервер | `firmware/src/web/mod.rs` (`STACK`) | 14 КБ | 4 664 | 8 КБ | 3 608 |
+| Сповіщення | `firmware/src/notifier/mod.rs` | 12 КБ | 4 116 | 7 КБ | 3 084 |
+| Віддалена підтримка | `firmware/src/remote/mod.rs` | 12 КБ | 4 212 | 8 КБ | 3 980 |
+| Мережа | `firmware/src/network/mod.rs` | 8 КБ | 2 388 (з точкою доступу) | 5 КБ | 3 068 |
 | BMS | `firmware/src/bms.rs` | 8 КБ | 3 116 | 6 КБ | 3 028 |
 | Датчик | `firmware/src/sensor.rs` | 4 КБ | 1 060 | 3 КБ | 2 012 |
 | DNS точки налаштування | `firmware/src/network/setup_ap.rs` | 4 КБ | 1 884 | 4 КБ | — |

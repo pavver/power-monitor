@@ -548,5 +548,5 @@ Bluetooth бракує пам'яті прийняти повний образ, �
 ## Ліцензія
 
 [MIT](LICENSE). Шрифт сторінки — [SIL Open Font License](firmware/ui/OFL.txt). Записи кадрів BMS у
-`power-core/src/jk_frames.rs` взято з [esphome-jk-bms](https://github.com/syssi/esphome-jk-bms)
+`power-core/src/batteries/jk_frames.rs` взято з [esphome-jk-bms](https://github.com/syssi/esphome-jk-bms)
 (Apache-2.0).

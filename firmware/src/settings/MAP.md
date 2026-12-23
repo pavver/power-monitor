@@ -2,6 +2,7 @@
 
 The saved settings' parts; each has one writer.
 
+- `mod.rs` - saved settings: NVS plus an in-memory copy, one writer per part
 - `bms.rs` - the JK BMS chosen on the page or built in
 - `built_in.rs` - what the build put into the image for new devices
 - `felicity.rs` - the Felicity battery chosen and where it was last found

@@ -86,7 +86,7 @@ pub struct Feature {
 * **sdkconfig з фрагментів**: `sdkconfig.defaults` для бази, по файлу на основу (`sdkconfig.bluetooth`, …).
   `flash.sh` передає їх через `ESP_IDF_SDKCONFIG_DEFAULTS`. Кожен набір фрагментів — це окрема збірка
   ESP-IDF, тож у кожного свій `CARGO_TARGET_DIR`.
-* **Драйвери за інтерфейсом.** Батарея — це `battery::Source` (firmware/src/battery.rs), що дає
+* **Драйвери за інтерфейсом.** Батарея — це `battery::Source` (firmware/src/battery/mod.rs), що дає
   загальний `power_core::battery::Reading` (напруга, SoC, струм, потужність, залишок, ємність).
   Для Bluetooth-BMS усе спільне (з'єднання, повтори, пошук, звільнення радіо перед OTA) живе в
   `battery::reader`, а драйвер (`reader::Driver`: `Jk`, `Ant`) знає лише, що казати на лінії: як відкрити
