@@ -1,7 +1,7 @@
 //! The ANT BMS's side of the link (power_core::ant): it answers each status
 //! request once, so it is asked about once a second.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,12 +45,16 @@ impl Driver for Ant {
         if let Some(wait) = link.asked.and_then(|at| EVERY.checked_sub(at.elapsed())) {
             thread::sleep(wait);
         }
-        link.received.lock().unwrap().clear();
+        link.received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         link.asked = Some(Instant::now());
         write(client, &ant::status_request()).await?;
         let deadline = Instant::now() + ANSWER;
         while Instant::now() < deadline {
-            let bytes = std::mem::take(&mut *link.received.lock().unwrap());
+            let bytes =
+                std::mem::take(&mut *link.received.lock().unwrap_or_else(PoisonError::into_inner));
             if let Some(frame) = link.assembler.push(&bytes) {
                 return ant::reading(&frame)
                     .map(Some)

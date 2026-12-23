@@ -55,7 +55,9 @@ pub(super) async fn subscribe(client: &mut BLEClient) -> Result<Receiver<Frame>,
     notifier
         .on_notify(move |chunk| {
             if let Some(frame) = assembler.push(chunk) {
-                let _ = sender.send(frame);
+                if let Err(error) = sender.send(frame) {
+                    log::warn!("jk frame: {error}");
+                }
             }
         })
         // The CCCD is written as a request, as the spec asks: a 28:D4:… module

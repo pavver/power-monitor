@@ -3,6 +3,7 @@
 //! (`bms-wired-auto`) and the inverter's model (`inverter-auto`).
 
 use super::{read, Settings};
+use std::sync::PoisonError;
 
 #[cfg(feature = "bms-wired-auto")]
 const BMS: &str = "wire_bms";
@@ -31,7 +32,7 @@ impl Settings {
     }
 
     fn wired(&self, key: &str) -> Option<String> {
-        let nvs = self.nvs.lock().unwrap();
+        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
         read(&nvs, key, |s| Ok::<_, ()>(s.to_string()))
     }
 }

@@ -120,7 +120,7 @@ unsafe fn copy(to: &mut [u8], from: *const c_char) {
     let room = to.len() - 1;
     for (i, slot) in to.iter_mut().take(room).enumerate() {
         // SAFETY: read up to the string's zero, which ends the loop.
-        let byte = unsafe { *from.add(i) } as u8;
+        let byte = unsafe { *from.add(i) };
         if byte == 0 {
             break;
         }

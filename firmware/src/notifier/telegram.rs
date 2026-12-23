@@ -169,7 +169,11 @@ impl Messenger {
         match automation.action {
             Action::Send => {
                 let mut text = String::new();
-                let _ = render_with(&automation.text, values, &*self.settings, &mut text);
+                if let Err(error) =
+                    render_with(&automation.text, values, &*self.settings, &mut text)
+                {
+                    log::warn!("automation text: {error:?}");
+                }
                 self.outbox.push(text);
             }
             Action::UpdateStatus => self.live.want_update(),

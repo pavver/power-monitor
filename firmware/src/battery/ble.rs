@@ -3,7 +3,7 @@
 
 use std::future::{poll_fn, Future};
 use std::pin::pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -45,7 +45,9 @@ pub async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> Option
 /// still call into the client — which must then stay where it is, for good.
 pub fn disconnect(client: &mut BLEClient) -> bool {
     if client.connected() {
-        let _ = client.disconnect();
+        if let Err(error) = client.disconnect() {
+            log::warn!("bms disconnect: {error:?}");
+        }
     } else {
         // SAFETY: NimBLE takes its own lock; without an attempt it only
         // returns an error.
@@ -191,10 +193,13 @@ async fn ask(client: &mut BLEClient, found: &Found) -> Result<Option<Kind>, Stri
         .map_err(|e| format!("не вдалося з'єднатися ({e:?})"))?;
     let received = listen(client).await?;
     for kind in bms::ask_order(found) {
-        received.lock().unwrap().clear();
+        received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         write(client, &kind.probe()).await?;
         thread::sleep(REPLY);
-        if kind.answers(&received.lock().unwrap()) {
+        if kind.answers(&received.lock().unwrap_or_else(PoisonError::into_inner)) {
             return Ok(Some(kind));
         }
     }
@@ -217,7 +222,7 @@ pub async fn listen(client: &mut BLEClient) -> Result<Arc<Mutex<Vec<u8>>>, Strin
     let sink = received.clone();
     notifier
         .on_notify(move |chunk| {
-            let mut bytes = sink.lock().unwrap();
+            let mut bytes = sink.lock().unwrap_or_else(PoisonError::into_inner);
             // A status frame is a few hundred bytes; more is a stream.
             if bytes.len() < 1_024 {
                 bytes.extend_from_slice(chunk);

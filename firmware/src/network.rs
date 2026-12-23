@@ -231,7 +231,9 @@ impl Radio {
 
     /// Joins a network chosen on the page; it is saved only once it works.
     fn switch_to(&mut self, credentials: WifiCredentials) {
-        let _ = self.wifi.disconnect();
+        if let Err(error) = self.wifi.disconnect() {
+            log::warn!("wifi: leaving the network: {error}");
+        }
         if let Err(error) = self.aim_station(&credentials) {
             self.fail(&credentials, &error.to_string());
             return;
@@ -286,7 +288,9 @@ impl Radio {
             return;
         }
         if self.aim_station(&saved).is_ok() {
-            let _ = self.connect(&saved);
+            if let Err(error) = self.connect(&saved) {
+                log::warn!("wifi: joining the saved network: {error}");
+            }
         }
     }
 
@@ -365,7 +369,9 @@ impl Radio {
             }
             log::warn!("wifi join attempt {attempt} of {JOIN_ATTEMPTS} failed");
             // Ends the attempt still in progress, so the next starts clean.
-            let _ = self.wifi.wifi_mut().disconnect();
+            if let Err(error) = self.wifi.wifi_mut().disconnect() {
+                log::warn!("wifi: ending the attempt: {error}");
+            }
         }
         result
     }
@@ -378,7 +384,9 @@ impl Radio {
         if let Err(error) = self.settings.save_last_ip(ip) {
             log::error!("saving address: {error}");
         }
-        let _ = self.notices.send(Notice::Address(ip.to_string()));
+        if let Err(error) = self.notices.send(Notice::Address(ip.to_string())) {
+            log::warn!("wifi: telling the notifier the address: {error}");
+        }
     }
 
     fn fail(&self, credentials: &WifiCredentials, reason: &str) {
@@ -399,7 +407,7 @@ impl Radio {
         self.setup_ap = true;
         self.wifi.set_configuration(&Configuration::Mixed(
             station(preferred.as_ref())?,
-            setup_ap(channel),
+            setup_ap(channel)?,
         ))?;
         announce_channel_switches()?;
         self.wifi.start()?;

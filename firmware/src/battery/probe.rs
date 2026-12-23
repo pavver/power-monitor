@@ -6,7 +6,7 @@
 //! connected. One thread owns the radio.
 
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, MutexGuard, OnceLock};
+use std::sync::{Arc, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use esp32_nimble::BLEDevice;
@@ -57,7 +57,7 @@ impl Source for Bms {
             .shared
             .changed
             .wait_timeout_while(state, limit, |s| !s.parked)
-            .unwrap();
+            .unwrap_or_else(PoisonError::into_inner);
         let parked = state.parked;
         drop(state);
         if !parked {
@@ -87,7 +87,9 @@ impl Bms {
 
     /// The network thread, for a fresh scan of the air.
     pub fn attach(&self, network: Sender<Command>) {
-        let _ = self.network.set(network);
+        if self.network.set(network).is_err() {
+            log::warn!("bms probe: the network thread was attached already");
+        }
     }
 
     /// What the page shows: the BMS screen of a build that reads none.
@@ -149,7 +151,11 @@ impl Bms {
                 state.scanning = true;
                 return true;
             }
-            state = self.shared.changed.wait(state).unwrap();
+            state = self
+                .shared
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }

@@ -32,7 +32,6 @@ pub fn send(bot: &Bot, text: &str) -> Result<i64, String> {
     send_to(bot.token(), bot.destination(), text)
 }
 
-#[allow(dead_code)]
 pub fn send_with(
     bot: &Bot,
     write_text: impl Fn(&mut dyn fmt::Write) -> fmt::Result,
@@ -57,12 +56,6 @@ pub fn send_to_with(
     telegram::message_id(&reply)
 }
 
-#[allow(dead_code)]
-pub fn edit(bot: &Bot, message_id: i64, text: &str) -> Result<Outcome, String> {
-    edit_with(bot, message_id, |out| out.write_str(text))
-}
-
-#[allow(dead_code)]
 pub fn edit_with(
     bot: &Bot,
     message_id: i64,
@@ -75,7 +68,6 @@ pub fn edit_with(
     telegram::edit_outcome(reply)
 }
 
-#[allow(dead_code)]
 pub fn delete(bot: &Bot, message_id: i64) -> Result<Outcome, String> {
     let body = |out: &mut dyn fmt::Write| {
         telegram::write_delete_message(bot.destination(), message_id, &mut Dyn(out))

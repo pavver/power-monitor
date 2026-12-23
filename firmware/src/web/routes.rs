@@ -94,12 +94,13 @@ impl Device {
             .unwrap_or_default();
         let v = current_values(self);
         let mut status_rendered = String::new();
-        let _ = autotext::template::render_with(
+        autotext::template::render_with(
             &status_tpl,
             &v.as_slice(),
             &*self.settings,
             &mut status_rendered,
-        );
+        )
+        .map_err(|e| format!("{e:?}"))?;
         let text = format!("🔔 Тестове повідомлення\n\n{status_rendered}");
         telegram::send(bot, &text).map(|_| ())
     }
@@ -117,7 +118,9 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
 
     let dev = d.clone();
     get(server, auth, "/api/networks", move || {
-        let _ = dev.network.send(Command::Scan);
+        if let Err(error) = dev.network.send(Command::Scan) {
+            log::warn!("networks: asking for a scan: {error}");
+        }
         json(&dev.status.networks())
     })?;
 

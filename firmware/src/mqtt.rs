@@ -186,12 +186,14 @@ impl Ha {
             if farewell == Farewell::Say && link.events.connected.load(Ordering::Relaxed) {
                 let id = hex(&crate::mac());
                 // Blocking: the client is dropped right after.
-                let _ = link.client.publish(
+                if let Err(error) = link.client.publish(
                     &ha::availability_topic(&id),
                     QoS::AtLeastOnce,
                     true,
                     ha::OFFLINE.as_bytes(),
-                );
+                ) {
+                    log::warn!("mqtt farewell: {error}");
+                }
             }
         }
         self.announced = None;

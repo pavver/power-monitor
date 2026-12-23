@@ -58,11 +58,13 @@ fn tell(line: Line, event: PowerEvent, status: &Status, notices: &Sender<Notice>
     status.set_power(line, Some((event.state, event.began_ms())));
     status.set_lasted(line, event.lasted_ms());
     // Nobody listens until the bot is configured; that is fine.
-    let _ = notices.send(Notice::Power {
+    if let Err(error) = notices.send(Notice::Power {
         line,
         state: event.state,
         lasted_ms: event.lasted_ms(),
-    });
+    }) {
+        log::debug!("power notice: nobody listens: {error}");
+    }
 }
 
 /// The low samples each pin had in the last window, of `WINDOW_SAMPLES`:

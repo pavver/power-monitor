@@ -7,7 +7,7 @@ mod mqtt;
 mod routes;
 
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -64,12 +64,20 @@ pub(super) struct Auth {
 
 impl Auth {
     fn allows(&self, cookie_header: Option<&str>) -> bool {
-        self.settings.password().is_none() || self.sessions.lock().unwrap().is_open(cookie_header)
+        self.settings.password().is_none()
+            || self
+                .sessions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_open(cookie_header)
     }
 
     /// Opens a session and returns its `Set-Cookie` value.
     fn open_session(&self) -> String {
-        self.sessions.lock().unwrap().open(random())
+        self.sessions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open(random())
     }
 }
 

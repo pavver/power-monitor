@@ -26,14 +26,17 @@ const ESP_IDF_CFGS: [&str; 10] = [
     "esp_idf_version_patch_at_least_5_3_2",
 ];
 
-fn main() {
+/// A failure of the build's own steps (writing a file, packing the page).
+type Failure = Box<dyn std::error::Error>;
+
+fn main() -> Result<(), Failure> {
     embuild::espidf::sysenv::output();
     // The panic handler records the crash first (src/crash.rs).
     println!("cargo:rustc-link-arg=-Wl,--wrap=esp_panic_handler");
     for cfg in ESP_IDF_CFGS {
         println!("cargo::rustc-check-cfg=cfg({cfg})");
     }
-    gzip_page();
+    gzip_page()?;
     stamp_version();
     check_built_in_divider();
     check_built_in_pack();
@@ -42,8 +45,9 @@ fn main() {
     check_built_in_identity();
     check_preset();
     let features = check_features();
-    board_pins(&features);
+    board_pins(&features)?;
     check_variables(&features);
+    Ok(())
 }
 
 /// The Cargo features against power-core's catalog: the picked ones make
@@ -199,7 +203,7 @@ fn mock_mains() {
 /// or none for the breadboard's), checked, as the types `src/pins.rs`
 /// includes: a pin the board does not have, or one a serial line of the
 /// build takes (power_core::serial), stops the build.
-fn board_pins(set: &power_core::features::Set) {
+fn board_pins(set: &power_core::features::Set) -> Result<(), Failure> {
     use power_core::features::{Base, Group};
     let [mains1, mains2, battery] = power_core::pins::VARIABLES.map(|name| {
         println!("cargo:rerun-if-env-changed={name}");
@@ -208,7 +212,8 @@ fn board_pins(set: &power_core::features::Set) {
     let pins =
         power_core::pins::Pins::built_in(mains1.as_deref(), mains2.as_deref(), battery.as_deref())
             .unwrap_or_else(|error| panic!("{error}"));
-    let channel = power_core::pins::adc1_channel(pins.battery()).expect("checked");
+    let channel = power_core::pins::adc1_channel(pins.battery())
+        .ok_or_else(|| format!("GPIO{} is not on ADC1", pins.battery()))?;
     let wired = |group| {
         set.features()
             .any(|f| f.group == Some(group) && f.needs.contains(&Base::Uart))
@@ -235,11 +240,8 @@ fn board_pins(set: &power_core::features::Set) {
         m2 = pins.mains2(),
         b = pins.battery(),
     );
-    fs::write(
-        Path::new(&env::var("OUT_DIR").unwrap()).join("pins.rs"),
-        code,
-    )
-    .expect("write pins.rs");
+    fs::write(Path::new(&env::var("OUT_DIR")?).join("pins.rs"), code)?;
+    Ok(())
 }
 
 /// A wrong built-in divider stops the build, not the device.
@@ -268,11 +270,11 @@ fn check_built_in_pack() {
 /// its size in flash. Zopfli squeezes harder than `gzip -9`, and every
 /// browser unpacks it the same way. It takes seconds, so an unchanged page
 /// keeps the last result (this script reruns on every code change).
-fn gzip_page() {
+fn gzip_page() -> Result<(), Failure> {
     let page = Path::new("ui/index.html");
     println!("cargo:rerun-if-changed={}", page.display());
-    let source = fs::read(page).expect("read ui/index.html");
-    let out_dir = env::var("OUT_DIR").unwrap();
+    let source = fs::read(page)?;
+    let out_dir = env::var("OUT_DIR")?;
     let (out, mark) = (
         Path::new(&out_dir).join("index.html.gz"),
         Path::new(&out_dir).join("index.html.hash"),
@@ -281,17 +283,17 @@ fn gzip_page() {
     source.hash(&mut hasher);
     let hash = hasher.finish().to_string();
     if out.exists() && fs::read_to_string(&mark).ok().as_deref() == Some(hash.as_str()) {
-        return;
+        return Ok(());
     }
     let options = zopfli::Options {
-        iteration_count: NonZeroU64::new(100).unwrap(),
+        iteration_count: NonZeroU64::MIN.saturating_add(99),
         ..Default::default()
     };
     let mut packed = Vec::new();
-    zopfli::compress(options, zopfli::Format::Gzip, &source[..], &mut packed)
-        .expect("gzip ui/index.html");
-    fs::write(out, packed).expect("write index.html.gz");
-    fs::write(mark, hash).expect("write index.html.hash");
+    zopfli::compress(options, zopfli::Format::Gzip, &source[..], &mut packed)?;
+    fs::write(out, packed)?;
+    fs::write(mark, hash)?;
+    Ok(())
 }
 
 /// The version in the image header (`esp_app_desc!` in main.rs reads

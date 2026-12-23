@@ -27,16 +27,23 @@ impl Radio {
         log::info!("visiting {ssid}");
         self.status
             .set_link(Link::Connecting { ssid: ssid.clone() });
-        let _ = self.wifi.disconnect();
+        self.leave(&ssid);
         let gateway = self.join_visited(&visit.network);
         if let Err(error) = &gateway {
             log::warn!("visiting {ssid}: {error}");
         }
         (visit.job)(gateway);
-        let _ = self.wifi.disconnect();
+        self.leave(&ssid);
         log::info!("back from {ssid}");
         self.status.set_link(Link::Idle);
         self.keep_connected();
+    }
+
+    /// Leaves the network the station is on, if any, before and after a visit.
+    fn leave(&mut self, ssid: &str) {
+        if let Err(error) = self.wifi.disconnect() {
+            log::warn!("visiting {ssid}: leaving: {error}");
+        }
     }
 
     fn join_visited(&mut self, network: &WifiCredentials) -> Result<Ipv4Addr, String> {

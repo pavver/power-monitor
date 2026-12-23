@@ -60,7 +60,13 @@ pub(super) fn setup_ap_netif() -> anyhow::Result<EspNetif> {
 pub(super) fn offer_portal_uri(netif: &EspNetif) -> anyhow::Result<()> {
     // DHCP keeps the pointer, so the string lives for the whole program.
     static URI: OnceLock<CString> = OnceLock::new();
-    let uri = URI.get_or_init(|| CString::new(portal_url()).unwrap());
+    let uri = match URI.get() {
+        Some(uri) => uri,
+        None => {
+            let uri = CString::new(portal_url())?;
+            URI.get_or_init(|| uri)
+        }
+    };
     let handle = netif.handle();
     // SAFETY: `handle` is the live AP interface; option value and length
     // describe a NUL-terminated string that is never freed.
@@ -95,19 +101,23 @@ pub(super) fn spawn_dns(ip: [u8; 4]) -> anyhow::Result<()> {
                 continue;
             };
             if let Some(reply) = dns::answer(&buf[..len], ip) {
-                let _ = socket.send_to(&reply, peer);
+                if let Err(error) = socket.send_to(&reply, peer) {
+                    log::warn!("captive dns: {error}");
+                }
             }
         }
     })?;
     Ok(())
 }
 
-pub(super) fn setup_ap(channel: u8) -> AccessPointConfiguration {
-    AccessPointConfiguration {
-        ssid: SETUP_SSID.try_into().unwrap(),
+pub(super) fn setup_ap(channel: u8) -> anyhow::Result<AccessPointConfiguration> {
+    Ok(AccessPointConfiguration {
+        ssid: SETUP_SSID
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("the setup network's name is too long"))?,
         channel,
         auth_method: AuthMethod::None,
         max_connections: 4,
         ..Default::default()
-    }
+    })
 }

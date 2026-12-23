@@ -1,6 +1,7 @@
 //! NVS storage for templates, automations, and live status message policies.
 
 use std::sync::atomic::Ordering;
+use std::sync::PoisonError;
 
 use autotext::automation::Automation;
 use autotext::library::Library;
@@ -57,12 +58,16 @@ impl Settings {
 
     /// List of registered template names.
     pub fn templates(&self) -> Vec<String> {
-        self.templates.read().unwrap().names().to_vec()
+        self.templates
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .names()
+            .to_vec()
     }
 
     /// Reads a template's text by name from NVS, if present.
     pub fn template(&self, name: &str) -> Option<String> {
-        let tpl = self.tpl.lock().unwrap();
+        let tpl = self.tpl.lock().unwrap_or_else(PoisonError::into_inner);
         let len = tpl.str_len(name).ok().flatten()?;
         let mut buf = vec![0u8; len];
         tpl.get_str(name, &mut buf)
@@ -73,7 +78,10 @@ impl Settings {
 
     /// Checks whether a template name exists.
     pub fn has_template(&self, name: &str) -> bool {
-        self.templates.read().unwrap().contains(name)
+        self.templates
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(name)
     }
 
     /// Validates and saves a template to NVS.
@@ -81,16 +89,19 @@ impl Settings {
         if let Err(e) = texts::check_template(name, text, self) {
             return Ok(Err(e));
         }
-        let mut tmpls = self.templates.write().unwrap();
+        let mut tmpls = self
+            .templates
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         if !tmpls.contains(name) {
             if let Err(e) = tmpls.add(name) {
                 return Ok(Err(e));
             }
-            let tpl = self.tpl.lock().unwrap();
+            let tpl = self.tpl.lock().unwrap_or_else(PoisonError::into_inner);
             tpl.set_str(name, text)?;
             tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
         } else {
-            let tpl = self.tpl.lock().unwrap();
+            let tpl = self.tpl.lock().unwrap_or_else(PoisonError::into_inner);
             tpl.set_str(name, text)?;
         }
         Ok(Ok(()))
@@ -98,7 +109,10 @@ impl Settings {
 
     /// Deletes a template from NVS after checking that no other template or automation calls it.
     pub fn delete_template(&self, name: &str) -> anyhow::Result<Result<(), TextsError>> {
-        let tmpls = self.templates.read().unwrap();
+        let tmpls = self
+            .templates
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
         if !tmpls.contains(name) {
             return Ok(Err(TextsError::TemplateNotFound(name.to_string())));
         }
@@ -113,31 +127,43 @@ impl Settings {
             .iter()
             .map(|(n, t)| (n.as_str(), t.as_str()))
             .collect();
-        let autos = self.automations.read().unwrap();
+        let autos = self
+            .automations
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Err(e) = texts::check_delete_template(name, tpl_refs, &*autos) {
             return Ok(Err(e));
         }
         drop(autos);
         drop(tmpls);
 
-        let mut tmpls = self.templates.write().unwrap();
+        let mut tmpls = self
+            .templates
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         tmpls.remove(name);
-        let tpl = self.tpl.lock().unwrap();
-        let _ = tpl.remove(name);
+        let tpl = self.tpl.lock().unwrap_or_else(PoisonError::into_inner);
+        tpl.remove(name)?;
         tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
         Ok(Ok(()))
     }
 
     /// Returns the current automations list.
     pub fn automations(&self) -> Vec<Automation> {
-        self.automations.read().unwrap().clone()
+        self.automations
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Returns the current automations and generation counter.
     #[cfg(feature = "telegram")]
     pub fn automations_with_gen(&self) -> (Vec<Automation>, u32) {
         (
-            self.automations.read().unwrap().clone(),
+            self.automations
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             self.auto_generation.load(Ordering::Relaxed),
         )
     }
@@ -165,18 +191,21 @@ impl Settings {
         &self,
         change: impl FnOnce(&mut Vec<Automation>) -> Result<(), TextsError>,
     ) -> anyhow::Result<Result<(), TextsError>> {
-        let mut autos = self.automations.write().unwrap();
+        let mut autos = self
+            .automations
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         let old_count = autos.len();
         if let Err(e) = change(&mut autos) {
             return Ok(Err(e));
         }
-        let nvs = self.auto.lock().unwrap();
+        let nvs = self.auto.lock().unwrap_or_else(PoisonError::into_inner);
         nvs.set_u32(N_KEY, autos.len() as u32)?;
         for (i, a) in autos.iter().enumerate() {
             nvs.set_str(&format!("a{i}"), &texts::automation_to_form(a))?;
         }
         for i in autos.len()..old_count {
-            let _ = nvs.remove(&format!("a{i}"));
+            nvs.remove(&format!("a{i}"))?;
         }
         self.auto_generation.fetch_add(1, Ordering::Relaxed);
         Ok(Ok(()))
@@ -184,7 +213,10 @@ impl Settings {
 
     /// Current live status configuration.
     pub fn status_config(&self) -> StatusConfig {
-        self.status_config.read().unwrap().clone()
+        self.status_config
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Parses and saves the live status configuration.
@@ -195,7 +227,10 @@ impl Settings {
         };
         let form_str = texts::status_config_to_form(&cfg);
         self.write(STATUS_CFG, &form_str)?;
-        *self.status_config.write().unwrap() = cfg;
+        *self
+            .status_config
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = cfg;
         Ok(Ok(()))
     }
 
@@ -203,7 +238,7 @@ impl Settings {
     #[cfg(feature = "telegram")]
     pub fn live(&self) -> Option<Live> {
         read(
-            &self.nvs.lock().unwrap(),
+            &self.nvs.lock().unwrap_or_else(PoisonError::into_inner),
             STATUS_LIVE,
             texts::live_from_form,
         )
@@ -212,14 +247,14 @@ impl Settings {
     /// Saves or clears the live status message state in NVS.
     #[cfg(feature = "telegram")]
     pub fn save_live(&self, live: Option<&Live>) -> anyhow::Result<()> {
-        let nvs = self.nvs.lock().unwrap();
+        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
         match live {
             Some(l) => {
                 let form = texts::live_to_form(l);
                 nvs.set_str(STATUS_LIVE, &form)?;
             }
             None => {
-                let _ = nvs.remove(STATUS_LIVE);
+                nvs.remove(STATUS_LIVE)?;
             }
         }
         Ok(())
@@ -230,7 +265,7 @@ impl Library for Settings {
     fn read(&self, name: &str, with: &mut dyn FnMut(&str)) -> bool {
         let mut buf;
         {
-            let tpl = self.tpl.lock().unwrap();
+            let tpl = self.tpl.lock().unwrap_or_else(PoisonError::into_inner);
             let Ok(Some(len)) = tpl.str_len(name) else {
                 return false;
             };
@@ -291,7 +326,9 @@ fn install_defaults(
     let mut tmpls = Templates::new();
     for (name, text) in texts::default_templates() {
         tpl.set_str(name, text)?;
-        let _ = tmpls.add(name);
+        tmpls
+            .add(name)
+            .map_err(|e| anyhow::anyhow!("default template {name}: {e:?}"))?;
     }
     tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
 

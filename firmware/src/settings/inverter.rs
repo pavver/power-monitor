@@ -3,6 +3,7 @@
 
 use power_core::days::Days;
 use power_core::inverter::Counters;
+use std::sync::PoisonError;
 
 use super::{read, Settings};
 
@@ -11,7 +12,7 @@ const METER: &str = "inv_meter";
 
 impl Settings {
     pub fn inverter_days(&self) -> Days {
-        let nvs = self.nvs.lock().unwrap();
+        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
         read(&nvs, DAYS, |s| Days::from_form(s).ok_or(())).unwrap_or_default()
     }
 
@@ -20,7 +21,7 @@ impl Settings {
     }
 
     pub fn inverter_meter(&self) -> Option<Counters> {
-        let nvs = self.nvs.lock().unwrap();
+        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
         read(&nvs, METER, |s| Counters::parse(s).ok_or(()))
     }
 

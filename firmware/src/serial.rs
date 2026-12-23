@@ -75,7 +75,9 @@ impl<'d> Line<'d> {
         mut answer: impl FnMut(&[u8]) -> Result<Option<T>, String>,
     ) -> Result<T, String> {
         // What a late answer to an earlier request left is not this one's.
-        let _ = self.uart.clear_rx();
+        if let Err(error) = self.uart.clear_rx() {
+            log::warn!("serial: clearing input: {error}");
+        }
         self.uart.write(request).map_err(|e| e.to_string())?;
         let started = Instant::now();
         let mut received = Vec::new();

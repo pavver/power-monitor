@@ -10,7 +10,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, MutexGuard, OnceLock};
+use std::sync::{Arc, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use power_core::battery::Reading;
@@ -114,7 +114,9 @@ impl Bms {
 
     /// The network thread, which a join visits the battery's access point through.
     pub fn attach(&self, network: Sender<Command>) {
-        let _ = self.network.set(network);
+        if self.network.set(network).is_err() {
+            log::warn!("felicity: the network thread was attached already");
+        }
     }
 
     /// What the page shows.
@@ -249,11 +251,20 @@ impl Bms {
                     return Job::Read(saved);
                 }
                 Some(_) => {
-                    state = self.shared.changed.wait_timeout(state, due).unwrap().0;
+                    state = self
+                        .shared
+                        .changed
+                        .wait_timeout(state, due)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
                 }
                 None => {
                     state.link = Link::Off;
-                    state = self.shared.changed.wait(state).unwrap();
+                    state = self
+                        .shared
+                        .changed
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner);
                 }
             }
         }
@@ -332,7 +343,7 @@ impl Bms {
                     // A battery chosen anew starts with no failures.
                     s.join_asked.is_none() && !s.search_asked && s.failures != 0
                 })
-                .unwrap(),
+                .unwrap_or_else(PoisonError::into_inner),
         );
     }
 
@@ -369,7 +380,9 @@ impl Bms {
                 format!("не вдалося під'єднатися до точки доступу батареї ({e}): вона далеко, вимкнена або має інший пароль")
             });
             let outcome = gateway.and_then(|gateway| join_at(gateway, &serial, &home, offset));
-            let _ = done.send(outcome);
+            if let Err(error) = done.send(outcome) {
+                log::warn!("felicity join: nobody waits for the outcome: {error}");
+            }
         });
         network
             .send(Command::Visit(Visit {

@@ -5,7 +5,7 @@
 //! is said on the link is the `Driver`'s: JK's or ANT's.
 
 use std::marker::PhantomData;
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use esp32_nimble::{BLEClient, BLEDevice};
@@ -132,7 +132,7 @@ impl<D: Driver> Source for Bms<D> {
             .shared
             .changed
             .wait_timeout_while(state, limit, |s| s.radio != Radio::Parked)
-            .unwrap();
+            .unwrap_or_else(PoisonError::into_inner);
         let parked = state.radio == Radio::Parked;
         drop(state);
         if !parked {
@@ -285,7 +285,11 @@ impl<D: Driver> Bms<D> {
                 state.link = Link::Off;
                 self.shared.changed.notify_all();
                 loop {
-                    state = self.shared.changed.wait(state).unwrap();
+                    state = self
+                        .shared
+                        .changed
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner);
                 }
             }
             if state.scan_asked {
@@ -298,7 +302,11 @@ impl<D: Driver> Bms<D> {
                 return Job::Read(battery);
             }
             state.link = Link::Off;
-            state = self.shared.changed.wait(state).unwrap();
+            state = self
+                .shared
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -336,7 +344,7 @@ impl<D: Driver> Bms<D> {
                         .wait_timeout_while(state, RETRY, |s| {
                             s.radio == Radio::Running && !s.scan_asked && same()
                         })
-                        .unwrap(),
+                        .unwrap_or_else(PoisonError::into_inner),
                 );
             }
             // Another BMS chosen: `forget` has set the link for it already.
