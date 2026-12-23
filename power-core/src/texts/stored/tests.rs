@@ -41,6 +41,18 @@ fn check_template_call_cycle() {
 }
 
 #[test]
+fn a_template_may_call_only_itself_or_one_that_exists() {
+    assert!(matches!(
+        check_template("a", "{@a}", &NoTemplates),
+        Err(TextsError::Call(CallError::Cycle(_)))
+    ));
+    assert_eq!(
+        check_template("a", "{@b}", &NoTemplates),
+        Err(TextsError::Template(TemplateError::NoTemplate))
+    );
+}
+
+#[test]
 fn automation_form_round_trip() {
     let auto = Automation {
         trigger: Trigger::Step {
@@ -101,6 +113,14 @@ fn status_config_form_round_trip() {
     assert_eq!(encoded, "every=120&important=mains1%2Cbattery_soc&bottom=1");
     let decoded = status_config_from_form(&encoded).unwrap();
     assert_eq!(decoded, config);
+    let floating = StatusConfig {
+        keep_at_bottom: false,
+        ..config
+    };
+    assert_eq!(
+        status_config_from_form(&status_config_to_form(&floating)),
+        Ok(floating)
+    );
 }
 
 #[test]
@@ -136,6 +156,11 @@ fn live_form_round_trip_distinguishing_none_and_empty() {
     assert_eq!(decoded.snapshot, live.snapshot);
     assert_eq!(decoded.updated_ms, 0);
     assert!(decoded.at_bottom);
+    let floating = Live {
+        at_bottom: false,
+        ..live
+    };
+    assert!(!live_from_form(&live_to_form(&floating)).unwrap().at_bottom);
 }
 
 #[test]

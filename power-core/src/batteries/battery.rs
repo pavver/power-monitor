@@ -130,6 +130,12 @@ mod tests {
         };
         assert_eq!(r0.values()[3], ("bms_current", "0.0".into()));
         assert_eq!(r0.values()[4], ("bms_power", "0".into()));
+
+        let tiny = Reading {
+            current_ma: -30,
+            ..r0
+        };
+        assert_eq!(tiny.values()[3], ("bms_current", "0.0".into()), "no -0.0");
     }
 
     fn discharging(remaining_mah: u32, current_ma: i32) -> Reading {
@@ -188,5 +194,14 @@ mod tests {
             );
         }
         assert!(discharging(100_000, -385).runtime_ms().is_some());
+    }
+
+    #[test]
+    fn power_without_current_has_no_runtime_nor_charge_time() {
+        let r = Reading {
+            power_mw: 25_000,
+            ..discharging(100_000, 0)
+        };
+        assert_eq!((r.runtime_ms(), r.charge_time_ms()), (None, None));
     }
 }

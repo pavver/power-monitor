@@ -236,6 +236,22 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_hash_two_bytes_off_rejects_the_password() {
+        let stored = PasswordHash::new(&new_password("secret"), SALT).to_stored();
+        // The same change in two bytes: their differences cancel when XORed.
+        let mut bytes = stored.into_bytes();
+        let flip = |b: &mut u8| {
+            let nibble = char::from(*b).to_digit(16).unwrap() ^ 1;
+            *b = char::from_digit(nibble, 16).unwrap() as u8;
+        };
+        flip(&mut bytes[32 + 1 + 1]);
+        flip(&mut bytes[32 + 1 + 3]);
+        let stored = String::from_utf8(bytes).unwrap();
+        let near = PasswordHash::from_stored(&stored).unwrap();
+        assert!(!near.verify("secret"));
+    }
+
+    #[test]
     fn salt_changes_the_hash() {
         let a = PasswordHash::new(&new_password("secret"), SALT);
         let b = PasswordHash::new(&new_password("secret"), [8; 16]);
@@ -307,6 +323,11 @@ mod tests {
         assert!(sessions.is_open(Some(&b)));
         sessions.close_all();
         assert!(!sessions.is_open(Some(&b)));
+    }
+
+    #[test]
+    fn logging_out_empties_the_session_cookie_at_once() {
+        assert_eq!(expired_cookie(), "session=; Path=/; Max-Age=0");
     }
 
     #[test]

@@ -366,8 +366,8 @@ mod tests {
             linked: true,
             last_contact_ms: Some(HOUR),
         };
-        assert!(!linked.restart_due(HOUR + RESTART_AFTER_SILENCE_MS - 1));
-        assert!(linked.restart_due(HOUR + RESTART_AFTER_SILENCE_MS));
+        assert!(!linked.restart_due(HOUR + 24 * HOUR - 1));
+        assert!(linked.restart_due(HOUR + 24 * HOUR));
     }
 
     #[test]
@@ -450,6 +450,8 @@ mod tests {
             Server::parse(&format!("https://{}.com", "a".repeat(120))),
             Err(RemoteError::ServerUrl)
         );
+        let longest = format!("https://{}.com", "a".repeat(100 - 12));
+        assert_eq!(Server::parse(&longest).map(|s| s.url("")), Ok(longest));
     }
 
     #[test]
@@ -498,6 +500,18 @@ mod tests {
         assert!(changed);
         assert_eq!(Identity::from_form(&identity.to_form()), Some(identity));
         assert_eq!(Identity::from_form("id=&secret="), None);
+    }
+
+    #[test]
+    fn every_call_to_the_server_names_the_device_and_its_secret() {
+        let (identity, _) = Identity::bound([1, 2, 3, 4, 5, 6], None, &[0xAB; 16]);
+        assert_eq!(
+            identity.headers(),
+            [
+                ("x-device-id", identity.id.as_str()),
+                ("x-device-secret", identity.secret.as_str())
+            ]
+        );
     }
 
     #[test]
@@ -614,6 +628,25 @@ mod tests {
     }
 
     #[test]
+    fn a_request_name_is_letters_digits_dashes_and_underscores() {
+        let named = |rid: &str| {
+            next_answer(
+                200,
+                &format!(r#"{{"rid":"{rid}","method":"GET","path":"/"}}"#),
+            )
+            .map(|next| match next {
+                Next::Request(request) => request.rid,
+                other => panic!("{other:?}"),
+            })
+        };
+        assert_eq!(named("a-1_B"), Ok("a-1_B".to_string()));
+        assert_eq!(named(&"r".repeat(64)), Ok("r".repeat(64)));
+        for bad in ["a b", "a/b", &"r".repeat(65)] {
+            assert_eq!(named(bad), Err(RemoteError::BadAnswer), "{bad}");
+        }
+    }
+
+    #[test]
     fn only_browser_headers_go_back() {
         let headers = reply_headers(|name| match name {
             "content-type" => Some("text/html".into()),
@@ -718,14 +751,9 @@ mod tests {
     fn a_waiting_owner_brings_check_ins_closer() {
         let mut schedule = Schedule::new(true, 0);
         schedule.checked_in(Ok(CheckIn::Soon), MIN);
-        assert_eq!(
-            schedule.due(MIN),
-            Due::Sleep {
-                ms: SOON_CHECKIN_MS
-            }
-        );
-        schedule.checked_in(Ok(CheckIn::Idle), MIN + SOON_CHECKIN_MS);
-        assert_eq!(schedule.due(MIN + SOON_CHECKIN_MS), Due::Sleep { ms: HOUR });
+        assert_eq!(schedule.due(MIN), Due::Sleep { ms: 2 * MIN });
+        schedule.checked_in(Ok(CheckIn::Idle), 3 * MIN);
+        assert_eq!(schedule.due(3 * MIN), Due::Sleep { ms: HOUR });
     }
 
     #[test]
@@ -734,9 +762,9 @@ mod tests {
         schedule.connect_now(5 * MIN);
         assert_eq!(schedule.phase(), Phase::Session { last_ms: 5 * MIN });
         schedule.used(10 * MIN);
-        assert_eq!(schedule.due(10 * MIN + SESSION_IDLE_MS - 1), Due::Poll);
+        assert_eq!(schedule.due(10 * MIN + 15 * MIN - 1), Due::Poll);
         assert_eq!(
-            schedule.due(10 * MIN + SESSION_IDLE_MS),
+            schedule.due(10 * MIN + 15 * MIN),
             Due::Sleep {
                 ms: SOON_CHECKIN_MS
             }
@@ -744,7 +772,7 @@ mod tests {
         assert_eq!(
             schedule.phase(),
             Phase::Waiting {
-                at_ms: 10 * MIN + SESSION_IDLE_MS + SOON_CHECKIN_MS
+                at_ms: 10 * MIN + 15 * MIN + SOON_CHECKIN_MS
             }
         );
     }
@@ -795,6 +823,9 @@ mod tests {
                 at_ms: 4 * MIN + FIRST_CHECKIN_MS
             }
         );
+        schedule.checked_in(Ok(CheckIn::Idle), 6 * MIN);
+        schedule.set_enabled(true, 7 * MIN);
+        assert!(!schedule.starting(), "saving again is no start");
     }
 
     #[test]

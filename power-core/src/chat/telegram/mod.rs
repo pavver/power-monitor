@@ -570,6 +570,21 @@ mod tests {
     }
 
     #[test]
+    fn each_topic_keeps_its_latest_name() {
+        let json = r#"{"ok":true,"result":[
+            {"update_id": 1, "message": {"chat": {"id": -500, "title": "Будинок", "is_forum": true}, "message_thread_id": 7, "is_topic_message": true,
+                "forum_topic_created": {"name": "Світло"}}},
+            {"update_id": 2, "message": {"chat": {"id": -500, "title": "Будинок", "is_forum": true}, "message_thread_id": 9, "is_topic_message": true,
+                "forum_topic_created": {"name": "Вода"}}},
+            {"update_id": 3, "message": {"chat": {"id": -500, "title": "Будинок", "is_forum": true}, "message_thread_id": 7, "is_topic_message": true,
+                "forum_topic_edited": {"name": "Електрика"}}}
+        ]}"#;
+        let chats = read_chats(200, &mut json.as_bytes()).unwrap();
+        let titles: Vec<&str> = chats.iter().map(|chat| chat.title.as_str()).collect();
+        assert_eq!(titles, ["Будинок › Електрика", "Будинок › Вода"]);
+    }
+
+    #[test]
     fn deleted_topic_is_explained() {
         assert_eq!(
             read_reply(

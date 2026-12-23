@@ -30,6 +30,8 @@ fn framed(body: &[u8]) -> Vec<u8> {
 fn registers_come_back_big_endian() {
     let reply = framed(&[1, 3, 4, 0x14, 0xB8, 0xFF, 0xF6]);
     assert_eq!(registers(1, 2, &reply), Ok(Some(vec![5304, 0xFFF6])));
+    let three = framed(&[1, 3, 6, 0, 1, 0, 2, 0, 3]);
+    assert_eq!(registers(1, 3, &three), Ok(Some(vec![1, 2, 3])));
 }
 
 #[test]

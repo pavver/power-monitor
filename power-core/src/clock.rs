@@ -162,6 +162,7 @@ mod tests {
         assert_eq!(TimeZone::parse("<>1"), Err(ClockError::InvalidTimeZone));
         assert_eq!(TimeZone::parse("ET5"), Err(ClockError::InvalidTimeZone));
         assert_eq!(TimeZone::parse("EET*1"), Err(ClockError::InvalidTimeZone));
+        assert_eq!(TimeZone::parse("<+03>x"), Err(ClockError::InvalidTimeZone));
     }
 
     #[test]
@@ -200,6 +201,12 @@ mod tests {
         assert_eq!(days_since_1970(1970, 1, 2), 1);
         assert_eq!(days_since_1970(2025, 1, 1), 20089);
         assert_eq!(days_since_1970(2026, 11, 20), 20777);
+    }
+
+    #[test]
+    fn dates_before_1970_are_day_zero() {
+        assert_eq!(days_since_1970(1969, 12, 31), 0);
+        assert_eq!(days_since_1970(-1, 6, 1), 0);
     }
 
     #[test]

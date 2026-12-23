@@ -496,6 +496,8 @@ mod tests {
         ] {
             assert_eq!(BotToken::parse(bad), Err(SettingsError::BotToken), "{bad}");
         }
+        let dashed = "123:AAH-dqTcvCH1vGWJxfSeofSAs0K5PAL_saw";
+        assert_eq!(BotToken::parse(dashed).unwrap().as_str(), dashed);
     }
 
     #[test]

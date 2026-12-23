@@ -96,6 +96,13 @@ mod tests {
     }
 
     #[test]
+    fn recursion_is_marked_desired_only_when_the_query_asked() {
+        let mut q = query("example.com", TYPE_A, 0);
+        q[2] = 0x00;
+        assert_eq!(answer(&q, IP).unwrap()[2..4], [0x80, 0x80]);
+    }
+
+    #[test]
     fn other_query_types_get_no_answer() {
         let reply = answer(&query("example.com", 28, 0), IP).unwrap();
         let mut expected = vec![0xAB, 0xCD, 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0];

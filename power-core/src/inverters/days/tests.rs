@@ -48,6 +48,8 @@ fn a_day_watched_whole_is_reported_when_the_next_begins() {
 fn a_day_begun_late_is_not_whole() {
     let mut days = Days::default();
     days.take(wh(1_000), at(16, 14, 5));
+    assert!(!days.today.unwrap().whole);
+    assert_eq!(Days::from_form(&days.to_form()), Some(days), "kept as such");
     days.take(wh(5_000), at(17, 0, 0));
     assert_eq!(days.yesterday, None, "from 14:05 only");
 }

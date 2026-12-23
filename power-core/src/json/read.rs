@@ -402,6 +402,8 @@ mod tests {
             r#""\ud83d""#,
             "tru",
             "{} x",
+            "[1}",
+            r#"{"id":1]"#,
             "--",
         ] {
             assert_eq!(read(bad, 64), Err(Bad), "{bad}");
@@ -414,6 +416,39 @@ mod tests {
             Err(Bad)
         );
         assert!(read(&("[".repeat(MAX_DEPTH) + &"]".repeat(MAX_DEPTH)), 64).is_ok());
+    }
+
+    /// Hands out `data` a byte at a time, after failing once with `kind`.
+    struct Failing<'a> {
+        kind: Option<std::io::ErrorKind>,
+        data: &'a [u8],
+    }
+
+    impl Read for Failing<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if let Some(kind) = self.kind.take() {
+                return Err(kind.into());
+            }
+            let one = buf.len().min(1);
+            self.data.read(&mut buf[..one])
+        }
+    }
+
+    fn read_failing(kind: std::io::ErrorKind) -> Result<Value, Bad> {
+        let mut input = Failing {
+            kind: Some(kind),
+            data: br#"{"id": 1}"#,
+        };
+        Reader::new(&mut input).value(&kept, 64)
+    }
+
+    #[test]
+    fn an_interrupted_read_is_tried_again_and_a_failed_one_is_bad() {
+        assert_eq!(
+            read_failing(std::io::ErrorKind::Interrupted),
+            Ok(serde_json::json!({"id": 1}))
+        );
+        assert_eq!(read_failing(std::io::ErrorKind::ConnectionReset), Err(Bad));
     }
 
     #[test]

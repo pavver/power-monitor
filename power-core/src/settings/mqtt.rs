@@ -179,6 +179,14 @@ mod tests {
     }
 
     #[test]
+    fn mqtt_takes_a_login_up_to_its_limit() {
+        let (user, password) = ("u".repeat(64), "p".repeat(64));
+        let mqtt =
+            Mqtt::from_form(&mqtt_form(&[("user", &user), ("password", &password)])).unwrap();
+        assert_eq!((mqtt.user(), mqtt.password()), (&*user, &*password));
+    }
+
+    #[test]
     fn mqtt_rejects_a_bad_host_port_or_login() {
         for (field, value, error) in [
             ("host", "my host", SettingsError::MqttHost),

@@ -113,4 +113,14 @@ mod tests {
         };
         assert_eq!(verdict(open, PROBATION_MS), Verdict::Keep);
     }
+
+    #[test]
+    fn a_new_image_has_ten_minutes_to_show_it_can_be_reached() {
+        let away = Health {
+            linked: false,
+            ..AT_HOME
+        };
+        assert_eq!(verdict(away, 10 * 60 * 1000 - 1), Verdict::Wait);
+        assert_eq!(verdict(away, 10 * 60 * 1000), Verdict::RollBack);
+    }
 }

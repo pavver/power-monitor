@@ -148,6 +148,15 @@ mod tests {
     }
 
     #[test]
+    fn another_temperature_sensor_moves_the_battery_values_along() {
+        let mut frame = STATUS_16ZMUB.to_vec();
+        frame[8] = 3;
+        // After the 13 cells and the two sensors there were.
+        frame.splice(64..64, [0x0B, 0x00]);
+        assert_eq!(reading(&frame), reading(&STATUS_16ZMUB));
+    }
+
+    #[test]
     fn a_frame_too_short_for_its_cells_has_no_reading() {
         assert_eq!(reading(&STATUS_16ZMUB[..70]), None);
         assert_eq!(reading(&STATUS_16ZMUB[..9]), None);
@@ -170,6 +179,13 @@ mod tests {
         stream.extend_from_slice(&DEVICE_16ZMUB);
         stream.extend_from_slice(&STATUS_16ZMUB);
         assert_eq!(receive(&stream), Some(STATUS_16ZMUB.to_vec()));
+        // One push that fills the buffer to its limit still gives the frame.
+        let mut full = STATUS_16ZMUB.to_vec();
+        full.resize(MAX_BUFFER, 0);
+        assert_eq!(
+            Assembler::default().push(&full),
+            Some(STATUS_16ZMUB.to_vec())
+        );
         // Split right after its first byte.
         let mut assembler = Assembler::default();
         assert_eq!(assembler.push(&[0x00, 0x7E]), None);

@@ -580,5 +580,38 @@ mod tests {
             let mut l = Lines::new(3, kept, true);
             assert_eq!(feed(&mut l, [Present, Absent], 0, 50), vec![]);
         }
+
+        #[test]
+        fn windows_while_the_mains_is_uncertain_break_the_second_inputs_count() {
+            let mut l = Lines::new(3, ON, true);
+            feed(&mut l, [Present, Present], 0, 5);
+            assert_eq!(feed(&mut l, [Present, Absent], 500, 1), vec![]);
+            assert_eq!(feed(&mut l, [Absent, Absent], 600, 1), vec![]);
+            assert_eq!(feed(&mut l, [Present, Absent], 700, 2), vec![]);
+            assert_eq!(
+                feed(&mut l, [Present, Absent], 900, 1),
+                vec![(
+                    Line::Mains2,
+                    PowerEvent {
+                        state: Absent,
+                        at_ms: 700,
+                        before: Before::Unmeasured
+                    }
+                )]
+            );
+        }
+
+        #[test]
+        fn restarted_in_an_outage_a_second_input_not_kept_has_no_voltage_at_once() {
+            let kept = Kept {
+                mains: Some(Absent),
+                mains2: None,
+            };
+            let mut l = Lines::new(3, kept, true);
+            assert_eq!(
+                states(&feed(&mut l, [Absent, Present], 0, 1)),
+                vec![(Line::Mains2, Absent)]
+            );
+        }
     }
 }

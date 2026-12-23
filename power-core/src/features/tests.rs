@@ -56,6 +56,8 @@ fn the_full_set_takes_the_first_of_each_group() {
 fn a_list_is_read_in_catalog_order_whatever_its_own() {
     let set = Set::parse(" bms-jk, telegram ,,telegram").unwrap();
     assert_eq!(set.list(), "telegram,bms-jk");
+    let ids: Vec<&str> = set.features().map(|f| f.id).collect();
+    assert_eq!(ids, ["telegram", "bms-jk"]);
     assert!(set.has("bms-jk"));
     assert!(!set.has("mqtt"));
     assert_eq!(Set::parse("").unwrap().list(), "");
@@ -186,6 +188,15 @@ fn the_budget_needs_every_part_measured() {
     assert!(budget.fits());
     let unmeasured = Set::parse_of(&TWO_BMS, "bms-b").unwrap();
     assert_eq!(Budget::of(&unmeasured, Some(BASE)), None);
+    // The image grows by what the features and their bases cost.
+    let bms = Set::parse_of(&TWO_BMS, "bms-a").unwrap();
+    let cost = bms.cost().unwrap();
+    assert!(cost.flash_kb > 0);
+    let budget = Budget::of(&bms, Some(BASE)).unwrap();
+    assert_eq!(
+        (budget.flash_kb, budget.heap_kb),
+        (1_000 + cost.flash_kb, cost.heap_kb)
+    );
 }
 
 #[test]

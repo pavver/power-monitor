@@ -76,6 +76,7 @@ mod tests {
         outbox.delivered();
         assert_eq!(outbox.next(), Some(&event(2)));
         assert_eq!(outbox.len(), 1);
+        assert!(!outbox.is_empty());
     }
 
     #[test]

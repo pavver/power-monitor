@@ -239,6 +239,20 @@ mod tests {
     }
 
     #[test]
+    fn power_takes_the_sign_of_the_current() {
+        let mut frame = CELL_INFO_JK02_32S_V15;
+        let current = 126 + 32;
+        frame[current..current + 4].copy_from_slice(&(-31_881_i32).to_le_bytes());
+        let discharge = reading(&frame, Layout::Cells32);
+        assert_eq!(
+            (discharge.current_ma, discharge.power_mw),
+            (-31_881, -1_696_842)
+        );
+        frame[current..current + 4].copy_from_slice(&0_i32.to_le_bytes());
+        assert_eq!(reading(&frame, Layout::Cells32).power_mw, 1_696_842);
+    }
+
+    #[test]
     fn values_read_like_a_dashboard() {
         let r = measured(&DEVICE_INFO_JK02_32S_V15, &CELL_INFO_JK02_32S_V15);
         // 49.286 Ah at 53.224 V is 2.623 kWh; 31.881 A at 53.224 V is 1697 W.
@@ -271,6 +285,18 @@ mod tests {
         }
         assert_eq!(
             result,
+            Some(Frame::CellInfo(CELL_INFO_JK02_32S_V15.to_vec()))
+        );
+    }
+
+    #[test]
+    fn a_frame_in_pieces_up_to_the_buffers_size_is_read() {
+        let mut assembler = Assembler::default();
+        assert_eq!(assembler.push(&CELL_INFO_JK02_32S_V15[..100]), None);
+        let mut rest = CELL_INFO_JK02_32S_V15[100..].to_vec();
+        rest.resize(MAX_BUFFER - 100, 0);
+        assert_eq!(
+            assembler.push(&rest),
             Some(Frame::CellInfo(CELL_INFO_JK02_32S_V15.to_vec()))
         );
     }

@@ -196,6 +196,19 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_pin_lists_the_ones_that_fit() {
+        assert_eq!(
+            Pins::new(4, 27, 25),
+            Err("PIN_BATTERY: GPIO25 не має ADC1, можна 36, 39, 32, 33, 34, 35".to_string())
+        );
+        let error = Pins::new(0, 27, 34).unwrap_err();
+        assert!(
+            error.ends_with("можна 2, 4, 5, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn channels_follow_the_chip() {
         assert_eq!(
             [36, 39, 32, 33, 34, 35].map(adc1_channel),
