@@ -173,9 +173,29 @@ pub fn moved_chat(error: &str) -> Option<i64> {
     error.strip_prefix(CHAT_MOVED)?.trim().parse().ok()
 }
 
+/// Begins a refusal of the message itself: sent again, it is refused again.
+const MESSAGE_REFUSED: &str = "Telegram відхилив повідомлення:";
+
+/// Telegram's descriptions of a message it will never take, whatever the chat.
+const BAD_MESSAGE: [&str; 4] = [
+    "message text is empty",
+    "text must be non-empty",
+    "message is too long",
+    "can't parse entities",
+];
+
+/// Whether `error` refused the message itself, not the chat or the bot:
+/// waiting will not get it through, and it holds up those after it.
+pub fn message_refused(error: &str) -> bool {
+    error.starts_with(MESSAGE_REFUSED)
+}
+
 /// What Telegram's refusal means for the owner.
 pub(super) fn refusal(status: u16, description: &str) -> String {
     match status {
+        400 if BAD_MESSAGE.iter().any(|bad| description.contains(bad)) => {
+            format!("{MESSAGE_REFUSED} {description}")
+        }
         401 | 404 => "Telegram не приймає токен бота".to_string(),
         400 if description.contains("message thread not found") => {
             "Гілку форуму не знайдено — можливо, її видалено. Оберіть чат заново".to_string()

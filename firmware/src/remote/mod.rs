@@ -99,8 +99,10 @@ impl Remote {
                 crate::web::planned_restart(&settings, &status);
             });
             if let Err(error) = spawned {
+                // Short of memory, likely why it went silent: restart
+                // here, the power states not kept.
                 log::error!("remote: restart after silence: {error}");
-                restarting = false;
+                esp_idf_svc::hal::reset::restart();
             }
         })?;
         timer.every(SILENCE_LOOK)?;

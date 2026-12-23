@@ -24,7 +24,7 @@ const FRAMES: usize = 12;
 #[repr(C)]
 struct Record {
     magic: u32,
-    uptime_ms: u32,
+    uptime_s: u32,
     free_heap: u32,
     task: [u8; 16],
     reason: [u8; 48],
@@ -36,7 +36,7 @@ struct Record {
 #[link_section = ".rtc_noinit.crash"]
 static mut RECORD: Record = Record {
     magic: 0,
-    uptime_ms: 0,
+    uptime_s: 0,
     free_heap: 0,
     task: [0; 16],
     reason: [0; 48],
@@ -71,7 +71,8 @@ unsafe extern "C" fn __wrap_esp_panic_handler(info: *mut PanicInfo) {
     unsafe {
         let record = &mut *std::ptr::addr_of_mut!(RECORD);
         record.magic = 0;
-        record.uptime_ms = (esp_timer_get_time() / 1000) as u32;
+        // Seconds: milliseconds in 32 bits wrap after 49 days.
+        record.uptime_s = (esp_timer_get_time() / 1_000_000) as u32;
         record.free_heap = heap_caps_get_free_size(MALLOC_CAP_8BIT) as u32;
         copy(&mut record.task, pcTaskGetName(std::ptr::null_mut()));
         let reason = if (*info).reason.is_null() {
@@ -153,7 +154,7 @@ pub fn take() -> Option<&'static Value> {
             .map(|pc| format!("0x{pc:08x}"))
             .collect();
         Some(json!({
-            "uptime_s": record.uptime_ms / 1000,
+            "uptime_s": record.uptime_s,
             "free_heap": record.free_heap,
             "task": text(&record.task),
             "reason": text(&record.reason),

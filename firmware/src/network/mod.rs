@@ -141,8 +141,12 @@ impl Radio {
             }
         }
         // The access point comes first, on the saved network's channel, so
-        // joining that network afterwards does not move it.
-        self.start_setup_ap()
+        // joining that network afterwards does not move it. Should it fail,
+        // the station goes on and the next check tries it again.
+        if let Err(error) = self.start_setup_ap() {
+            log::error!("opening the setup access point: {error:#}");
+        }
+        Ok(())
     }
 
     /// Commands as they come; the link is checked on a fixed beat, however
@@ -322,13 +326,12 @@ impl Radio {
         let preferred = self.settings.wifi();
         let channel = radio::setup_channel(&self.seen, preferred.as_ref().map(|w| w.ssid()));
         self.wifi.stop()?;
+        if let Err(error) = self.start_mixed(preferred.as_ref(), channel) {
+            // A stopped radio would stay off: the station again.
+            self.restart_station(preferred.as_ref());
+            return Err(error);
+        }
         self.setup_ap = true;
-        self.wifi.set_configuration(&Configuration::Mixed(
-            station(preferred.as_ref())?,
-            setup_ap(channel)?,
-        ))?;
-        announce_channel_switches()?;
-        self.wifi.start()?;
         offer_portal_uri(self.wifi.wifi().ap_netif())?;
         log::info!(
             "setup access point {SETUP_SSID} on channel {channel} at {}",
@@ -340,5 +343,31 @@ impl Radio {
             self.dns_running = true;
         }
         Ok(())
+    }
+
+    /// The stopped driver started again with the station and the setup
+    /// access point on `channel`.
+    fn start_mixed(
+        &mut self,
+        preferred: Option<&WifiCredentials>,
+        channel: u8,
+    ) -> anyhow::Result<()> {
+        self.wifi.set_configuration(&Configuration::Mixed(
+            station(preferred)?,
+            setup_ap(channel)?,
+        ))?;
+        announce_channel_switches()?;
+        self.wifi.start()?;
+        Ok(())
+    }
+
+    /// The stopped driver started again with the station alone.
+    fn restart_station(&mut self, preferred: Option<&WifiCredentials>) {
+        let started = station(preferred)
+            .and_then(|sta| Ok(self.wifi.set_configuration(&Configuration::Client(sta))?))
+            .and_then(|()| Ok(self.wifi.start()?));
+        if let Err(error) = started {
+            log::error!("wifi: starting the station again: {error:#}");
+        }
     }
 }

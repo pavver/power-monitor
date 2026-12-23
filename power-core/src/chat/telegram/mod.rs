@@ -9,9 +9,29 @@ use crate::settings::{BotToken, Destination};
 mod reply;
 
 pub use reply::{
-    bot_username, delete_outcome, edit_outcome, message_id, moved_chat, read_chats, read_reply,
-    Outcome, BOT_BUSY,
+    bot_username, delete_outcome, edit_outcome, message_id, message_refused, moved_chat,
+    read_chats, read_reply, Outcome, BOT_BUSY,
 };
+
+/// The longest text Telegram takes, counted in UTF-16 units as it counts.
+pub const MAX_TEXT_CHARS: usize = 4096;
+
+/// `text` as Telegram takes it: `None` when there is nothing to say (it
+/// refuses an empty text), else cut to `MAX_TEXT_CHARS`.
+pub fn fit_text(text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let mut units = 0;
+    Some(
+        text.chars()
+            .take_while(|c| {
+                units += c.len_utf16();
+                units <= MAX_TEXT_CHARS
+            })
+            .collect(),
+    )
+}
 
 /// A chat (or a topic of a forum group) that wrote to the bot, offered as
 /// the report destination.
@@ -151,6 +171,47 @@ mod tests {
         let error = read_reply(429, &mut reply.as_slice()).unwrap_err();
         assert_eq!(moved_chat(&error), None);
         assert_eq!(moved_chat("Telegram: Bad Request"), None);
+    }
+
+    fn refused(status: u16, description: &str) -> String {
+        let reply =
+            format!(r#"{{"ok":false,"error_code":{status},"description":"{description}"}}"#);
+        read_reply(status, &mut reply.as_bytes()).unwrap_err()
+    }
+
+    #[test]
+    fn a_message_telegram_will_never_take_is_told_from_a_chat_problem() {
+        let empty = refused(400, "Bad Request: message text is empty");
+        assert!(message_refused(&empty), "{empty}");
+        assert!(message_refused(&refused(
+            400,
+            "Bad Request: message is too long"
+        )));
+        // These hold for every message: the owner fixes the chat, and they go.
+        assert!(!message_refused(&refused(
+            400,
+            "Bad Request: chat not found"
+        )));
+        assert!(!message_refused(&refused(
+            403,
+            "Forbidden: bot was blocked by the user"
+        )));
+        assert!(!message_refused(&refused(
+            429,
+            "Too Many Requests: retry after 5"
+        )));
+        assert!(!message_refused(&refused(401, "Unauthorized")));
+        assert!(!message_refused("немає зв'язку з Telegram (timeout)"));
+    }
+
+    #[test]
+    fn a_text_is_sent_as_telegram_takes_it() {
+        assert_eq!(fit_text(" \n\t "), None, "nothing to say");
+        assert_eq!(fit_text("Світло є").as_deref(), Some("Світло є"));
+        let long = "ї".repeat(MAX_TEXT_CHARS + 10);
+        let cut = fit_text(&long).unwrap();
+        assert_eq!(cut.chars().count(), MAX_TEXT_CHARS);
+        assert!(long.starts_with(&cut));
     }
 
     const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";

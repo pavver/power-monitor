@@ -68,12 +68,21 @@ use crate::status::Status;
 // `()` from `{}`, so only the explicit argument picks the fixed layout).
 esp_idf_svc::sys::esp_app_desc!(true);
 
-fn main() -> anyhow::Result<()> {
+fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     log_last_crash();
     tasks::record_panics();
+    // ESP-IDF drops what `main` returns: a failed start would leave the
+    // device idle for good, no watchdog, no panel, a new image never
+    // rolled back. A restart, its reason in the crash record, instead.
+    if let Err(error) = start() {
+        tasks::abort_with(&format!("start-up: {error:#}"));
+    }
+}
 
+/// Everything the device runs, started; the work goes on in other threads.
+fn start() -> anyhow::Result<()> {
     let peripherals = Peripherals::take()?;
     let sys_loop = EspSystemEventLoop::take()?;
     let nvs = EspDefaultNvsPartition::take()?;

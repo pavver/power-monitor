@@ -97,8 +97,15 @@ pub(super) fn spawn_dns(ip: [u8; 4]) -> anyhow::Result<()> {
     crate::tasks::spawn("dns", 4096, move || {
         let mut buf = [0u8; 512];
         loop {
-            let Ok((len, peer)) = socket.recv_from(&mut buf) else {
-                continue;
+            let (len, peer) = match socket.recv_from(&mut buf) {
+                Ok(got) => got,
+                Err(error) => {
+                    // A socket that keeps failing would spin this thread
+                    // and starve the rest of the core.
+                    log::warn!("captive dns: {error}");
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    continue;
+                }
             };
             if let Some(reply) = dns::answer(&buf[..len], ip) {
                 if let Err(error) = socket.send_to(&reply, peer) {

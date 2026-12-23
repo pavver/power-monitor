@@ -174,7 +174,12 @@ impl Messenger {
                 {
                     log::warn!("automation text: {error:?}");
                 }
-                self.outbox.push(text);
+                // Telegram refuses an empty or overlong text, and a refused
+                // one would hold up every message after it.
+                match power_core::telegram::fit_text(&text) {
+                    Some(text) => self.outbox.push(text),
+                    None => log::info!("automation text: empty, nothing sent"),
+                }
             }
             Action::UpdateStatus => self.live.want_update(),
         }
@@ -199,11 +204,20 @@ impl Messenger {
         (now_ms() >= self.retry_at_ms).then_some(bot)
     }
 
+    /// Sends the first waiting message. One Telegram refuses as such is
+    /// dropped: sent again it would be refused again, holding up the rest.
     fn send_queued(&mut self, bot: &Bot, message: &str) -> Result<(), String> {
-        telegram::send(bot, message)?;
+        let shown = match telegram::send(bot, message) {
+            Ok(_) => "останнє повідомлення доставлено".to_string(),
+            Err(error) if power_core::telegram::message_refused(&error) => {
+                log::warn!("telegram: dropping a message: {error}");
+                format!("повідомлення не надіслано: {error}")
+            }
+            Err(error) => return Err(error),
+        };
         self.outbox.delivered();
         self.status.set_pending(self.outbox.len());
-        self.status.set_telegram("останнє повідомлення доставлено");
+        self.status.set_telegram(shown);
         Ok(())
     }
 

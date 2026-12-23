@@ -5,7 +5,8 @@
 //! # Syntax
 //! - `{name}`: placeholder filled with the corresponding value (or `UNKNOWN` if missing).
 //! - `{@name}`: renders the template named `name` from a [`Library`] in place.
-//!   Templates can call other templates up to [`MAX_DEPTH`] (4) levels deep.
+//!   Templates can call other templates up to [`MAX_DEPTH`] (4) levels deep,
+//!   [`MAX_CALLS`] calls in all.
 //!   Missing templates or calls beyond [`MAX_DEPTH`] write [`UNKNOWN`].
 //!   Calls inside hidden conditional sections do not read from the library.
 //! - `{name?text}`: shows `text` when `name` has a value.
@@ -34,6 +35,11 @@ pub const MAX_CHARS: usize = 256;
 pub const MAX_BYTES: usize = 512;
 /// Maximum nesting depth for template calls (the message's own text is depth 0).
 pub const MAX_DEPTH: usize = 4;
+
+/// Calls one render makes at most, however they nest. Each reads storage,
+/// and a short text calling templates that call others multiplies: a few
+/// hundred bytes could ask for millions. Past this a call writes `UNKNOWN`.
+pub const MAX_CALLS: usize = 64;
 
 /// Shown for a placeholder whose value is missing, or a failed template call.
 pub const UNKNOWN: &str = "🤷‍♂️";
@@ -139,13 +145,29 @@ pub fn render_with(
     library: &dyn Library,
     out: &mut dyn fmt::Write,
 ) -> fmt::Result {
-    render_depth(template, values, library, 0, out)
+    let calls = Cell::new(0);
+    render_depth(
+        template,
+        values,
+        &Calls {
+            library,
+            made: &calls,
+        },
+        0,
+        out,
+    )
+}
+
+/// The library, and how many calls this render made of it.
+struct Calls<'a> {
+    library: &'a dyn Library,
+    made: &'a Cell<usize>,
 }
 
 fn render_depth(
     template: &str,
     values: &[(&str, Option<&str>)],
-    library: &dyn Library,
+    library: &Calls,
     depth: usize,
     out: &mut dyn fmt::Write,
 ) -> fmt::Result {
@@ -187,19 +209,20 @@ fn write_value(name: &str, value: Option<Option<&str>>, out: &mut dyn fmt::Write
 }
 
 /// A call `{@name}`: the template it names, rendered a level deeper, or
-/// `?` when it is too deep or there is none.
+/// `?` when it is too deep, past `MAX_CALLS`, or there is none.
 fn render_call(
     name: &str,
     values: &[(&str, Option<&str>)],
-    library: &dyn Library,
+    library: &Calls,
     depth: usize,
     out: &mut dyn fmt::Write,
 ) -> fmt::Result {
-    if depth >= MAX_DEPTH {
+    if depth >= MAX_DEPTH || library.made.get() >= MAX_CALLS {
         return out.write_str(UNKNOWN);
     }
+    library.made.set(library.made.get() + 1);
     let mut rendered = None;
-    let found = library.read(name, &mut |callee_text| {
+    let found = library.library.read(name, &mut |callee_text| {
         rendered = Some(render_depth(callee_text, values, library, depth + 1, out));
     });
     match (found, rendered) {
@@ -835,6 +858,27 @@ mod tests {
         let mut out = String::new();
         render_with("{@battery}", &values, &lib, &mut out).unwrap();
         assert_eq!(out, "80% (51.2 В)");
+    }
+
+    #[test]
+    fn a_text_fanning_out_into_calls_stops_after_max_calls() {
+        let ten = |name: &str| format!("{{@{name}}}").repeat(10);
+        let (x, y, z) = (ten("y"), ten("z"), ten("w"));
+        let lib = [
+            ("x", x.as_str()),
+            ("y", y.as_str()),
+            ("z", z.as_str()),
+            ("w", "o"),
+        ];
+        let mut out = String::new();
+        render_with("{@x}", &[], &lib, &mut out).unwrap();
+        // 1000 calls of `w` asked; each call made counts, `x`, `y`, `z` too.
+        let made = out.matches('o').count();
+        assert!(made > 0 && made < MAX_CALLS, "{made}");
+        assert!(out.contains(UNKNOWN));
+        let mut once = String::new();
+        render_with("{@x}", &[], &lib, &mut once).unwrap();
+        assert_eq!(once, out, "every render gets the whole budget");
     }
 
     #[test]

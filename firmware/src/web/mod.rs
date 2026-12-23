@@ -44,8 +44,9 @@ const FONT: &[u8] = include_bytes!("../../ui/operator-mono.woff");
 /// which the page sends as %XX, up to 12 bytes a character.
 pub(super) const MAX_FORM: usize = 2048;
 const MAX_SESSIONS: usize = 8;
-/// Slows down password guessing.
-const FAILED_LOGIN_DELAY: Duration = Duration::from_secs(1);
+/// Slows down password guessing: after a wrong password, attempts are
+/// refused this long, without holding up the server's one task.
+const FAILED_LOGIN_PAUSE_MS: u64 = 1000;
 
 type Req<'a, 'b> = Request<&'a mut EspHttpConnection<'b>>;
 
@@ -61,6 +62,8 @@ pub(super) type Reply = Result<Answer, String>;
 pub(super) struct Auth {
     settings: Arc<Settings>,
     sessions: Mutex<Sessions>,
+    /// When the last wrong password came.
+    last_failed_ms: Mutex<Option<u64>>,
 }
 
 impl Auth {
@@ -95,6 +98,7 @@ pub fn start(
     let auth = Arc::new(Auth {
         settings: settings.clone(),
         sessions: Mutex::new(Sessions::new(MAX_SESSIONS)),
+        last_failed_ms: Mutex::new(None),
     });
 
     assets(&mut server)?;
@@ -210,9 +214,14 @@ fn mock_switch(body: &str) -> Result<(usize, bool), String> {
 
 fn login(auth: &Auth, body: &str) -> Reply {
     let attempt = form::field(&form::parse(body), "password").to_string();
+    let now = crate::status::now_ms();
+    let mut last_failed = held(&auth.last_failed_ms);
+    if last_failed.is_some_and(|at| now.saturating_sub(at) < FAILED_LOGIN_PAUSE_MS) {
+        return Err("Забагато спроб, спробуйте за секунду.".to_string());
+    }
     match auth.settings.password() {
         Some(hash) if !hash.verify(&attempt) => {
-            thread::sleep(FAILED_LOGIN_DELAY);
+            *last_failed = Some(now);
             Err("Невірний пароль.".to_string())
         }
         _ => Ok(Answer {
