@@ -6,10 +6,9 @@
 //! use: the main task's locals turned to 0xa5 fill and the device crashed on
 //! its first Wi-Fi join. So each thread records its own task here instead.
 
-use std::any::Any;
 use std::ffi::CString;
 use std::io;
-use std::panic::{self, AssertUnwindSafe};
+use std::panic;
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
@@ -26,9 +25,6 @@ struct Task(TaskHandle_t);
 unsafe impl Send for Task {}
 
 /// Spawns `run` on a thread listed as `name` with `stack_size` bytes of stack.
-/// A panic that leaves `run` (one `keep_running` did not catch) would end
-/// the thread and leave its job undone for good, with the rest of the
-/// device going on half alive: it restarts the device instead.
 pub fn spawn<T: Send + 'static>(
     name: &'static str,
     stack_size: usize,
@@ -38,26 +34,30 @@ pub fn spawn<T: Send + 'static>(
         .stack_size(stack_size)
         .spawn(move || {
             let _listed = Listed::new(name, stack_size);
-            match panic::catch_unwind(AssertUnwindSafe(run)) {
-                Ok(done) => done,
-                Err(panic) => abort_after_panic(name, panic.as_ref()),
-            }
+            run()
         })
 }
 
-/// The message a panic was raised with, if it was text.
-fn panic_text(panic: &(dyn Any + Send)) -> &str {
-    panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("(no message)")
+/// The target aborts on a panic (panic-strategy abort): the whole device
+/// restarts, never just the thread, and the crash record would keep only
+/// "abort() was called". This hook aborts first, with the thread and the
+/// message, so the record (`crash`) says what went wrong.
+pub fn record_panics() {
+    panic::set_hook(Box::new(|info| {
+        let thread = current_name().unwrap_or("main");
+        abort_with(&format!("panic in {thread}: {info}"))
+    }));
 }
 
-/// Restarts through ESP-IDF's abort, so the crash record (`crash`) keeps
-/// which thread panicked and why.
-fn abort_after_panic(name: &str, panic: &(dyn Any + Send)) -> ! {
-    abort_with(&format!("panic in {name}: {}", panic_text(panic)))
+/// Our name for the running thread, if it is one of ours and the list is
+/// free (the panic may have struck while it was held).
+fn current_name() -> Option<&'static str> {
+    // SAFETY: plain query of the running task.
+    let task = Task(unsafe { xTaskGetCurrentTaskHandle() });
+    let ours = OURS.try_lock().ok()?;
+    ours.iter()
+        .find(|(_, t, _)| *t == task)
+        .map(|(name, _, _)| *name)
 }
 
 /// Restarts through ESP-IDF's abort, `why` kept in the crash record.
@@ -70,10 +70,8 @@ pub fn abort_with(why: &str) -> ! {
     unsafe { sys::esp_system_abort(details.as_ptr()) }
 }
 
-/// Runs `run` for good: a panic ends only its thread, which would leave
-/// that thread's job undone while the rest of the device goes on. After
-/// each panic `panicked` hears its message, and `run` starts again a
-/// minute later.
+/// Runs `run` for good: should it return, it starts again a minute later.
+/// (A panic restarts the device: see `record_panics`.)
 #[cfg(any(
     feature = "remote",
     feature = "bms-felicity",
@@ -81,17 +79,13 @@ pub fn abort_with(why: &str) -> ! {
     inverter,
     wired_bms
 ))]
-pub fn keep_running(mut run: impl FnMut(), mut panicked: impl FnMut(&str)) -> ! {
-    use std::time::Duration;
-
-    /// Before a thread's work starts again after a panic.
-    const AFTER_PANIC: Duration = Duration::from_secs(60);
+pub fn keep_running(mut run: impl FnMut()) -> ! {
+    /// Before a thread's work starts again after it returned.
+    const AFTER_RETURN: std::time::Duration = std::time::Duration::from_secs(60);
 
     loop {
-        if let Err(panic) = panic::catch_unwind(AssertUnwindSafe(&mut run)) {
-            panicked(panic_text(panic.as_ref()));
-        }
-        thread::sleep(AFTER_PANIC);
+        run();
+        thread::sleep(AFTER_RETURN);
     }
 }
 

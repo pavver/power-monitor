@@ -49,10 +49,7 @@ impl<T: Default + Send + 'static> Watched<T> {
         let driver = driver(Arc::new(Self::new()));
         let worker = driver.clone();
         crate::tasks::spawn(name, 6 * 1024, move || {
-            crate::tasks::keep_running(
-                || work(worker.clone()),
-                |what| log::error!("{name}: {what}"),
-            )
+            crate::tasks::keep_running(|| work(worker.clone()))
         })?;
         Ok(driver)
     }

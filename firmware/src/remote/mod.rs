@@ -77,14 +77,7 @@ impl Remote {
         let worker = remote.clone();
         // TLS handshakes need a large stack.
         crate::tasks::spawn("remote", 8 * 1024, move || {
-            crate::tasks::keep_running(
-                || worker.clone().run(),
-                |what| {
-                    worker.record(&Err(format!(
-                        "збій віддаленої підтримки ({what}), перезапуск"
-                    )))
-                },
-            )
+            crate::tasks::keep_running(|| worker.clone().run())
         })?;
         remote.watch_silence()?;
         Ok(remote)
