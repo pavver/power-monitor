@@ -16,7 +16,17 @@ use operator_ui::tokens::{Icon as IconData, dim, icons, motion};
 /// Every component the page uses: its Cargo feature (in Cargo.toml) and a
 /// class only its markup has. A component the page does not use fails the
 /// build, so its CSS never reaches the flash.
-const COMPONENTS: &[(&str, &str)] = &[("action-button", "op-btn"), ("icon-button", "op-icon-btn"), ("text-field", "op-field"), ("list-item", "op-list-row"), ("switch", "op-switch"), ("checkbox", "op-checkbox"), ("dropdown-menu", "op-dropdown"), ("linear-progress", "op-progress"), ("property-list", "op-prop-label")];
+const COMPONENTS: &[(&str, &str)] = &[
+    ("action-button", "op-btn"),
+    ("icon-button", "op-icon-btn"),
+    ("text-field", "op-field"),
+    ("list-item", "op-list-row"),
+    ("switch", "op-switch"),
+    ("checkbox", "op-checkbox"),
+    ("dropdown-menu", "op-dropdown"),
+    ("linear-progress", "op-progress"),
+    ("property-list", "op-prop-label"),
+];
 
 /// The icons the page draws, by the name its script uses.
 const ICONS: &[(&str, IconData)] = &[
@@ -115,13 +125,17 @@ fn minify(css: &str) -> String {
     let mut rest = css;
     while let Some(start) = rest.find("/*") {
         out.push_str(&rest[..start]);
-        rest = rest[start..].split_once("*/").map_or("", |(_, after)| after);
+        rest = rest[start..]
+            .split_once("*/")
+            .map_or("", |(_, after)| after);
     }
     out.push_str(rest);
     let words: Vec<&str> = out.split_whitespace().collect();
     let mut packed = words.join(" ");
     for token in ["{", "}", ";", ",", ">"] {
-        packed = packed.replace(&format!(" {token}"), token).replace(&format!("{token} "), token);
+        packed = packed
+            .replace(&format!(" {token}"), token)
+            .replace(&format!("{token} "), token);
     }
     // ": " only after a property name: selectors keep `a :hover` apart.
     packed.replace(";}", "}")
@@ -134,7 +148,9 @@ fn clean(html: &str) -> String {
     let mut rest = html.replace("<!>", "");
     while let Some(start) = rest.find("<!--") {
         out.push_str(&rest[..start]);
-        rest = rest[start..].split_once("-->").map_or(String::new(), |(_, after)| after.to_string());
+        rest = rest[start..]
+            .split_once("-->")
+            .map_or(String::new(), |(_, after)| after.to_string());
     }
     out + &rest
 }
@@ -168,14 +184,20 @@ fn check_features(manifest: &str) -> Result<(), String> {
         .and_then(|(_, rest)| rest.split_once(']'))
         .map(|(list, _)| list)
         .ok_or("Cargo.toml: no operator-ui features")?;
-    let mut enabled: Vec<&str> = list.split(',').map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()).collect();
+    let mut enabled: Vec<&str> = list
+        .split(',')
+        .map(|f| f.trim().trim_matches('"'))
+        .filter(|f| !f.is_empty())
+        .collect();
     let mut wanted: Vec<&str> = COMPONENTS.iter().map(|(feature, _)| *feature).collect();
     enabled.sort_unstable();
     wanted.sort_unstable();
     if enabled == wanted {
         Ok(())
     } else {
-        Err(format!("Cargo.toml features {enabled:?} differ from COMPONENTS {wanted:?}"))
+        Err(format!(
+            "Cargo.toml features {enabled:?} differ from COMPONENTS {wanted:?}"
+        ))
     }
 }
 
@@ -189,7 +211,9 @@ fn check_used(page_without_bundle: &str) -> Result<(), String> {
     if unused.is_empty() {
         Ok(())
     } else {
-        Err(format!("the page does not use {unused:?}: drop them from COMPONENTS and Cargo.toml"))
+        Err(format!(
+            "the page does not use {unused:?}: drop them from COMPONENTS and Cargo.toml"
+        ))
     }
 }
 
@@ -201,8 +225,12 @@ fn run() -> Result<(), String> {
     check_features(&manifest)?;
 
     let page = fs::read_to_string(&page_path).map_err(|e| e.to_string())?;
-    let (head, rest) = page.split_once(BEGIN).ok_or("index.html: no operator-ui:begin marker")?;
-    let (_, tail) = rest.split_once(END).ok_or("index.html: no operator-ui:end marker")?;
+    let (head, rest) = page
+        .split_once(BEGIN)
+        .ok_or("index.html: no operator-ui:begin marker")?;
+    let (_, tail) = rest
+        .split_once(END)
+        .ok_or("index.html: no operator-ui:end marker")?;
     check_used(&format!("{head}{tail}"))?;
 
     let fresh = format!("{head}{}{tail}", bundle());
@@ -232,7 +260,10 @@ mod tests {
 
     #[test]
     fn minify_keeps_rules_and_drops_comments() {
-        assert_eq!(minify("/* x */\n.a > .b ,\n.c {\n  color : red ;\n}\n"), ".a>.b,.c{color : red}");
+        assert_eq!(
+            minify("/* x */\n.a > .b ,\n.c {\n  color : red ;\n}\n"),
+            ".a>.b,.c{color : red}"
+        );
     }
 
     #[test]
@@ -242,14 +273,18 @@ mod tests {
 
     #[test]
     fn a_feature_outside_components_fails() {
-        let manifest = "operator-ui = { git = \"x\", features = [\n  \"action-button\",\n  \"chip\",\n] }";
+        let manifest =
+            "operator-ui = { git = \"x\", features = [\n  \"action-button\",\n  \"chip\",\n] }";
         assert!(check_features(manifest).is_err());
     }
 
     #[test]
     fn an_unused_component_fails() {
         assert!(check_used("<div class=\"x\"></div>").is_err());
-        let all: String = COMPONENTS.iter().map(|(_, class)| format!("<i class=\"{class}\"></i>")).collect();
+        let all: String = COMPONENTS
+            .iter()
+            .map(|(_, class)| format!("<i class=\"{class}\"></i>"))
+            .collect();
         assert!(check_used(&all).is_ok());
         assert!(check_used(&all.replacen(COMPONENTS[0].1, "x", 1)).is_err());
     }
