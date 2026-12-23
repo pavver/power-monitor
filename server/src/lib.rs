@@ -184,24 +184,14 @@ impl App {
         let Some(dir) = &self.0.config.data else {
             return;
         };
-        let json = serde_json::to_vec_pretty(
-            &*self
-                .0
-                .devices
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        // Never an empty file over the devices: keep the last good one.
-        let json = match json {
-            Ok(json) => json,
-            Err(error) => return eprintln!("saving devices: {error}"),
-        };
-        let temp = dir.join("devices.json.tmp");
-        if let Err(error) = std::fs::write(&temp, json)
-            .and_then(|()| std::fs::rename(&temp, dir.join("devices.json")))
-        {
-            eprintln!("saving devices: {error}");
-        }
+        let devices = self
+            .0
+            .devices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let json = serde_json::to_vec_pretty(&*devices);
+        drop(devices);
+        store(dir, "devices.json", "devices", json);
     }
 
     /// The device making this call; only a known one.
@@ -278,18 +268,10 @@ impl App {
         let Some(dir) = &self.0.config.data else {
             return;
         };
-        let json =
-            serde_json::to_vec(&*self.0.admins.lock().unwrap_or_else(PoisonError::into_inner));
-        let json = match json {
-            Ok(json) => json,
-            Err(error) => return eprintln!("saving admin sessions: {error}"),
-        };
-        let temp = dir.join("admin-sessions.json.tmp");
-        if let Err(error) = std::fs::write(&temp, json)
-            .and_then(|()| std::fs::rename(&temp, dir.join(SESSIONS_FILE)))
-        {
-            eprintln!("saving admin sessions: {error}");
-        }
+        let admins = self.0.admins.lock().unwrap_or_else(PoisonError::into_inner);
+        let json = serde_json::to_vec(&*admins);
+        drop(admins);
+        store(dir, SESSIONS_FILE, "admin sessions", json);
     }
 }
 
@@ -330,6 +312,22 @@ fn load<T: serde::de::DeserializeOwned + Default>(
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
         Err(error) => Err(format!("{}: {error}", path.display())),
+    }
+}
+
+/// Writes `json` to `name` in `dir` through a temporary file, so a crash
+/// halfway never leaves a torn file. A failure, of `json` too, is logged
+/// as saving `what`, and the last good file stays: never an empty one.
+fn store(dir: &Path, name: &str, what: &str, json: serde_json::Result<Vec<u8>>) {
+    let json = match json {
+        Ok(json) => json,
+        Err(error) => return eprintln!("saving {what}: {error}"),
+    };
+    let temp = dir.join(format!("{name}.tmp"));
+    if let Err(error) =
+        std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, dir.join(name)))
+    {
+        eprintln!("saving {what}: {error}");
     }
 }
 

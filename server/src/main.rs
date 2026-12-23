@@ -52,7 +52,7 @@ async fn main() {
         })
         .await
         .unwrap_or_else(|error| {
-            eprintln!("BIND: {error}");
+            eprintln!("serving: {error}");
             std::process::exit(1);
         });
 }
