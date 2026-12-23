@@ -222,3 +222,9 @@ fn builds_with_another_sdkconfig_get_a_folder_of_their_own() {
         "target-no-bluetooth"
     );
 }
+
+#[test]
+fn each_group_has_the_id_the_admin_page_keys_its_choice_by() {
+    let ids: Vec<&str> = Group::ALL.iter().map(|g| g.id()).collect();
+    assert_eq!(ids, ["bms", "inverter"]);
+}

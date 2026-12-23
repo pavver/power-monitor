@@ -39,37 +39,36 @@ impl<'a> Reader<'a> {
         &mut self,
         field: &mut dyn FnMut(&mut Self, &str) -> Result<(), Bad>,
     ) -> Result<(), Bad> {
-        self.expect(b'{')?;
-        self.nested(|r| {
-            if r.after_ws()? == b'}' {
-                return r.next().map(drop);
-            }
-            loop {
-                r.expect(b'"')?;
-                let key = r.string(Some(MAX_KEY))?.unwrap_or_default();
-                r.expect(b':')?;
-                field(r, &key)?;
-                match r.after_ws_next()? {
-                    b',' => continue,
-                    b'}' => return Ok(()),
-                    _ => return Err(Bad),
-                }
-            }
+        self.list(b'{', b'}', &mut |r| {
+            r.expect(b'"')?;
+            let key = r.string(Some(MAX_KEY))?.unwrap_or_default();
+            r.expect(b':')?;
+            field(r, &key)
         })
     }
 
     /// Calls `item` for each element of an array; it must read or skip it.
     pub fn array(&mut self, item: &mut dyn FnMut(&mut Self) -> Result<(), Bad>) -> Result<(), Bad> {
-        self.expect(b'[')?;
+        self.list(b'[', b']', item)
+    }
+
+    /// Reads `open`, then items separated by commas, each by `item`, up to `close`.
+    fn list(
+        &mut self,
+        open: u8,
+        close: u8,
+        item: &mut dyn FnMut(&mut Self) -> Result<(), Bad>,
+    ) -> Result<(), Bad> {
+        self.expect(open)?;
         self.nested(|r| {
-            if r.after_ws()? == b']' {
+            if r.after_ws()? == close {
                 return r.next().map(drop);
             }
             loop {
                 item(r)?;
                 match r.after_ws_next()? {
                     b',' => continue,
-                    b']' => return Ok(()),
+                    end if end == close => return Ok(()),
                     _ => return Err(Bad),
                 }
             }
@@ -80,18 +79,7 @@ impl<'a> Reader<'a> {
     /// skipped; a string longer than `max_string` bytes becomes null.
     pub fn value(&mut self, kept: &dyn Fn(&str) -> bool, max_string: usize) -> Result<Value, Bad> {
         Ok(match self.after_ws()? {
-            b'{' => {
-                let mut object = Map::new();
-                self.object(&mut |r, key| {
-                    if kept(key) {
-                        object.insert(key.to_string(), r.value(kept, max_string)?);
-                        Ok(())
-                    } else {
-                        r.skip()
-                    }
-                })?;
-                Value::Object(object)
-            }
+            b'{' => self.kept_object(kept, max_string)?,
             b'[' => {
                 let mut items = Vec::new();
                 self.array(&mut |r| r.value(kept, max_string).map(|item| items.push(item)))?;
@@ -104,6 +92,23 @@ impl<'a> Reader<'a> {
             }
             _ => self.scalar()?,
         })
+    }
+
+    /// An object with only its `kept` keys, the others skipped.
+    fn kept_object(
+        &mut self,
+        kept: &dyn Fn(&str) -> bool,
+        max_string: usize,
+    ) -> Result<Value, Bad> {
+        let mut object = Map::new();
+        self.object(&mut |r, key| {
+            if !kept(key) {
+                return r.skip();
+            }
+            object.insert(key.to_string(), r.value(kept, max_string)?);
+            Ok(())
+        })?;
+        Ok(Value::Object(object))
     }
 
     /// Reads past the next value, storing nothing.

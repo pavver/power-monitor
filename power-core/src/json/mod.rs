@@ -9,38 +9,37 @@ pub struct Escaped<'a, W: fmt::Write>(pub &'a mut W);
 
 impl<'a, W: fmt::Write> fmt::Write for Escaped<'a, W> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let bytes = s.as_bytes();
         let mut start = 0;
-        for (i, &b) in bytes.iter().enumerate() {
-            let escaped = match b {
-                b'"' => "\\\"",
-                b'\\' => "\\\\",
-                b'\n' => "\\n",
-                b'\r' => "\\r",
-                b'\t' => "\\t",
-                b if b < 0x20 => {
-                    if i > start {
-                        self.0.write_str(&s[start..i])?;
-                    }
-                    const HEX: &[u8; 16] = b"0123456789abcdef";
-                    self.0.write_str("\\u00")?;
-                    self.0.write_char(HEX[(b >> 4) as usize] as char)?;
-                    self.0.write_char(HEX[(b & 0x0f) as usize] as char)?;
-                    start = i + 1;
-                    continue;
+        for (i, &b) in s.as_bytes().iter().enumerate() {
+            if b == b'"' || b == b'\\' || b < 0x20 {
+                if i > start {
+                    self.0.write_str(&s[start..i])?;
                 }
-                _ => continue,
-            };
-            if i > start {
-                self.0.write_str(&s[start..i])?;
+                write_escape(self.0, b)?;
+                start = i + 1;
             }
-            self.0.write_str(escaped)?;
-            start = i + 1;
         }
         if start < s.len() {
             self.0.write_str(&s[start..])?;
         }
         Ok(())
+    }
+}
+
+/// `b`, a quote, a backslash or a control byte, as a JSON escape.
+fn write_escape(out: &mut impl fmt::Write, b: u8) -> fmt::Result {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    match b {
+        b'"' => out.write_str("\\\""),
+        b'\\' => out.write_str("\\\\"),
+        b'\n' => out.write_str("\\n"),
+        b'\r' => out.write_str("\\r"),
+        b'\t' => out.write_str("\\t"),
+        _ => {
+            out.write_str("\\u00")?;
+            out.write_char(HEX[usize::from(b >> 4)] as char)?;
+            out.write_char(HEX[usize::from(b & 0x0f)] as char)
+        }
     }
 }
 

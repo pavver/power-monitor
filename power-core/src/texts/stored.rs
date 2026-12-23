@@ -120,9 +120,7 @@ fn trigger_from_form(pairs: &[(String, String)]) -> Result<Trigger, TextsError> 
             minute: minute_of_day(field("at"))?,
         }),
         "every" => Ok(Trigger::Every {
-            seconds: field("every")
-                .parse()
-                .map_err(|_| TextsError::InvalidNumber(field("every").to_string()))?,
+            seconds: number(pairs, "every")?,
         }),
         on => sensor_trigger(on, pairs),
     }
@@ -130,38 +128,54 @@ fn trigger_from_form(pairs: &[(String, String)]) -> Result<Trigger, TextsError> 
 
 /// A trigger on a sensor: the `sensor` field, and the ones its kind needs.
 fn sensor_trigger(on: &str, pairs: &[(String, String)]) -> Result<Trigger, TextsError> {
-    let field = |name: &'static str| form::field(pairs, name);
-    let sensor = || match field("sensor") {
-        "" => Err(TextsError::MissingField("sensor")),
-        sensor => Ok(sensor.to_string()),
-    };
-    let number = |name: &'static str| {
-        let text = field(name);
-        text.parse::<f64>()
-            .map_err(|_| TextsError::InvalidNumber(text.to_string()))
-    };
+    let sensor = || required_sensor(pairs);
     Ok(match on {
         "change" => Trigger::Change { sensor: sensor()? },
         "becomes" => Trigger::Becomes {
             sensor: sensor()?,
-            value: field("value").to_string(),
+            value: form::field(pairs, "value").to_string(),
         },
         "step" => Trigger::Step {
             sensor: sensor()?,
-            step: number("step")?,
+            step: number(pairs, "step")?,
         },
-        "below" => Trigger::Below {
-            sensor: sensor()?,
-            threshold: number("threshold")?,
-            hysteresis: number("hysteresis")?,
-        },
-        "above" => Trigger::Above {
-            sensor: sensor()?,
-            threshold: number("threshold")?,
-            hysteresis: number("hysteresis")?,
-        },
+        "below" | "above" => {
+            let (sensor, threshold, hysteresis) = (
+                sensor()?,
+                number(pairs, "threshold")?,
+                number(pairs, "hysteresis")?,
+            );
+            if on == "below" {
+                Trigger::Below {
+                    sensor,
+                    threshold,
+                    hysteresis,
+                }
+            } else {
+                Trigger::Above {
+                    sensor,
+                    threshold,
+                    hysteresis,
+                }
+            }
+        }
         other => return Err(TextsError::UnknownTrigger(other.to_string())),
     })
+}
+
+/// The trigger's sensor, which every sensor trigger names.
+fn required_sensor(pairs: &[(String, String)]) -> Result<String, TextsError> {
+    match form::field(pairs, "sensor") {
+        "" => Err(TextsError::MissingField("sensor")),
+        sensor => Ok(sensor.to_string()),
+    }
+}
+
+/// The form's field `name` as a number.
+fn number<T: std::str::FromStr>(pairs: &[(String, String)], name: &str) -> Result<T, TextsError> {
+    let text = form::field(pairs, name);
+    text.parse()
+        .map_err(|_| TextsError::InvalidNumber(text.to_string()))
 }
 
 /// `ГГ:ХХ` as minutes since midnight.

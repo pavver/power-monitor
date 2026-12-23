@@ -51,25 +51,9 @@ impl TimeZone {
         if !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
             return Err(ClockError::InvalidTimeZone);
         }
-        let remainder = if trimmed.starts_with('<') {
-            let close = trimmed.find('>').ok_or(ClockError::InvalidTimeZone)?;
-            if close <= 1 {
-                return Err(ClockError::InvalidTimeZone);
-            }
-            &trimmed[close + 1..]
-        } else {
-            let letters = trimmed
-                .bytes()
-                .take_while(|b| b.is_ascii_alphabetic())
-                .count();
-            if letters < 3 {
-                return Err(ClockError::InvalidTimeZone);
-            }
-            &trimmed[letters..]
-        };
-        match remainder.as_bytes().first() {
-            Some(b) if b.is_ascii_digit() || *b == b'+' || *b == b'-' => {}
-            _ => return Err(ClockError::InvalidTimeZone),
+        let offset = after_name(trimmed).ok_or(ClockError::InvalidTimeZone)?;
+        if !offset.starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-') {
+            return Err(ClockError::InvalidTimeZone);
         }
         Ok(Self(trimmed.to_string()))
     }
@@ -77,6 +61,17 @@ impl TimeZone {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// What follows the zone's name (`<+03>` or three letters at least), or
+/// `None` when the name is not one.
+fn after_name(zone: &str) -> Option<&str> {
+    if let Some(quoted) = zone.strip_prefix('<') {
+        let close = quoted.find('>').filter(|&close| close > 0)?;
+        return Some(&quoted[close + 1..]);
+    }
+    let letters = zone.bytes().take_while(u8::is_ascii_alphabetic).count();
+    (letters >= 3).then(|| &zone[letters..])
 }
 
 /// Computes days since 1970-01-01 for a given Gregorian date.
