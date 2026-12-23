@@ -3,12 +3,13 @@
 //! writer: Wi-Fi — the network thread (through `Status::set_link`), the BMS
 //! — the bms thread, the server — the remote thread.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 #[cfg(bms)]
 use std::time::Duration;
 
 use power_core::startup::{Done, Plan, Step};
 
+use crate::locks::held;
 use crate::status::now_ms;
 
 /// How often a task waiting for its turn looks again.
@@ -34,12 +35,12 @@ impl Default for Startup {
 
 impl Startup {
     pub fn set_plan(&self, plan: Plan) {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).0 = plan;
+        held(&self.state).0 = plan;
     }
 
     /// The step is done now; the first time counts.
     pub fn done(&self, step: Step) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = held(&self.state);
         let slot = match step {
             Step::Wifi => &mut state.1.wifi,
             Step::Bms => &mut state.1.bms,
@@ -56,7 +57,7 @@ impl Startup {
     /// support server, a BMS driver).
     #[cfg(any(feature = "telegram", feature = "remote", bms))]
     pub fn turn(&self) -> Step {
-        let (plan, done) = *self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (plan, done) = *held(&self.state);
         power_core::startup::turn(plan, done, now_ms())
     }
 

@@ -1,7 +1,6 @@
 //! NVS storage for templates, automations, and live status message policies.
 
 use std::sync::atomic::Ordering;
-use std::sync::PoisonError;
 
 use autotext::automation::Automation;
 use autotext::library::Library;
@@ -10,7 +9,8 @@ use esp_idf_svc::nvs::{EspNvs, NvsDefault};
 use power_core::texts::error::TextsError;
 use power_core::texts::{self, Templates};
 
-use super::{current, held, read, Settings};
+use super::{current, read, Settings};
+use crate::locks::{held, reading, writing};
 
 const NAMES_KEY: &str = "#names";
 const N_KEY: &str = "n";
@@ -58,11 +58,7 @@ impl Settings {
 
     /// List of registered template names.
     pub fn templates(&self) -> Vec<String> {
-        self.templates
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .names()
-            .to_vec()
+        reading(&self.templates).names().to_vec()
     }
 
     /// Reads a template's text by name from NVS, if present.
@@ -78,10 +74,7 @@ impl Settings {
 
     /// Checks whether a template name exists.
     pub fn has_template(&self, name: &str) -> bool {
-        self.templates
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(name)
+        reading(&self.templates).contains(name)
     }
 
     /// Validates and saves a template to NVS.
@@ -89,10 +82,7 @@ impl Settings {
         if let Err(e) = texts::check_template(name, text, self) {
             return Ok(Err(e));
         }
-        let mut tmpls = self
-            .templates
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut tmpls = writing(&self.templates);
         if !tmpls.contains(name) {
             if let Err(e) = tmpls.add(name) {
                 return Ok(Err(e));
@@ -109,10 +99,7 @@ impl Settings {
 
     /// Deletes a template from NVS after checking that no other template or automation calls it.
     pub fn delete_template(&self, name: &str) -> anyhow::Result<Result<(), TextsError>> {
-        let tmpls = self
-            .templates
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let tmpls = reading(&self.templates);
         if !tmpls.contains(name) {
             return Ok(Err(TextsError::TemplateNotFound(name.to_string())));
         }
@@ -127,24 +114,21 @@ impl Settings {
             .iter()
             .map(|(n, t)| (n.as_str(), t.as_str()))
             .collect();
-        let autos = self
-            .automations
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let autos = reading(&self.automations);
         if let Err(e) = texts::check_delete_template(name, tpl_refs, &*autos) {
             return Ok(Err(e));
         }
         drop(autos);
         drop(tmpls);
 
-        let mut tmpls = self
-            .templates
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut tmpls = writing(&self.templates);
         tmpls.remove(name);
         let tpl = held(&self.tpl);
-        tpl.remove(name)?;
         tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
+        // The list of names says what exists: a text left behind is unread.
+        if let Err(error) = tpl.remove(name) {
+            log::warn!("texts: the deleted template's text stays in NVS: {error}");
+        }
         Ok(Ok(()))
     }
 
@@ -185,10 +169,7 @@ impl Settings {
         &self,
         change: impl FnOnce(&mut Vec<Automation>) -> Result<(), TextsError>,
     ) -> anyhow::Result<Result<(), TextsError>> {
-        let mut autos = self
-            .automations
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut autos = writing(&self.automations);
         let old_count = autos.len();
         if let Err(e) = change(&mut autos) {
             return Ok(Err(e));
@@ -198,8 +179,11 @@ impl Settings {
         for (i, a) in autos.iter().enumerate() {
             nvs.set_str(&format!("a{i}"), &texts::automation_to_form(a))?;
         }
+        // The count says how many are read: one left past it is unread.
         for i in autos.len()..old_count {
-            nvs.remove(&format!("a{i}"))?;
+            if let Err(error) = nvs.remove(&format!("a{i}")) {
+                log::warn!("texts: automation a{i} past the end stays in NVS: {error}");
+            }
         }
         self.auto_generation.fetch_add(1, Ordering::Relaxed);
         Ok(Ok(()))
@@ -218,10 +202,7 @@ impl Settings {
         };
         let form_str = texts::status_config_to_form(&cfg);
         self.write(STATUS_CFG, &form_str)?;
-        *self
-            .status_config
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg;
+        *writing(&self.status_config) = cfg;
         Ok(Ok(()))
     }
 

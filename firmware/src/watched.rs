@@ -1,8 +1,9 @@
 //! A driver's state, shared between its thread and the page.
 
+use crate::locks::held;
 #[cfg(any(feature = "bms-felicity", feature = "bms-probe", inverter, wired_bms))]
 use std::sync::Arc;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard};
 
 /// A driver's state, and the condition its thread and the page wait on for
 /// a change of it.
@@ -24,7 +25,7 @@ impl<T> Watched<T> {
     /// After a panic of the driver's thread the state is used as it was
     /// left: the thread starts again (`spawn`) and puts it right.
     pub fn lock(&self) -> MutexGuard<'_, T> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        held(&self.state)
     }
 
     /// Changes the state and wakes whoever waits on it.

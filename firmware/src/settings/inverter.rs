@@ -4,7 +4,8 @@
 use power_core::days::Days;
 use power_core::inverter::Counters;
 
-use super::{held, read, Settings};
+use super::{read, Settings};
+use crate::locks::held;
 
 const DAYS: &str = "inv_days";
 const METER: &str = "inv_meter";

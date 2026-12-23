@@ -19,7 +19,7 @@ mod wire;
 
 #[cfg(feature = "texts")]
 use std::sync::atomic::AtomicU32;
-use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Mutex, RwLock};
 
 #[cfg(feature = "texts")]
 use autotext::automation::Automation;
@@ -39,6 +39,7 @@ use power_core::settings::{mains2, Bot, Divider, Messages, SettingsError, WifiCr
 #[cfg(feature = "texts")]
 use power_core::texts::Templates;
 
+use crate::locks::{held, reading, writing};
 use built_in::{
     built_in_divider, built_in_pack, built_in_password, built_in_preset, BUILT_IN_MAINS2,
 };
@@ -67,13 +68,7 @@ const TZ: &str = "tz";
 /// The current value of a settings part: a reader takes the poisoned value
 /// too, as a panic elsewhere leaves the part whole (writers swap it at once).
 fn current<T: Clone>(part: &RwLock<T>) -> T {
-    part.read().unwrap_or_else(PoisonError::into_inner).clone()
-}
-
-/// The NVS handle or part behind `lock`, the poisoned one too: NVS keeps no
-/// state of ours between calls, so a panic halfway leaves nothing broken.
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(PoisonError::into_inner)
+    reading(part).clone()
 }
 
 pub struct Settings {
@@ -200,7 +195,7 @@ impl Settings {
 
     /// Runs `use_them` on the texts as they are, without copying them all.
     pub fn with_messages<T>(&self, use_them: impl FnOnce(&Messages) -> T) -> T {
-        use_them(&self.messages.read().unwrap_or_else(PoisonError::into_inner))
+        use_them(&reading(&self.messages))
     }
 
     pub fn save_wifi(&self, wifi: WifiCredentials) -> anyhow::Result<()> {
@@ -231,10 +226,7 @@ impl Settings {
         query: &str,
         value: &str,
     ) -> anyhow::Result<Result<(), SettingsError>> {
-        let mut messages = self
-            .messages
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut messages = writing(&self.messages);
         let mut updated = messages.clone();
         let (key, value) = match updated.set(query, value) {
             Ok(stored) => stored,
@@ -265,12 +257,12 @@ impl Settings {
 
     pub fn save_last_ip(&self, ip: &str) -> anyhow::Result<()> {
         self.write(LAST_IP, ip)?;
-        *self.last_ip.write().unwrap_or_else(PoisonError::into_inner) = Some(ip.to_string());
+        *writing(&self.last_ip) = Some(ip.to_string());
         Ok(())
     }
 
     pub fn divider(&self) -> Option<Divider> {
-        *self.divider.read().unwrap_or_else(PoisonError::into_inner)
+        *reading(&self.divider)
     }
 
     /// `None`: no divider fitted, the battery voltage is not read.
@@ -285,7 +277,7 @@ impl Settings {
 
     /// The pack the charge is estimated for without a BMS.
     pub fn pack(&self) -> Option<Pack> {
-        *self.pack.read().unwrap_or_else(PoisonError::into_inner)
+        *reading(&self.pack)
     }
 
     /// `None`: the charge is not estimated; kept too, so the build's pack
@@ -322,10 +314,7 @@ impl Settings {
     pub fn save_time_zone(&self, tz: TimeZone) -> anyhow::Result<()> {
         self.write(TZ, tz.as_str())?;
         crate::clock::apply(&tz);
-        *self
-            .time_zone
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = tz;
+        *writing(&self.time_zone) = tz;
         Ok(())
     }
 
@@ -388,7 +377,7 @@ impl Settings {
                 held(&self.nvs).remove(key)?;
             }
         }
-        *slot.write().unwrap_or_else(PoisonError::into_inner) = value;
+        *writing(slot) = value;
         Ok(())
     }
 }

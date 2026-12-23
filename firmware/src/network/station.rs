@@ -117,7 +117,7 @@ pub(super) fn station(saved: Option<&WifiCredentials>) -> anyhow::Result<ClientC
     Ok(saved.map(client).transpose()?.unwrap_or_else(idle))
 }
 
-pub(super) fn client(credentials: &WifiCredentials) -> anyhow::Result<ClientConfiguration> {
+fn client(credentials: &WifiCredentials) -> anyhow::Result<ClientConfiguration> {
     let auth_method = if credentials.password().is_empty() {
         AuthMethod::None
     } else {
@@ -138,7 +138,7 @@ pub(super) fn client(credentials: &WifiCredentials) -> anyhow::Result<ClientConf
 }
 
 /// `text` in a zero-padded driver field, or `None` when it does not fit.
-pub(super) fn padded<const N: usize>(text: &str) -> Option<[u8; N]> {
+fn padded<const N: usize>(text: &str) -> Option<[u8; N]> {
     let mut field = [0u8; N];
     field
         .get_mut(..text.len())?

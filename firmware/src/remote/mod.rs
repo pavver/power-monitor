@@ -34,6 +34,7 @@ const MAX_ANSWER: usize = 4096;
 const SILENCE_LOOK: Duration = Duration::from_secs(10 * 60);
 
 mod relay;
+use crate::locks::held;
 pub use relay::key as relay_key;
 use relay::serve;
 
@@ -169,7 +170,7 @@ impl Remote {
     /// A panic of the remote thread leaves `State` whole: each change of it
     /// is a single assignment.
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.shared.0.lock().unwrap_or_else(PoisonError::into_inner)
+        held(&self.shared.0)
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {

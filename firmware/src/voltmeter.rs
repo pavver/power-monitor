@@ -1,7 +1,7 @@
 //! The battery voltage through the resistor divider on the board's ADC1 pin
 //! (GPIO34 on the breadboard).
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use esp_idf_svc::hal::adc::attenuation::DB_12;
 use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
@@ -9,6 +9,7 @@ use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
 use esp_idf_svc::hal::adc::{ADC1, ADCU1};
 use power_core::adc::Pin;
 
+use crate::locks::held;
 use crate::settings::Settings;
 
 /// Conversions averaged per reading: single ones wander by tens of millivolts.
@@ -52,7 +53,7 @@ impl Voltmeter {
 
     /// One burst of conversions on the pin, or `None` when the ADC fails.
     pub fn pin(&self) -> Option<Pin> {
-        let mut channel = self.channel.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut channel = held(&self.channel);
         let mut samples = [0u16; SAMPLES];
         for sample in &mut samples {
             match channel.read() {

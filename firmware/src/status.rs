@@ -3,11 +3,12 @@
 //! The firmware description is fixed at start-up.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
 use power_core::api::{self, Firmware, Link, Mains2, Network, Power, SetupAp};
 use power_core::power::{Line, PowerState};
 
+use crate::locks::held;
 use crate::settings::Settings;
 use crate::startup::Startup;
 
@@ -203,13 +204,10 @@ impl Status {
                 remote,
                 features: &crate::features(),
             };
-            serde_json::to_string(&state).unwrap_or_default()
+            serde_json::to_string(&state).unwrap_or_else(|error| {
+                log::error!("status: the state did not serialize: {error}");
+                String::new()
+            })
         })
     }
-}
-
-/// A live value, the poisoned one too: each is replaced whole by its one
-/// writer, so a panic elsewhere never leaves it half written.
-fn held<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(PoisonError::into_inner)
 }

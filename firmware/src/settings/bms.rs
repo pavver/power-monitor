@@ -4,7 +4,8 @@
 use esp_idf_svc::nvs::{EspNvs, NvsDefault};
 use power_core::settings::Battery;
 
-use super::{current, held, read, Settings};
+use super::{current, read, Settings};
+use crate::locks::held;
 
 const BATTERY: &str = "bms";
 const BLUETOOTH_ONCE: &str = "bt_once";

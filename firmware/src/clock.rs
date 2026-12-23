@@ -1,7 +1,8 @@
 //! Wall-clock time and local time zone.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
+use crate::locks::held;
 use esp_idf_svc::sntp::EspSntp;
 use power_core::clock::{self, Local, TimeZone};
 
@@ -9,7 +10,7 @@ static SNTP: Mutex<Option<EspSntp<'static>>> = Mutex::new(None);
 
 /// Starts SNTP synchronization with default servers once Wi-Fi is up.
 pub fn start_sntp() {
-    let mut guard = SNTP.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut guard = held(&SNTP);
     if guard.is_none() {
         match EspSntp::new_default() {
             Ok(sntp) => {

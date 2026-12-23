@@ -5,7 +5,8 @@ use esp_idf_svc::nvs::{EspNvs, NvsDefault};
 use power_core::remote::{Identity, RemoteSettings};
 
 use super::built_in::{built_in_identity, built_in_remote};
-use super::{current, held, read, Settings};
+use super::{current, read, Settings};
+use crate::locks::held;
 
 const REMOTE: &str = "remote";
 const IDENTITY: &str = "remote_id";

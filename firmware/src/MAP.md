@@ -10,6 +10,7 @@ The firmware's modules: one thread per job (see tasks.rs), each with its own sta
 - `inverter/` - the inverter driver of this build and the register maps
 - `inverter_probe.rs` - the `inverter-probe` build: asks which inverter answers
 - `inverter_search.rs` - which inverter answers on the inverter line
+- `locks.rs` - locks that hand out a poisoned value too
 - `serial.rs` - a serial line: a UART joined to one chip of the board
 - `sensor.rs` - samples both optocouplers and hands each window to the detector
 - `voltmeter.rs` - the battery voltage through the divider on the ADC pin

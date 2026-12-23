@@ -7,7 +7,7 @@ mod mqtt;
 mod routes;
 
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -24,6 +24,7 @@ use power_core::settings::BotToken;
 use serde::Serialize;
 
 use crate::battery::Bms;
+use crate::locks::held;
 use crate::network::Command;
 use crate::random;
 #[cfg(feature = "remote")]
@@ -64,20 +65,12 @@ pub(super) struct Auth {
 
 impl Auth {
     fn allows(&self, cookie_header: Option<&str>) -> bool {
-        self.settings.password().is_none()
-            || self
-                .sessions
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_open(cookie_header)
+        self.settings.password().is_none() || held(&self.sessions).is_open(cookie_header)
     }
 
     /// Opens a session and returns its `Set-Cookie` value.
     fn open_session(&self) -> String {
-        self.sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .open(random())
+        held(&self.sessions).open(random())
     }
 }
 
@@ -234,8 +227,13 @@ fn token(body: &str) -> Result<BotToken, String> {
     BotToken::parse(form::field(&form::parse(body), "token")).map_err(|e| e.to_string())
 }
 
+/// `value` as JSON. Our types always serialize; should one not, the log
+/// names the cause and the page gets an empty answer it reports as failed.
 fn json_text<T: Serialize + ?Sized>(value: &T) -> String {
-    serde_json::to_string(value).unwrap_or_default()
+    serde_json::to_string(value).unwrap_or_else(|error| {
+        log::error!("web: an answer did not serialize: {error}");
+        String::new()
+    })
 }
 
 fn json<T: Serialize + ?Sized>(value: &T) -> Reply {

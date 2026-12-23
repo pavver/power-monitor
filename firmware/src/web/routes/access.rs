@@ -2,7 +2,7 @@
 //! factory reset and a firmware update.
 
 use super::*;
-use std::sync::PoisonError;
+use crate::locks::held;
 
 /// Login, the page password, the firmware and the reset.
 pub(in crate::web) fn access(
@@ -25,10 +25,7 @@ fn sessions(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
 
     let a = auth.clone();
     server.fn_handler::<anyhow::Error, _>("/api/logout", Method::Post, move |req| {
-        a.sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .close(req.header("Cookie"));
+        held(&a.sessions).close(req.header("Cookie"));
         respond(
             req,
             Ok(Answer {
@@ -49,10 +46,7 @@ fn password(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
             .save_password(Some(PasswordHash::new(&password, random())))
             .map_err(|e| e.to_string())?;
         // Everyone else has to log in with the new password; this browser stays in.
-        a.sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .close_all();
+        held(&a.sessions).close_all();
         Ok(Answer {
             body: json_text(&"saved"),
             cookie: Some(a.open_session()),
@@ -62,10 +56,7 @@ fn password(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
     let a = auth.clone();
     post(server, auth, "/api/password/off", move |_| {
         a.settings.save_password(None).map_err(|e| e.to_string())?;
-        a.sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .close_all();
+        held(&a.sessions).close_all();
         json(&"off")
     })
 }

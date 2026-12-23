@@ -15,6 +15,7 @@ mod inverter;
 mod inverter;
 #[cfg(any(feature = "inverter-probe", feature = "inverter-auto"))]
 mod inverter_search;
+mod locks;
 #[cfg(feature = "mqtt")]
 mod mqtt;
 mod network;

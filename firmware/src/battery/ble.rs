@@ -3,11 +3,12 @@
 
 use std::future::{poll_fn, Future};
 use std::pin::pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::locks::held;
 use esp32_nimble::utilities::BleUuid;
 use esp32_nimble::{BLEAddress, BLEAddressType, BLEClient, BLEDevice, BLEScan};
 use esp_idf_svc::timer::EspTaskTimerService;
@@ -193,13 +194,10 @@ async fn ask(client: &mut BLEClient, found: &Found) -> Result<Option<Kind>, Stri
         .map_err(|e| format!("не вдалося з'єднатися ({e:?})"))?;
     let received = listen(client).await?;
     for kind in bms::ask_order(found) {
-        received
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        held(&received).clear();
         write(client, &kind.probe()).await?;
         thread::sleep(REPLY);
-        if kind.answers(&received.lock().unwrap_or_else(PoisonError::into_inner)) {
+        if kind.answers(&held(&received)) {
             return Ok(Some(kind));
         }
     }
@@ -222,7 +220,7 @@ pub async fn listen(client: &mut BLEClient) -> Result<Arc<Mutex<Vec<u8>>>, Strin
     let sink = received.clone();
     notifier
         .on_notify(move |chunk| {
-            let mut bytes = sink.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut bytes = held(&sink);
             // A status frame is a few hundred bytes; more is a stream.
             if bytes.len() < 1_024 {
                 bytes.extend_from_slice(chunk);
