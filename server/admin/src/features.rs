@@ -92,7 +92,7 @@ pub fn path(list: Option<&[String]>) -> String {
     match list {
         Some(list) => format!(
             "/admin/api/features?{}",
-            api::form(&[("list", &list.join(","))])
+            power_core::form::encode(&[("list", &list.join(","))])
         ),
         None => "/admin/api/features".to_string(),
     }

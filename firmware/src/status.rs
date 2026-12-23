@@ -3,7 +3,7 @@
 //! The firmware description is fixed at start-up.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use power_core::api::{self, Firmware, Link, Mains2, Network, Power, SetupAp};
 use power_core::power::{Line, PowerState};
@@ -55,33 +55,24 @@ impl Status {
 
     /// `None`: not known, as for the second input switched off.
     pub fn set_power(&self, line: Line, seen: Option<Seen>) {
-        *self
-            .slot(line)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = seen;
+        *held(self.slot(line)) = seen;
     }
 
     /// Only the mains' is kept: the templates have no such value for the
     /// second input.
     pub fn set_lasted(&self, line: Line, lasted_ms: Option<u64>) {
         if line == Line::Mains {
-            *self
-                .mains1_was
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = lasted_ms;
+            *held(&self.mains1_was) = lasted_ms;
         }
     }
 
     #[cfg(feature = "texts")]
     pub fn mains1_was(&self) -> Option<u64> {
-        *self
-            .mains1_was
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        *held(&self.mains1_was)
     }
 
     pub fn set_input2(&self, reading: Option<PowerState>) {
-        *self.input2.lock().unwrap_or_else(PoisonError::into_inner) = reading;
+        *held(&self.input2) = reading;
     }
 
     fn slot(&self, line: Line) -> &Mutex<Option<Seen>> {
@@ -95,7 +86,7 @@ impl Status {
         if matches!(link, Link::Connected { .. }) {
             self.startup.done(power_core::startup::Step::Wifi);
         }
-        *self.link.lock().unwrap_or_else(PoisonError::into_inner) = link;
+        *held(&self.link) = link;
     }
 
     /// Asks the services to stand down for a firmware update. There is no
@@ -124,47 +115,32 @@ impl Status {
     }
 
     pub fn link(&self) -> Link {
-        self.link
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        held(&self.link).clone()
     }
 
     pub fn set_setup_ap(&self, setup_ap: Option<SetupAp>) {
-        *self.setup_ap.lock().unwrap_or_else(PoisonError::into_inner) = setup_ap;
+        *held(&self.setup_ap) = setup_ap;
     }
 
     /// Whether the setup access point is open.
     pub fn setup_ap_open(&self) -> bool {
-        self.setup_ap
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        held(&self.setup_ap).is_some()
     }
 
     pub fn set_networks(&self, networks: Vec<Network>) {
-        *self.networks.lock().unwrap_or_else(PoisonError::into_inner) = networks;
+        *held(&self.networks) = networks;
     }
 
     pub fn networks(&self) -> Vec<Network> {
-        self.networks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        held(&self.networks).clone()
     }
 
     pub fn power(&self, line: Line) -> Option<PowerState> {
-        self.slot(line)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .map(|(state, _)| state)
+        held(self.slot(line)).map(|(state, _)| state)
     }
 
     fn power_shown(&self, line: Line) -> Option<Power> {
-        let seen = *self
-            .slot(line)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let seen = *held(self.slot(line));
         seen.map(|(state, since)| {
             Power::new(state, since.map(|since| now_ms().saturating_sub(since)))
         })
@@ -172,19 +148,16 @@ impl Status {
 
     #[cfg(feature = "telegram")]
     pub fn set_telegram(&self, text: impl Into<String>) {
-        *self.telegram.lock().unwrap_or_else(PoisonError::into_inner) = text.into();
+        *held(&self.telegram) = text.into();
     }
 
     #[cfg(feature = "mqtt")]
     pub fn set_mqtt(&self, text: impl Into<String>) {
-        *self.mqtt.lock().unwrap_or_else(PoisonError::into_inner) = text.into();
+        *held(&self.mqtt) = text.into();
     }
 
     pub fn mqtt(&self) -> String {
-        self.mqtt
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        held(&self.mqtt).clone()
     }
 
     #[cfg(feature = "mqtt")]
@@ -201,18 +174,10 @@ impl Status {
     pub fn state_json(&self, settings: &Settings, remote: &serde_json::Value) -> String {
         let bot = settings.bot();
         let link = self.link();
-        let telegram = self
-            .telegram
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let telegram = held(&self.telegram).clone();
         let mqtt = self.mqtt();
         let power = self.power_shown(Line::Mains);
-        let setup_ap = self
-            .setup_ap
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let setup_ap = held(&self.setup_ap).clone();
         // Asked before the texts are locked: no other lock is taken under it.
         let (stage, password_set) = (settings.stage(), settings.password().is_some());
         let bot_built_in = settings.bot_built_in();
@@ -222,11 +187,7 @@ impl Status {
                 power,
                 mains2: settings.mains2().then(|| Mains2 {
                     power: self.power_shown(Line::Mains2),
-                    input: self
-                        .input2
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .map(|reading| reading == PowerState::Present),
+                    input: held(&self.input2).map(|reading| reading == PowerState::Present),
                 }),
                 link: &link,
                 setup_ap: setup_ap.as_ref(),
@@ -245,4 +206,10 @@ impl Status {
             serde_json::to_string(&state).unwrap_or_default()
         })
     }
+}
+
+/// A live value, the poisoned one too: each is replaced whole by its one
+/// writer, so a panic elsewhere never leaves it half written.
+fn held<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }

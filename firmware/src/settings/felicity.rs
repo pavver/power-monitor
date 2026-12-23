@@ -2,9 +2,8 @@
 
 use esp_idf_svc::nvs::{EspNvs, NvsDefault};
 use power_core::felicity::Saved;
-use std::sync::PoisonError;
 
-use super::{read, Settings};
+use super::{current, read, Settings};
 
 const FELICITY: &str = "felicity";
 
@@ -14,10 +13,7 @@ pub(super) fn load(nvs: &EspNvs<NvsDefault>) -> Option<Saved> {
 
 impl Settings {
     pub fn felicity(&self) -> Option<Saved> {
-        self.felicity
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.felicity)
     }
 
     /// `None` stops reading it.

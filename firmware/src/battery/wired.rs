@@ -339,8 +339,7 @@ impl Source for Bms {
     #[cfg(notifier)]
     fn recent_reading(&self, max_age: Duration) -> Option<Reading> {
         let state = self.shared.lock();
-        let (at, reading) = state.reading.as_ref()?;
-        (at.elapsed() <= max_age).then(|| reading.clone())
+        crate::watched::fresh(&state.reading, max_age)
     }
 
     /// A wire holds no radio and little memory: nothing to let go of.

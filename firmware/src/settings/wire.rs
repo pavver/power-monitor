@@ -2,8 +2,7 @@
 //! restart asks it at once instead of searching: the BMS line's protocol
 //! (`bms-wired-auto`) and the inverter's model (`inverter-auto`).
 
-use super::{read, Settings};
-use std::sync::PoisonError;
+use super::{held, read, Settings};
 
 #[cfg(feature = "bms-wired-auto")]
 const BMS: &str = "wire_bms";
@@ -32,7 +31,7 @@ impl Settings {
     }
 
     fn wired(&self, key: &str) -> Option<String> {
-        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
+        let nvs = held(&self.nvs);
         read(&nvs, key, |s| Ok::<_, ()>(s.to_string()))
     }
 }

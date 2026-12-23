@@ -65,3 +65,22 @@ impl<T> Watched<T> {
         Ok("scanning")
     }
 }
+
+/// The reading kept with when it was read, unless it is older than
+/// `max_age`: too old to tell what goes on now.
+#[cfg(all(
+    any(notifier, feature = "texts"),
+    any(
+        bms,
+        feature = "bms-felicity",
+        wired_bms,
+        all(inverter, not(feature = "inverter-probe"))
+    )
+))]
+pub fn fresh<T: Clone>(
+    kept: &Option<(std::time::Instant, T)>,
+    max_age: std::time::Duration,
+) -> Option<T> {
+    let (at, reading) = kept.as_ref()?;
+    (at.elapsed() <= max_age).then(|| reading.clone())
+}

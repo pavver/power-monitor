@@ -81,7 +81,7 @@ impl Status {
             return Step::Send;
         }
         let important_differs = config.important.iter().enumerate().any(|(i, key)| {
-            let curr = values.iter().find(|(k, _)| *k == key).and_then(|(_, v)| *v);
+            let curr = crate::automation::value(values, key);
             let snap = live.snapshot[i].as_deref();
             curr != snap
         });
@@ -126,13 +126,7 @@ impl Status {
         let snapshot = config
             .important
             .iter()
-            .map(|key| {
-                values
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .and_then(|(_, v)| *v)
-                    .map(ToString::to_string)
-            })
+            .map(|key| crate::automation::value(values, key).map(ToString::to_string))
             .collect();
 
         self.live = Some(Live {

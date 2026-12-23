@@ -3,9 +3,8 @@
 
 use esp_idf_svc::nvs::{EspNvs, NvsDefault};
 use power_core::settings::Battery;
-use std::sync::PoisonError;
 
-use super::{read, Settings};
+use super::{current, held, read, Settings};
 
 const BATTERY: &str = "bms";
 const BLUETOOTH_ONCE: &str = "bt_once";
@@ -18,10 +17,7 @@ pub(super) fn load(nvs: &EspNvs<NvsDefault>, preset: Option<Battery>) -> Option<
 
 impl Settings {
     pub fn battery(&self) -> Option<Battery> {
-        self.battery
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.battery)
     }
 
     /// `None` stops reading any BMS.
@@ -35,16 +31,13 @@ impl Settings {
 
     /// Keep Bluetooth at the next start even with no BMS saved, to look for one.
     pub fn ask_bluetooth_once(&self) -> anyhow::Result<()> {
-        self.nvs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_u8(BLUETOOTH_ONCE, 1)?;
+        held(&self.nvs).set_u8(BLUETOOTH_ONCE, 1)?;
         Ok(())
     }
 
     /// Whether this start was asked to keep Bluetooth; the request is used up.
     pub fn take_bluetooth_once(&self) -> anyhow::Result<bool> {
-        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
+        let nvs = held(&self.nvs);
         let asked = nvs.get_u8(BLUETOOTH_ONCE)?.is_some();
         if asked {
             nvs.remove(BLUETOOTH_ONCE)?;

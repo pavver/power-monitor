@@ -107,8 +107,7 @@ impl Inverter {
     #[cfg(any(notifier, feature = "texts"))]
     pub fn recent(&self) -> Option<Reading> {
         let state = self.shared.lock();
-        let (at, reading) = state.reading.as_ref()?;
-        (at.elapsed() <= MAX_AGE).then(|| reading.clone())
+        crate::watched::fresh(&state.reading, MAX_AGE)
     }
 
     /// The day before's energy, when it was watched whole.

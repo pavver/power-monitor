@@ -3,10 +3,9 @@
 
 use esp_idf_svc::nvs::{EspNvs, NvsDefault};
 use power_core::remote::{Identity, RemoteSettings};
-use std::sync::PoisonError;
 
 use super::built_in::{built_in_identity, built_in_remote};
-use super::{read, Settings};
+use super::{current, held, read, Settings};
 
 const REMOTE: &str = "remote";
 const IDENTITY: &str = "remote_id";
@@ -18,10 +17,7 @@ pub(super) fn load(nvs: &EspNvs<NvsDefault>) -> RemoteSettings {
 
 impl Settings {
     pub fn remote(&self) -> RemoteSettings {
-        self.remote
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.remote)
     }
 
     pub fn save_remote(&self, remote: RemoteSettings) -> anyhow::Result<()> {
@@ -35,11 +31,9 @@ impl Settings {
         if let Some(identity) = built_in_identity() {
             return Ok(identity);
         }
-        let stored = read(
-            &self.nvs.lock().unwrap_or_else(PoisonError::into_inner),
-            IDENTITY,
-            |s| Identity::from_form(s).ok_or(()),
-        );
+        let stored = read(&held(&self.nvs), IDENTITY, |s| {
+            Identity::from_form(s).ok_or(())
+        });
         let (identity, changed) = Identity::bound(crate::mac(), stored, &crate::random());
         if changed {
             self.write(IDENTITY, &identity.to_form())?;

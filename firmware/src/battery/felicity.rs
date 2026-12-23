@@ -83,8 +83,7 @@ impl Source for Bms {
     fn recent_reading(&self, max_age: Duration) -> Option<Reading> {
         self.settings.felicity()?;
         let state = self.lock();
-        let (at, reading) = state.reading.as_ref()?;
-        (at.elapsed() <= max_age).then(|| reading.clone())
+        crate::watched::fresh(&state.reading, max_age)
     }
 
     /// Nothing to let go of: no Bluetooth, and a connection lasts one exchange.

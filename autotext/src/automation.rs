@@ -179,7 +179,7 @@ pub fn validate(a: &Automation, known_value: &dyn Fn(&str) -> bool) -> Result<()
     Ok(())
 }
 
-type Values<'a, 'v> = &'a [(&'a str, Option<&'v str>)];
+pub type Values<'a, 'v> = &'a [(&'a str, Option<&'v str>)];
 
 /// What one automation remembers between ticks; each trigger uses its part.
 #[derive(Debug, Clone, Default)]
@@ -337,7 +337,8 @@ impl Engine {
     }
 }
 
-fn value<'v>(values: Values<'_, 'v>, name: &str) -> Option<&'v str> {
+/// The value named `name` among `values`; `None` when it is missing or empty.
+pub fn value<'v>(values: Values<'_, 'v>, name: &str) -> Option<&'v str> {
     values
         .iter()
         .find(|(key, _)| *key == name)

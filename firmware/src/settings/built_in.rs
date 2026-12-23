@@ -74,10 +74,7 @@ const BUILT_IN: [(&str, Option<&str>); 13] = built_in_vars!(
 );
 
 fn built_in(name: &str) -> Option<&'static str> {
-    BUILT_IN
-        .iter()
-        .find(|(built, _)| *built == name)
-        .and_then(|(_, value)| *value)
+    autotext::automation::value(&BUILT_IN, name)
 }
 
 /// The page password the build brings, hashed by the build script.

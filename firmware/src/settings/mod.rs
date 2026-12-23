@@ -19,7 +19,7 @@ mod wire;
 
 #[cfg(feature = "texts")]
 use std::sync::atomic::AtomicU32;
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 
 #[cfg(feature = "texts")]
 use autotext::automation::Automation;
@@ -63,6 +63,18 @@ const MQTT: &str = "mqtt";
 const DIVIDER: &str = "divider";
 const PACK: &str = "pack";
 const TZ: &str = "tz";
+
+/// The current value of a settings part: a reader takes the poisoned value
+/// too, as a panic elsewhere leaves the part whole (writers swap it at once).
+fn current<T: Clone>(part: &RwLock<T>) -> T {
+    part.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// The NVS handle or part behind `lock`, the poisoned one too: NVS keeps no
+/// state of ours between calls, so a panic halfway leaves nothing broken.
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub struct Settings {
     pub(super) nvs: Mutex<EspNvs<NvsDefault>>,
@@ -172,17 +184,11 @@ impl Settings {
     }
 
     pub fn wifi(&self) -> Option<WifiCredentials> {
-        self.wifi
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.wifi)
     }
 
     pub fn bot(&self) -> Option<Bot> {
-        self.bot
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.bot)
     }
 
     /// How far the setup has got.
@@ -214,12 +220,7 @@ impl Settings {
 
     /// The build's bot's chat while an own bot is stored over it.
     pub fn bot_built_in(&self) -> Option<i64> {
-        let own = read(
-            &self.nvs.lock().unwrap_or_else(PoisonError::into_inner),
-            BOT,
-            Bot::from_form,
-        )
-        .is_some();
+        let own = read(&held(&self.nvs), BOT, Bot::from_form).is_some();
         let built_in = own.then(built_in_preset).and_then(|preset| preset.bot);
         built_in.map(|bot| bot.destination().chat_id)
     }
@@ -239,19 +240,13 @@ impl Settings {
             Ok(stored) => stored,
             Err(e) => return Ok(Err(e)),
         };
-        self.texts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_str(key, &value)?;
+        held(&self.texts).set_str(key, &value)?;
         *messages = updated;
         Ok(Ok(()))
     }
 
     pub fn password(&self) -> Option<PasswordHash> {
-        self.password
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.password)
     }
 
     /// `None` opens the page to everyone again, a built-in password too.
@@ -265,10 +260,7 @@ impl Settings {
     }
 
     pub fn last_ip(&self) -> Option<String> {
-        self.last_ip
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.last_ip)
     }
 
     pub fn save_last_ip(&self, ip: &str) -> anyhow::Result<()> {
@@ -315,10 +307,7 @@ impl Settings {
     /// The MQTT broker for Home Assistant, switched off until saved.
     #[cfg(feature = "mqtt")]
     pub fn mqtt(&self) -> Mqtt {
-        self.mqtt
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.mqtt)
     }
 
     #[cfg(feature = "mqtt")]
@@ -327,10 +316,7 @@ impl Settings {
     }
 
     pub fn time_zone(&self) -> TimeZone {
-        self.time_zone
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        current(&self.time_zone)
     }
 
     pub fn save_time_zone(&self, tz: TimeZone) -> anyhow::Result<()> {
@@ -345,9 +331,7 @@ impl Settings {
 
     /// Quick start-ups in a row before this one (see power_core::reset).
     pub fn quick_boots(&self) -> u32 {
-        self.nvs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        held(&self.nvs)
             .get_u32(QUICK_BOOTS)
             .ok()
             .flatten()
@@ -355,25 +339,19 @@ impl Settings {
     }
 
     pub fn set_quick_boots(&self, count: u32) -> anyhow::Result<()> {
-        self.nvs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_u32(QUICK_BOOTS, count)?;
+        held(&self.nvs).set_u32(QUICK_BOOTS, count)?;
         Ok(())
     }
 
     /// The state of `line` seen just before a planned restart, for the next start.
     pub fn keep_power_for_restart(&self, line: Line, state: PowerState) -> anyhow::Result<()> {
-        self.nvs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_u8(resume_key(line), state.to_stored())?;
+        held(&self.nvs).set_u8(resume_key(line), state.to_stored())?;
         Ok(())
     }
 
     /// The state of `line` kept by a planned restart, if any; it is used up.
     pub fn take_kept_power(&self, line: Line) -> anyhow::Result<Option<PowerState>> {
-        let nvs = self.nvs.lock().unwrap_or_else(PoisonError::into_inner);
+        let nvs = held(&self.nvs);
         let kept = nvs.get_u8(resume_key(line))?;
         if kept.is_some() {
             nvs.remove(resume_key(line))?;
@@ -383,30 +361,15 @@ impl Settings {
 
     /// Wipes everything this device stored; takes effect after a restart.
     pub fn factory_reset(&self) -> anyhow::Result<()> {
-        self.nvs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .erase_all()?;
-        self.texts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .erase_all()?;
-        self.tpl
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .erase_all()?;
-        self.auto
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .erase_all()?;
+        held(&self.nvs).erase_all()?;
+        held(&self.texts).erase_all()?;
+        held(&self.tpl).erase_all()?;
+        held(&self.auto).erase_all()?;
         Ok(())
     }
 
     pub(super) fn write(&self, key: &str, value: &str) -> anyhow::Result<()> {
-        self.nvs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_str(key, value)?;
+        held(&self.nvs).set_str(key, value)?;
         Ok(())
     }
 
@@ -422,10 +385,7 @@ impl Settings {
         match stored {
             Some(stored) => self.write(key, &stored)?,
             None => {
-                self.nvs
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(key)?;
+                held(&self.nvs).remove(key)?;
             }
         }
         *slot.write().unwrap_or_else(PoisonError::into_inner) = value;
