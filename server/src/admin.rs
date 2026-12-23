@@ -274,21 +274,14 @@ async fn set_waiting(
     if !app.is_admin(&headers) {
         return login_first();
     }
-    match app
-        .0
-        .devices
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_mut(&id)
-    {
-        Some(device) => {
-            device.waiting = form.on == "1";
-            // Nobody waits any more, so the session asked for is not wanted either.
-            device.want_session &= device.waiting;
-        }
-        None => return unknown_device(),
+    let changed = app.edit_device(&id, |device| {
+        device.waiting = form.on == "1";
+        // Nobody waits any more, so the session asked for is not wanted either.
+        device.want_session &= device.waiting;
+    });
+    if !changed {
+        return unknown_device();
     }
-    app.save();
     ok()
 }
 
@@ -302,17 +295,9 @@ async fn open_panel(
         return login_first();
     }
     let online = app.link(&id).online();
-    match app
-        .0
-        .devices
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_mut(&id)
-    {
-        Some(device) => device.want_session |= !online,
-        None => return unknown_device(),
+    if !app.edit_device(&id, |device| device.want_session |= !online) {
+        return unknown_device();
     }
-    app.save();
     let pick = format!("{DEVICE_COOKIE}={id}; Path=/; HttpOnly; Secure; SameSite=Lax");
     (
         [(header::SET_COOKIE, pick)],
@@ -329,18 +314,10 @@ async fn end_session(
     if !app.is_admin(&headers) {
         return login_first();
     }
-    match app
-        .0
-        .devices
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_mut(&id)
-    {
-        Some(device) => device.want_session = false,
-        None => return unknown_device(),
+    if !app.edit_device(&id, |device| device.want_session = false) {
+        return unknown_device();
     }
     app.link(&id).end();
-    app.save();
     ok()
 }
 

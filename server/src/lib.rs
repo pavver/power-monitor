@@ -180,6 +180,23 @@ impl App {
             .clone()
     }
 
+    /// Changes the device `id` and saves the devices; `false` when there is
+    /// no such device.
+    pub(crate) fn edit_device(&self, id: &str, change: impl FnOnce(&mut Device)) -> bool {
+        let mut devices = self
+            .0
+            .devices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(device) = devices.get_mut(id) else {
+            return false;
+        };
+        change(device);
+        drop(devices);
+        self.save();
+        true
+    }
+
     fn save(&self) {
         let Some(dir) = &self.0.config.data else {
             return;

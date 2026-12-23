@@ -190,12 +190,7 @@ impl Bms {
     /// What the page shows.
     pub fn view(&self) -> serde_json::Value {
         let state = self.shared.lock();
-        let reading = state.reading.as_ref().map(|(at, reading)| {
-            serde_json::json!({
-                "age_s": at.elapsed().as_secs(),
-                "values": reading.values().into_iter().collect::<std::collections::BTreeMap<_, _>>(),
-            })
-        });
+        let reading = super::reading_view(&state.reading);
         let battery = state.protocol.filter(|_| !state.searching).map(|protocol| {
             let place = match state.found.address {
                 Some(address) => format!("{}, адреса {address}", protocol.chip.name),

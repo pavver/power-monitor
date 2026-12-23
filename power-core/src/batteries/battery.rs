@@ -37,6 +37,26 @@ pub const VARIABLES: [&str; 5] = [
 const IDLE_MW: u32 = 20_000;
 
 impl Reading {
+    /// A reading from a BMS that gives the charge in percent of the full
+    /// capacity: what is left and the power follow from them. `None` when
+    /// they do not fit the reading's units.
+    pub fn from_percent(
+        voltage_mv: u32,
+        current_ma: i32,
+        soc: u8,
+        capacity_mah: u32,
+    ) -> Option<Self> {
+        let power_mw = i64::from(voltage_mv) * i64::from(current_ma) / 1000;
+        Some(Self {
+            voltage_mv,
+            soc,
+            remaining_mah: u32::try_from(u64::from(capacity_mah) * u64::from(soc) / 100).ok()?,
+            capacity_mah,
+            current_ma,
+            power_mw: i32::try_from(power_mw).ok()?,
+        })
+    }
+
     /// How long what is left lasts at the current draw; `None` unless the
     /// battery is discharging.
     pub fn runtime_ms(&self) -> Option<u64> {

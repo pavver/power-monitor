@@ -145,3 +145,16 @@ impl Source for NoBms {
 
     fn stand_down(&self, _: Duration) {}
 }
+
+/// The last reading for the page: its age and its values by name.
+#[cfg(any(bms, feature = "bms-felicity", wired_bms))]
+fn reading_view(
+    kept: &Option<(std::time::Instant, power_core::battery::Reading)>,
+) -> Option<serde_json::Value> {
+    kept.as_ref().map(|(at, reading)| {
+        serde_json::json!({
+            "age_s": at.elapsed().as_secs(),
+            "values": reading.values().into_iter().collect::<std::collections::BTreeMap<_, _>>(),
+        })
+    })
+}

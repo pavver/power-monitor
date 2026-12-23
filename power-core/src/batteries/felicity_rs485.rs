@@ -68,15 +68,7 @@ pub fn reading(registers: &[u16]) -> Option<Reading> {
     };
     let soc = u8::try_from(at(51)?).ok().filter(|&soc| soc <= 100)?;
     let capacity_mah = u32::from(at(52)?) << 16 | u32::from(at(53)?);
-    let power_mw = i64::from(voltage_mv) * i64::from(current_ma) / 1000;
-    Some(Reading {
-        voltage_mv,
-        soc,
-        remaining_mah: u32::try_from(u64::from(capacity_mah) * u64::from(soc) / 100).ok()?,
-        capacity_mah,
-        current_ma,
-        power_mw: i32::try_from(power_mw).ok()?,
-    })
+    Reading::from_percent(voltage_mv, current_ma, soc, capacity_mah)
 }
 
 #[cfg(test)]

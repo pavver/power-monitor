@@ -178,12 +178,7 @@ impl<D: Driver> Bms<D> {
     pub fn view(&self) -> serde_json::Value {
         let battery = self.settings.battery();
         let state = self.lock();
-        let reading = state.reading.as_ref().map(|(at, reading)| {
-            serde_json::json!({
-                "age_s": at.elapsed().as_secs(),
-                "values": reading.values().into_iter().collect::<std::collections::BTreeMap<_, _>>(),
-            })
-        });
+        let reading = super::reading_view(&state.reading);
         serde_json::json!({
             "battery": battery.map(|b| serde_json::json!({ "name": b.name, "address": b.address_text() })),
             "bluetooth": self.bluetooth,
