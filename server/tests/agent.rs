@@ -66,8 +66,13 @@ fn device(method: &str, uri: &str, body: impl Into<Body>) -> Request<Body> {
 #[tokio::test]
 async fn the_agents_door_needs_no_login_and_the_public_one_still_does() {
     let app = app();
-    let (status, _) = call(app.clone().router(), get("/admin/api/devices", "")).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let journal = format!("/admin/api/devices/{ID}/journal");
+    for uri in ["/admin/api/devices", "/admin/api/features", &journal] {
+        let (status, _) = call(app.clone().router(), get(uri, "")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+        let (status, _) = call(app.clone().agent_router(None), get(uri, "")).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+    }
 
     let (status, body) = call(
         app.clone().agent_router(None),
