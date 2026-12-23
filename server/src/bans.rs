@@ -109,4 +109,14 @@ mod tests {
         bans.attempt("198.51.100.1", BAN_S);
         assert!(bans.0.is_empty());
     }
+
+    #[test]
+    fn a_ban_lasts_five_minutes() {
+        let mut bans = Bans::default();
+        failing(&mut bans, 3, 0);
+        assert!(bans.attempt(IP, 299));
+        let mut later = Bans::default();
+        failing(&mut later, 3, 0);
+        assert!(!later.attempt(IP, 300));
+    }
 }

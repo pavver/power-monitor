@@ -408,3 +408,15 @@ fn logged_in(mut request: axum::extract::Request, login: &str) -> axum::extract:
     }
     request
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_tells_only_equal_strings() {
+        assert!(same("ab", "ab"));
+        assert!(!same("ab", "ba"), "differences must not cancel out");
+        assert!(!same("ab", "abc"));
+    }
+}

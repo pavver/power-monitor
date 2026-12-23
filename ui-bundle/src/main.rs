@@ -217,6 +217,18 @@ fn check_used(page_without_bundle: &str) -> Result<(), String> {
     }
 }
 
+/// `page` with its bundle part made anew; the page must use every component.
+fn with_fresh_bundle(page: &str) -> Result<String, String> {
+    let (head, rest) = page
+        .split_once(BEGIN)
+        .ok_or("index.html: no operator-ui:begin marker")?;
+    let (_, tail) = rest
+        .split_once(END)
+        .ok_or("index.html: no operator-ui:end marker")?;
+    check_used(&format!("{head}{tail}"))?;
+    Ok(format!("{head}{}{tail}", bundle()?))
+}
+
 fn run() -> Result<(), String> {
     any_spawner::Executor::init_futures_executor().map_err(|e| e.to_string())?;
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -225,15 +237,7 @@ fn run() -> Result<(), String> {
     check_features(&manifest)?;
 
     let page = fs::read_to_string(&page_path).map_err(|e| e.to_string())?;
-    let (head, rest) = page
-        .split_once(BEGIN)
-        .ok_or("index.html: no operator-ui:begin marker")?;
-    let (_, tail) = rest
-        .split_once(END)
-        .ok_or("index.html: no operator-ui:end marker")?;
-    check_used(&format!("{head}{tail}"))?;
-
-    let fresh = format!("{head}{}{tail}", bundle()?);
+    let fresh = with_fresh_bundle(&page)?;
     if std::env::args().any(|a| a == "--check") {
         if fresh != page {
             return Err("firmware/ui/index.html is out of date: cargo run --manifest-path ui-bundle/Cargo.toml".into());
@@ -287,5 +291,20 @@ mod tests {
             .collect();
         assert!(check_used(&all).is_ok());
         assert!(check_used(&all.replacen(COMPONENTS[0].1, "x", 1)).is_err());
+    }
+
+    #[test]
+    fn the_crates_own_features_are_the_components() {
+        assert_eq!(check_features(include_str!("../Cargo.toml")), Ok(()));
+    }
+
+    #[test]
+    fn the_page_in_the_repo_carries_the_bundle_built_now() {
+        any_spawner::Executor::init_futures_executor().unwrap();
+        let page = include_str!("../../firmware/ui/index.html");
+        let fresh = with_fresh_bundle(page).unwrap();
+        assert!(fresh.contains("<template id=\"op-action-button\">"));
+        assert!(fresh.contains(".op-btn"));
+        assert_eq!(fresh, page, "run ui-bundle to bring index.html up to date");
     }
 }

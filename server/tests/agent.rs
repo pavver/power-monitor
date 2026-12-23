@@ -92,6 +92,12 @@ async fn an_agent_reaches_a_devices_panel_through_its_door() {
         .unwrap();
     let (status, _) = call(app.clone().agent_router(None), open).await;
     assert_eq!(status, StatusCode::OK);
+    let waiting = Request::post(format!("/admin/devices/{ID}/waiting"))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("on=1"))
+        .unwrap();
+    let (status, body) = call(app.clone().agent_router(None), waiting).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"{}"[..]));
     call(
         app.clone().router(),
         device("POST", "/device/checkin", "version=1"),

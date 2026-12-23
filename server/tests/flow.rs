@@ -1367,6 +1367,15 @@ fn a_devices_file_it_cannot_read_stops_the_start_and_stays_as_it_was() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
 }
 
+#[test]
+fn no_devices_file_is_no_devices_and_one_it_cannot_open_stops_the_start() {
+    let dir = data_dir();
+    std::fs::remove_file(dir.join("devices.json")).unwrap();
+    assert!(App::new(config(dir.clone())).is_ok(), "a first start");
+    std::fs::create_dir(dir.join("devices.json")).unwrap();
+    assert!(App::new(config(dir)).is_err());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_read_nobody_waits_for_is_not_joined_by_the_next_browser() {
     let app = app();
