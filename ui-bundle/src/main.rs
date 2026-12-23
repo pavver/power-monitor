@@ -109,14 +109,14 @@ fn templates() -> Vec<(&'static str, String)> {
     ]
 }
 
-fn stylesheet() -> String {
+fn stylesheet() -> Result<String, String> {
     let root = view! { <ThemeRoot><span></span></ThemeRoot> }.to_html();
     let css = root
         .split_once("<style>")
         .and_then(|(_, rest)| rest.split_once("</style>"))
         .map(|(css, _)| css)
-        .expect("ThemeRoot renders its stylesheet");
-    minify(css)
+        .ok_or("ThemeRoot rendered no stylesheet")?;
+    Ok(minify(css))
 }
 
 /// Drops comments and the whitespace CSS does not need.
@@ -155,8 +155,8 @@ fn clean(html: &str) -> String {
     out + &rest
 }
 
-fn bundle() -> String {
-    let mut out = format!("{BEGIN}\n<style>{}</style>\n", stylesheet());
+fn bundle() -> Result<String, String> {
+    let mut out = format!("{BEGIN}\n<style>{}</style>\n", stylesheet()?);
     for (name, html) in templates() {
         out += &format!("<template id=\"op-{name}\">{}</template>\n", clean(&html));
     }
@@ -173,7 +173,7 @@ fn bundle() -> String {
         motion::LOCAL_FLASH_TAIL_MS,
         motion::PENDING_INDICATOR_DELAY_MS,
     );
-    out
+    Ok(out)
 }
 
 /// The features Cargo.toml turns on must be COMPONENTS, no more, no less.
@@ -233,7 +233,7 @@ fn run() -> Result<(), String> {
         .ok_or("index.html: no operator-ui:end marker")?;
     check_used(&format!("{head}{tail}"))?;
 
-    let fresh = format!("{head}{}{tail}", bundle());
+    let fresh = format!("{head}{}{tail}", bundle()?);
     if std::env::args().any(|a| a == "--check") {
         if fresh != page {
             return Err("firmware/ui/index.html is out of date: cargo run --manifest-path ui-bundle/Cargo.toml".into());

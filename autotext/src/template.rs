@@ -234,8 +234,11 @@ fn write_text(mut text: &str, out: &mut dyn fmt::Write) -> fmt::Result {
 /// stay as written.
 pub fn render(template: &str, values: &[(&str, Option<&str>)]) -> String {
     let mut out = String::with_capacity(template.len());
-    let _ = render_to(template, values, &mut out);
-    out
+    // Only the writer can fail, and a String takes every write.
+    match render_to(template, values, &mut out) {
+        Ok(()) => out,
+        Err(fmt::Error) => String::new(),
+    }
 }
 
 /// Whether any placeholder or section in `template`, or in any template it calls via `library`,

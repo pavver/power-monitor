@@ -52,11 +52,9 @@ pub fn check_image(header: &[u8], size: usize, slot_size: usize) -> Result<Image
     if header.len() < HEADER_LEN || header[0] != IMAGE_MAGIC {
         return Err(ImageError::NotAnImage);
     }
-    let desc_magic = u32::from_le_bytes(
-        header[APP_DESC_OFFSET..APP_DESC_OFFSET + 4]
-            .try_into()
-            .unwrap(),
-    );
+    let at = APP_DESC_OFFSET;
+    let desc_magic =
+        u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
     if desc_magic != APP_DESC_MAGIC {
         return Err(ImageError::NotAnImage);
     }

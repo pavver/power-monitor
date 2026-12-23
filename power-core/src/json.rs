@@ -23,17 +23,9 @@ impl<'a, W: fmt::Write> fmt::Write for Escaped<'a, W> {
                         self.0.write_str(&s[start..i])?;
                     }
                     const HEX: &[u8; 16] = b"0123456789abcdef";
-                    let escape = [
-                        b'\\',
-                        b'u',
-                        b'0',
-                        b'0',
-                        HEX[(b >> 4) as usize],
-                        HEX[(b & 0x0f) as usize],
-                    ];
-                    // SAFETY: All bytes in escape are ASCII, valid UTF-8.
-                    let escape_str = std::str::from_utf8(&escape).unwrap();
-                    self.0.write_str(escape_str)?;
+                    self.0.write_str("\\u00")?;
+                    self.0.write_char(HEX[(b >> 4) as usize] as char)?;
+                    self.0.write_char(HEX[(b & 0x0f) as usize] as char)?;
                     start = i + 1;
                     continue;
                 }

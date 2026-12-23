@@ -31,14 +31,17 @@ impl fmt::Display for Error {
     }
 }
 
+/// Modbus writes at most 123 registers in one request.
+const MAX_WRITE: usize = 123;
+
 /// The request that writes `values` to the registers of `unit` from
-/// `start`.
-pub fn write_registers(unit: u8, start: u16, values: &[u16]) -> Vec<u8> {
-    let count = u16::try_from(values.len()).expect("a few registers");
+/// `start`. A request for more than `MAX_WRITE` registers does not build.
+pub fn write_registers<const N: usize>(unit: u8, start: u16, values: &[u16; N]) -> Vec<u8> {
+    const { assert!(N <= MAX_WRITE, "too many registers for one request") };
     let mut frame = vec![unit, WRITE_MULTIPLE];
     frame.extend_from_slice(&start.to_be_bytes());
-    frame.extend_from_slice(&count.to_be_bytes());
-    frame.push(u8::try_from(values.len() * 2).expect("a few registers"));
+    frame.extend_from_slice(&(N as u16).to_be_bytes());
+    frame.push((N * 2) as u8);
     frame.extend(values.iter().flat_map(|value| value.to_be_bytes()));
     frame.extend_from_slice(&crc(&frame).to_le_bytes());
     frame

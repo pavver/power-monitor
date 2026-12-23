@@ -125,14 +125,14 @@ fn check_calls_inner(
         }
 
         let mut err = None;
-        let _ = if !root_name.is_empty() && called == root_name {
+        if !root_name.is_empty() && called == root_name {
             err = check_calls_inner(root_name, text, library, chain).err();
-            true
         } else {
+            // A template the library does not have has no calls to check.
             library.read(called, &mut |callee_text| {
                 err = check_calls_inner(root_name, callee_text, library, chain).err();
-            })
-        };
+            });
+        }
 
         chain.pop();
 
