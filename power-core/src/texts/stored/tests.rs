@@ -135,7 +135,7 @@ fn live_form_round_trip_distinguishing_none_and_empty() {
     assert_eq!(decoded.message_id, 123456789);
     assert_eq!(decoded.snapshot, live.snapshot);
     assert_eq!(decoded.updated_ms, 0);
-    assert_eq!(decoded.at_bottom, true);
+    assert!(decoded.at_bottom);
 }
 
 #[test]

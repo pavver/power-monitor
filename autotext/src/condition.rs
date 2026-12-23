@@ -57,8 +57,11 @@ pub fn parse(text: &str) -> Result<Condition<'_>, TemplateError> {
     })
 }
 
+/// Makes a comparison's test from its operand.
+type MakeTest = for<'a> fn(&'a str) -> Result<Test<'a>, TemplateError>;
+
 /// The comparisons, longest sign first: `<=` before `<`.
-const TESTS: [(&str, for<'a> fn(&'a str) -> Result<Test<'a>, TemplateError>); 6] = [
+const TESTS: [(&str, MakeTest); 6] = [
     ("!=", |rhs| Ok(Test::Ne(rhs))),
     ("<=", |rhs| Ok(Test::Le(parse_number(rhs)?))),
     (">=", |rhs| Ok(Test::Ge(parse_number(rhs)?))),

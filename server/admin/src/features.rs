@@ -244,7 +244,7 @@ mod tests {
         let (features, said) = answer(Reply::Ok(json!({"features": [
             {"id": "mqtt", "title": "MQTT", "group": null}
         ], "budget": null})));
-        assert_eq!(features.unwrap()[0].id, "mqtt");
+        assert_eq!(features.map(|f| f[0].id.clone()), Some("mqtt".to_string()));
         assert_eq!(said.0, Tone::Info);
         assert_eq!(
             answer(Reply::Login),

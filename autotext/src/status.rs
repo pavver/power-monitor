@@ -193,7 +193,7 @@ mod tests {
         status.sent(42, 1000, &config, &[("mains", Some("1"))]);
         assert!(status.live().is_some());
         assert_eq!(status.live().unwrap().message_id, 42);
-        assert_eq!(status.live().unwrap().at_bottom, true);
+        assert!(status.live().unwrap().at_bottom);
 
         // Before interval expires -> Wait
         assert_eq!(
@@ -261,7 +261,7 @@ mod tests {
         status.sent(42, 1000, &config, &[("mains", Some("on"))]);
 
         status.other_sent();
-        assert_eq!(status.live().unwrap().at_bottom, false);
+        assert!(!status.live().unwrap().at_bottom);
 
         // Not due yet -> Wait
         assert_eq!(
@@ -285,7 +285,7 @@ mod tests {
         // When replaced, sent() is called for the replacement message
         config.keep_at_bottom = true;
         status.sent(44, 301_000, &config, &[("mains", Some("on"))]);
-        assert_eq!(status.live().unwrap().at_bottom, true);
+        assert!(status.live().unwrap().at_bottom);
         assert_eq!(
             status.decide(&config, 301_000, &[("mains", Some("on"))]),
             Step::Wait
