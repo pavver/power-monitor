@@ -64,7 +64,7 @@ impl Gate {
         }
     }
 
-    pub fn challenge(&self, rng: &mut impl Rng, now: i64) -> Challenge {
+    pub fn challenge(&self, rng: &mut impl Rng, now: i64) -> Result<Challenge, String> {
         let options = CreateChallengeOptions {
             algorithm: ALGORITHM.to_string(),
             cost: self.work.cost,
@@ -74,7 +74,7 @@ impl Gate {
             hmac_key_signature_secret: Some(self.key_secret.clone()),
             ..Default::default()
         };
-        create_challenge(options).expect("the options are valid")
+        create_challenge(options).map_err(|e| e.to_string())
     }
 
     /// Whether `payload` (the widget's base64 JSON) solves a challenge of
@@ -104,16 +104,16 @@ impl Gate {
 }
 
 /// What the widget sends for `challenge` solved: for tests and tooling.
-pub fn solve(challenge: &Challenge) -> String {
+pub fn solve(challenge: &Challenge) -> Result<String, String> {
     let solution = altcha::solve_challenge(altcha::SolveChallengeOptions::new(challenge))
-        .ok()
-        .flatten()
-        .expect("a challenge this server made is solvable");
+        .map_err(|e| e.to_string())?
+        .ok_or("no solution within the challenge's range")?;
     let payload = Payload {
         challenge: challenge.clone(),
         solution,
     };
-    BASE64.encode(serde_json::to_vec(&payload).unwrap())
+    let json = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+    Ok(BASE64.encode(json))
 }
 
 #[cfg(test)]
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn a_solved_challenge_lets_one_login_through() {
         let mut gate = gate();
-        let payload = solve(&gate.challenge(&mut rand::rng(), now()));
+        let payload = solve(&gate.challenge(&mut rand::rng(), now()).unwrap()).unwrap();
         assert!(gate.redeem(&payload, now()));
         assert!(!gate.redeem(&payload, now()), "the same solution again");
     }
@@ -143,19 +143,25 @@ mod tests {
     fn another_servers_or_a_doctored_challenge_is_refused() {
         let mut gate = gate();
         let other = Gate::new(Work::TRIVIAL, &mut rand::rng());
-        assert!(!gate.redeem(&solve(&other.challenge(&mut rand::rng(), now())), now()));
-        let mut challenge = gate.challenge(&mut rand::rng(), now());
+        let foreign = solve(&other.challenge(&mut rand::rng(), now()).unwrap()).unwrap();
+        assert!(!gate.redeem(&foreign, now()));
+        let mut challenge = gate.challenge(&mut rand::rng(), now()).unwrap();
         challenge.parameters.cost = 0;
-        assert!(!gate.redeem(&solve(&challenge), now()));
-        let mut unsigned = gate.challenge(&mut rand::rng(), now());
+        assert!(!gate.redeem(&solve(&challenge).unwrap(), now()));
+        let mut unsigned = gate.challenge(&mut rand::rng(), now()).unwrap();
         unsigned.signature = None;
-        assert!(!gate.redeem(&solve(&unsigned), now()));
+        assert!(!gate.redeem(&solve(&unsigned).unwrap(), now()));
     }
 
     #[test]
     fn an_expired_challenge_or_no_payload_is_refused() {
         let mut gate = gate();
-        let stale = solve(&gate.challenge(&mut rand::rng(), now() - LIFETIME_S - 1));
+        let stale = solve(
+            &gate
+                .challenge(&mut rand::rng(), now() - LIFETIME_S - 1)
+                .unwrap(),
+        )
+        .unwrap();
         assert!(!gate.redeem(&stale, now()));
         for junk in ["", "not base64!", &BASE64.encode("{}")] {
             assert!(!gate.redeem(junk, now()), "{junk}");
@@ -165,7 +171,7 @@ mod tests {
     #[test]
     fn used_solutions_are_forgotten_once_they_would_have_expired() {
         let mut gate = gate();
-        let payload = solve(&gate.challenge(&mut rand::rng(), now()));
+        let payload = solve(&gate.challenge(&mut rand::rng(), now()).unwrap()).unwrap();
         assert!(gate.redeem(&payload, now()));
         gate.redeem("", now() + LIFETIME_S + 1);
         assert!(gate.used.is_empty());

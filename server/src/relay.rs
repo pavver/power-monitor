@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::body::{to_bytes, Body, Bytes};
@@ -147,34 +147,53 @@ impl Link {
     }
 
     pub fn polled(&self) {
-        *self.last_poll.lock().unwrap() = Some(Instant::now());
+        *self
+            .last_poll
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     }
 
     /// Ends the session: offline at once, every waiting browser let go, and
     /// the device told at its poll.
     pub fn end(&self) {
-        *self.last_poll.lock().unwrap() = None;
-        self.waiting.lock().unwrap().clear();
-        self.bodies.lock().unwrap().clear();
+        *self
+            .last_poll
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.bodies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         self.ending.store(true, Ordering::SeqCst);
         self.ended.notify_waiters();
         self.drop_cache();
-        *self.view.lock().unwrap() = None;
-        for (_, flight) in self.flights.lock().unwrap().drain() {
-            let _ = flight.tx.send(Some(RelayOutcome::Ended));
+        *self.view.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        for (_, flight) in self
+            .flights
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+        {
+            flight.tx.send_replace(Some(RelayOutcome::Ended));
         }
     }
 
     /// Marks a request taken by the device; `false` when no browser waits for it.
     pub fn take(&self, rid: &str) -> bool {
-        let mut waiting = self.waiting.lock().unwrap();
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         match waiting.get_mut(rid) {
             Some(pending) => {
                 if pending.waiters.load(Ordering::SeqCst) == 0 {
                     return false;
                 }
                 if let Some(taken) = pending.taken.take() {
-                    let _ = taken.send(());
+                    if taken.send(()).is_err() {
+                        eprintln!("relay: nobody waits to hear the request was taken");
+                    }
                 }
                 true
             }
@@ -185,7 +204,7 @@ impl Link {
     pub fn online(&self) -> bool {
         self.last_poll
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .is_some_and(|at| at.elapsed() < ONLINE)
     }
 
@@ -205,7 +224,10 @@ impl Link {
                 .split_once('=')
                 .is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("max-age") && v.trim() == "0")
         });
-        let mut session = self.panel_session.lock().unwrap();
+        let mut session = self
+            .panel_session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if val.is_empty() || max_age_zero {
             *session = None;
         } else {
@@ -214,15 +236,21 @@ impl Link {
     }
 
     pub fn drop_cache(&self) {
-        self.cache.lock().unwrap().drop_all();
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drop_all();
     }
 
     pub fn set_view(&self, view: Option<String>) {
-        *self.view.lock().unwrap() = view;
+        *self.view.lock().unwrap_or_else(PoisonError::into_inner) = view;
     }
 
     pub fn get_view(&self) -> Option<String> {
-        self.view.lock().unwrap().clone()
+        self.view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -273,7 +301,7 @@ async fn ask(
     job.cookie = link
         .panel_session
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
         .map(|token| format!("{}={token}", remote::PANEL_COOKIE));
     let rid = job.rid.clone();
@@ -284,19 +312,33 @@ async fn ask(
         answer,
         waiters,
     };
-    link.waiting.lock().unwrap().insert(rid.clone(), pending);
+    link.waiting
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(rid.clone(), pending);
     if !body.is_empty() {
-        link.bodies.lock().unwrap().insert(rid.clone(), body);
+        link.bodies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(rid.clone(), body);
     }
-    let _ = link.jobs.send(job);
+    if link.jobs.send(job).is_err() {
+        eprintln!("relay: the device's job queue is closed");
+    }
 
     let result = match tokio::time::timeout(PICKUP, picked).await {
         Ok(Ok(())) => tokio::time::timeout(ANSWER, answered).await,
         Ok(Err(ended)) => Ok(Err(ended)),
         Err(busy) => Err(busy),
     };
-    link.waiting.lock().unwrap().remove(&rid);
-    link.bodies.lock().unwrap().remove(&rid);
+    link.waiting
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&rid);
+    link.bodies
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&rid);
     match result {
         Ok(Ok(answer)) => RelayOutcome::Answer(answer),
         Ok(Err(_ended)) => RelayOutcome::Ended,
@@ -319,17 +361,17 @@ async fn run_flight(link: Arc<Link>, path: String, flight: Arc<Flight>) {
         if answer.status != 504 {
             link.cache
                 .lock()
-                .unwrap()
+                .unwrap_or_else(PoisonError::into_inner)
                 .keep(flight.generation, &path, answer);
         }
     }
     // Only its own: after an end a newer flight may have the path.
-    let mut flights = link.flights.lock().unwrap();
+    let mut flights = link.flights.lock().unwrap_or_else(PoisonError::into_inner);
     if flights.get(&path).is_some_and(|f| Arc::ptr_eq(f, &flight)) {
         flights.remove(&path);
     }
     drop(flights);
-    let _ = flight.tx.send(Some(outcome));
+    flight.tx.send_replace(Some(outcome));
 }
 
 /// The browser's request for the panel of the device the admin picked.
@@ -369,7 +411,11 @@ fn picked(app: &App, headers: &HeaderMap) -> Result<(String, Arc<Link>), Redirec
 /// A read: from the cache, or one request to the device shared by every
 /// browser asking for the same path meanwhile.
 async fn get(link: Arc<Link>, path: String, id: &str) -> Response {
-    let cached = link.cache.lock().unwrap().fresh(&path);
+    let cached = link
+        .cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .fresh(&path);
     if let Some(answer) = cached {
         return answer_to_response(answer);
     }
@@ -402,7 +448,7 @@ fn join(waiters: &AtomicUsize) -> bool {
 /// browser among its waiters. One nobody waits for any more is not joined:
 /// the device may have skipped it already.
 fn join_flight(link: &Arc<Link>, path: &str) -> Arc<Flight> {
-    let mut flights = link.flights.lock().unwrap();
+    let mut flights = link.flights.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(flight) = flights.get(path) {
         if join(&flight.waiters) {
             return flight.clone();
@@ -411,7 +457,11 @@ fn join_flight(link: &Arc<Link>, path: &str) -> Arc<Flight> {
     let (tx, rx) = watch::channel(None);
     let flight = Arc::new(Flight {
         rid: random_hex(8),
-        generation: link.cache.lock().unwrap().generation,
+        generation: link
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .generation,
         tx,
         rx,
         waiters: Arc::new(AtomicUsize::new(1)),

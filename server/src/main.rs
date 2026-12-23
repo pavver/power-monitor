@@ -27,6 +27,10 @@ async fn main() {
         admin_password,
         data: Some(data),
         login_work: remote_server::captcha::Work::LOGIN,
+    })
+    .unwrap_or_else(|error| {
+        eprintln!("{error}");
+        std::process::exit(2);
     });
     let listener = listen("BIND", &bind).await;
     if let Ok(agents) = std::env::var("AGENT_BIND") {
@@ -34,14 +38,23 @@ async fn main() {
         let router = app
             .clone()
             .agent_router(std::env::var("PUBLIC_SERVER").ok());
-        tokio::spawn(async move { axum::serve(door, router).await.expect("agents' door") });
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(door, router).await {
+                eprintln!("AGENT_BIND: {error}");
+            }
+        });
     }
     axum::serve(listener, app.router())
         .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+            if let Err(error) = tokio::signal::ctrl_c().await {
+                eprintln!("waiting for Ctrl-C: {error}");
+            }
         })
         .await
-        .expect("server");
+        .unwrap_or_else(|error| {
+            eprintln!("BIND: {error}");
+            std::process::exit(1);
+        });
 }
 
 async fn listen(name: &str, address: &str) -> tokio::net::TcpListener {

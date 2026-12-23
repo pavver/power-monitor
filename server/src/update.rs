@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use power_core::remote;
+use std::sync::PoisonError;
 
 use crate::build::has_build_token;
 use crate::relay::{answer_to_response, change, RelayOutcome};
@@ -39,7 +40,7 @@ async fn send(State(app): State<App>, Path(id): Path<String>, request: Request) 
         .0
         .devices
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .get_mut(&id)
         .filter(|device| device.secret.is_some())
     {

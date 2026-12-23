@@ -2,6 +2,7 @@
 //! panel requests, their bodies and the panel's answers.
 
 use std::sync::atomic::Ordering;
+use std::sync::PoisonError;
 
 use axum::body::Bytes;
 use axum::extract::{Form, Path, State};
@@ -57,8 +58,11 @@ async fn checkin(
         link.ended.notify_waiters();
     }
     let answer = {
-        let mut devices = app.0.devices.lock().unwrap();
-        let device = devices.get_mut(&id).expect("registered by device()");
+        let mut devices = app.0.devices.lock().unwrap_or_else(PoisonError::into_inner);
+        // Known to device() a moment ago, unless the admin forgot it since.
+        let Some(device) = devices.get_mut(&id) else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
         device.name = form.name.chars().take(64).collect();
         device.version = form.version.chars().take(64).collect();
         let note = crate::label::clean(remote::clip_note(&form.note), remote::MAX_NOTE);
@@ -86,7 +90,7 @@ async fn next(State(app): State<App>, headers: HeaderMap) -> Response {
         .0
         .devices
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .get_mut(&id)
         .is_some_and(|device| std::mem::take(&mut device.want_session));
     if started {
@@ -104,7 +108,10 @@ async fn next(State(app): State<App>, headers: HeaderMap) -> Response {
         }
         if link.ending.swap(false, Ordering::SeqCst) {
             // Told to go: out of the session from now on.
-            *link.last_poll.lock().unwrap() = None;
+            *link
+                .last_poll
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
             return StatusCode::GONE.into_response();
         }
         tokio::select! {
@@ -130,7 +137,13 @@ async fn body(State(app): State<App>, headers: HeaderMap, Path(rid): Path<String
         Ok(id) => id,
         Err(status) => return status.into_response(),
     };
-    match app.link(&id).bodies.lock().unwrap().remove(&rid) {
+    match app
+        .link(&id)
+        .bodies
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&rid)
+    {
         Some(bytes) => bytes.into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
@@ -167,10 +180,16 @@ async fn reply(
         headers,
         body: body.slice(rest..),
     };
-    let pending = link.waiting.lock().unwrap().remove(&rid);
+    let pending = link
+        .waiting
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&rid);
     match pending {
         Some(pending) => {
-            let _ = pending.answer.send(answer);
+            if pending.answer.send(answer).is_err() {
+                eprintln!("relay {rid}: the admin's call gave up before the answer");
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         None => StatusCode::NOT_FOUND.into_response(),

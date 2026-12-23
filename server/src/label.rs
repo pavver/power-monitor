@@ -7,6 +7,7 @@ use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
 use serde::Deserialize;
+use std::sync::PoisonError;
 
 use crate::admin::{login_first, ok, unknown_device};
 use crate::App;
@@ -44,7 +45,13 @@ async fn set(
     if !app.is_admin(&headers) {
         return login_first();
     }
-    match app.0.devices.lock().unwrap().get_mut(&id) {
+    match app
+        .0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&id)
+    {
         Some(device) => {
             device.label = clean(&form.label, LABEL_MAX);
             device.note = clean(&form.note, NOTE_MAX);

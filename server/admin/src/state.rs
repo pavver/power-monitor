@@ -117,10 +117,13 @@ impl Admin {
             {
                 admin.opening.set(Some(id));
                 if let Ok(history) = window.history() {
-                    let _ = history.replace_state_with_url(
-                        &wasm_bindgen::JsValue::NULL,
-                        "",
-                        Some("/admin"),
+                    crate::warn_failed(
+                        "dropping the device from the address",
+                        history.replace_state_with_url(
+                            &wasm_bindgen::JsValue::NULL,
+                            "",
+                            Some("/admin"),
+                        ),
                     );
                 }
             }

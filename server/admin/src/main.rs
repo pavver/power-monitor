@@ -112,6 +112,14 @@ fn App() -> impl IntoView {
     }
 }
 
+/// Tells the browser's console that `what` failed: for calls into a page
+/// whose failure leaves the admin nothing to do but look there.
+pub fn warn_failed<T>(what: &str, result: Result<T, wasm_bindgen::JsValue>) {
+    if let Err(error) = result {
+        web_sys::console::warn_2(&what.into(), &error);
+    }
+}
+
 fn main() {
     console_error_panic_hook::set_once();
     mount_to_body(App);

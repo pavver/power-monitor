@@ -87,11 +87,11 @@ const VERSIONED: [&str; 4] = [
 static PAGE: LazyLock<String> = LazyLock::new(|| {
     let page = String::from_utf8_lossy(ASSETS[0].body).into_owned();
     VERSIONED.iter().fold(page, |page, path| {
-        let body = ASSETS
-            .iter()
-            .find(|asset| asset.paths.contains(path))
-            .expect("a versioned file is an asset")
-            .body;
+        let Some(asset) = ASSETS.iter().find(|asset| asset.paths.contains(path)) else {
+            eprintln!("{path}: versioned, but not an asset");
+            return page;
+        };
+        let body = asset.body;
         let versioned = format!("{path}?v={:016x}", fnv1a(body));
         page.replace(&format!("\"{path}\""), &format!("\"{versioned}\""))
             .replace(&format!("'{path}'"), &format!("'{versioned}'"))

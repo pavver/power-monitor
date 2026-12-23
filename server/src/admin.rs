@@ -1,5 +1,6 @@
 //! The admin's calls: login, the device list and what to do with a device.
 
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use axum::extract::{Form, Path, State};
@@ -56,9 +57,15 @@ async fn new_captcha(State(app): State<App>) -> Response {
         .0
         .captchas
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .challenge(&mut rand::rng(), unix_now() as i64);
-    ([(header::CACHE_CONTROL, "no-store")], Json(challenge)).into_response()
+    match challenge {
+        Ok(challenge) => ([(header::CACHE_CONTROL, "no-store")], Json(challenge)).into_response(),
+        Err(error) => {
+            eprintln!("captcha: {error}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -89,10 +96,15 @@ async fn login(
         .0
         .captchas
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .redeem(&form.altcha, now as i64);
     // Checked after the challenge, so a banned address hears what anyone would.
-    let banned = app.0.bans.lock().unwrap().attempt(&address, now);
+    let banned = app
+        .0
+        .bans
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .attempt(&address, now);
     let failure = if !solved {
         Some((
             "captcha",
@@ -109,7 +121,7 @@ async fn login(
         None
     };
     {
-        let mut bans = app.0.bans.lock().unwrap();
+        let mut bans = app.0.bans.lock().unwrap_or_else(PoisonError::into_inner);
         match failure {
             Some(_) if !banned => bans.failed(&address, now),
             Some(_) => {}
@@ -173,7 +185,7 @@ async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
         .0
         .devices
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .iter()
         .map(|(id, d)| {
             let seen_secs = now.saturating_sub(d.last_seen);
@@ -234,7 +246,13 @@ async fn set_view(
     if !is_view(&form.view) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    if !app.0.devices.lock().unwrap().contains_key(&id) {
+    if !app
+        .0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(&id)
+    {
         return unknown_device();
     }
     app.link(&id).set_view(Some(form.view));
@@ -256,7 +274,13 @@ async fn set_waiting(
     if !app.is_admin(&headers) {
         return login_first();
     }
-    match app.0.devices.lock().unwrap().get_mut(&id) {
+    match app
+        .0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&id)
+    {
         Some(device) => {
             device.waiting = form.on == "1";
             // Nobody waits any more, so the session asked for is not wanted either.
@@ -278,7 +302,13 @@ async fn open_panel(
         return login_first();
     }
     let online = app.link(&id).online();
-    match app.0.devices.lock().unwrap().get_mut(&id) {
+    match app
+        .0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&id)
+    {
         Some(device) => device.want_session |= !online,
         None => return unknown_device(),
     }
@@ -299,7 +329,13 @@ async fn end_session(
     if !app.is_admin(&headers) {
         return login_first();
     }
-    match app.0.devices.lock().unwrap().get_mut(&id) {
+    match app
+        .0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&id)
+    {
         Some(device) => device.want_session = false,
         None => return unknown_device(),
     }
@@ -312,8 +348,18 @@ async fn forget(State(app): State<App>, headers: HeaderMap, Path(id): Path<Strin
     if !app.is_admin(&headers) {
         return login_first();
     }
-    app.0.devices.lock().unwrap().remove(&id);
-    if let Some(link) = app.0.links.lock().unwrap().remove(&id) {
+    app.0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id);
+    if let Some(link) = app
+        .0
+        .links
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id)
+    {
         // Lets go of the browsers and of the device's poll.
         link.end();
     }
@@ -342,7 +388,7 @@ fn settle_key(app: &App, headers: &HeaderMap, id: &str, accept: bool) -> Respons
     if !app.is_admin(headers) {
         return login_first();
     }
-    let mut devices = app.0.devices.lock().unwrap();
+    let mut devices = app.0.devices.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(device) = devices.get_mut(id) else {
         return unknown_device();
     };

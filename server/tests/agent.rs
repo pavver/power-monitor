@@ -36,6 +36,7 @@ fn app() -> App {
         data: Some(dir),
         login_work: remote_server::captcha::Work::TRIVIAL,
     })
+    .unwrap()
 }
 
 async fn call(router: Router, request: Request<Body>) -> (StatusCode, Vec<u8>) {

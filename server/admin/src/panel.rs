@@ -22,7 +22,10 @@ pub fn show(iframe: &web_sys::HtmlIFrameElement, view: &str) {
         return;
     };
     if let Some(original) = original.dyn_ref::<js_sys::Function>() {
-        let _ = original.call1(&window, &JsValue::from_str(view));
+        crate::warn_failed(
+            "panel show",
+            original.call1(&window, &JsValue::from_str(view)),
+        );
     }
 }
 
@@ -45,7 +48,7 @@ pub fn loaded(admin: Admin) {
         .pathname()
         .is_ok_and(|path| path.starts_with("/admin"))
     {
-        let _ = location.replace("about:blank");
+        crate::warn_failed("closing the panel", location.replace("about:blank"));
         admin.panel_online.set(false);
         admin.iframe_src.set("about:blank".to_string());
         return;
@@ -62,7 +65,10 @@ pub fn loaded(admin: Admin) {
                 .and_then(|d| d.view.clone())
         });
         if let Some(view) = view {
-            let _ = original.call1(&window, &JsValue::from_str(&view));
+            crate::warn_failed(
+                "panel show",
+                original.call1(&window, &JsValue::from_str(&view)),
+            );
             admin.server_view.set_value(Some(view.clone()));
             admin.last_view.set_value(Some(view));
         }
@@ -70,7 +76,7 @@ pub fn loaded(admin: Admin) {
 
     let target = window.clone();
     let wrapped = Closure::wrap(Box::new(move |arg: JsValue| {
-        let _ = original.call1(&target, &arg);
+        crate::warn_failed("panel show", original.call1(&target, &arg));
         let Some(name) = arg.as_string() else { return };
         admin.last_view.set_value(Some(name.clone()));
         admin.local_moves.update_value(|n| *n = n.wrapping_add(1));
@@ -85,10 +91,13 @@ pub fn loaded(admin: Admin) {
             });
         }
     }) as Box<dyn FnMut(JsValue)>);
-    let _ = js_sys::Reflect::set(
-        &window,
-        &JsValue::from_str(SHOW),
-        wrapped.as_ref().unchecked_ref(),
+    crate::warn_failed(
+        "wrapping the panel's show",
+        js_sys::Reflect::set(
+            &window,
+            &JsValue::from_str(SHOW),
+            wrapped.as_ref().unchecked_ref(),
+        ),
     );
     wrapped.forget();
 }
@@ -104,6 +113,9 @@ fn original_show(window: &web_sys::Window) -> Option<js_sys::Function> {
     if let Some(kept) = kept {
         return Some(kept.unchecked_into());
     }
-    let _ = js_sys::Reflect::set(window, &JsValue::from_str(ORIGINAL), &show);
+    crate::warn_failed(
+        "keeping the panel's show",
+        js_sys::Reflect::set(window, &JsValue::from_str(ORIGINAL), &show),
+    );
     Some(show.unchecked_into())
 }

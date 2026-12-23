@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::PoisonError;
 
 use power_core::build::Build;
 use power_core::features::Set;
@@ -144,7 +145,11 @@ impl Parts {
     /// Kept checked, so they stay valid.
     fn pins(&self) -> Pins {
         self.pins
-            .and_then(|(mains1, mains2, battery)| Pins::new(mains1, mains2, battery).ok())
+            .and_then(|(mains1, mains2, battery)| {
+                Pins::new(mains1, mains2, battery)
+                    .map_err(|e| eprintln!("stored pins: {e}"))
+                    .ok()
+            })
             .unwrap_or_default()
     }
 
@@ -152,6 +157,7 @@ impl Parts {
     fn pack(&self) -> Option<Pack> {
         let (chemistry, cells) = self.pack.as_ref()?;
         Pack::built_in(Some(chemistry), Some(&cells.to_string()))
+            .map_err(|e| eprintln!("stored pack: {e}"))
             .ok()
             .flatten()
     }
@@ -160,12 +166,19 @@ impl Parts {
     fn features(&self) -> Set {
         self.features
             .as_deref()
-            .and_then(|list| Set::parse(list).ok())
+            .and_then(|list| {
+                Set::parse(list)
+                    .map_err(|e| eprintln!("stored features: {e}"))
+                    .ok()
+            })
             .unwrap_or_else(Set::full)
     }
 
     fn preset(&self) -> Preset {
-        Preset::from_vars(|name| self.preset.get(name).map(String::as_str)).unwrap_or_default()
+        Preset::from_vars(|name| self.preset.get(name).map(String::as_str)).unwrap_or_else(|e| {
+            eprintln!("stored preset: {e}");
+            Preset::default()
+        })
     }
 }
 
@@ -191,7 +204,9 @@ pub(crate) fn build_of(id: &str, device: &Device, server: &Server) -> Option<Bui
         device.build.clone().unwrap_or_default(),
     );
     let divider = parts.divider.and_then(|(top, bottom)| {
-        Divider::built_in(Some(&top.to_string()), Some(&bottom.to_string())).ok()
+        Divider::built_in(Some(&top.to_string()), Some(&bottom.to_string()))
+            .map_err(|e| eprintln!("stored divider: {e}"))
+            .ok()
     });
     Some(Build {
         server: server.clone(),
@@ -283,7 +298,11 @@ async fn add(State(app): State<App>, headers: HeaderMap, Form(form): Form<AddFor
         waiting: true,
         ..Device::default()
     };
-    app.0.devices.lock().unwrap().insert(id.clone(), device);
+    app.0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(id.clone(), device);
     app.save();
     Json(serde_json::json!({ "id": id })).into_response()
 }
@@ -313,7 +332,7 @@ async fn change(
         .0
         .devices
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .get_mut(&id)
         .filter(|device| device.secret.is_some())
     {
@@ -346,7 +365,7 @@ async fn env_file(State(app): State<App>, headers: HeaderMap, Path(id): Path<Str
         .0
         .devices
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .get(&id)
         .and_then(|device| build_of(&id, device, &server));
     match build {

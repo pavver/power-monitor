@@ -26,8 +26,8 @@ pub mod sessions;
 mod update;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::http::{header, HeaderMap, StatusCode};
@@ -116,22 +116,18 @@ struct Inner {
 pub struct App(Arc<Inner>);
 
 impl App {
-    pub fn new(config: Config) -> Self {
-        let devices = config
-            .data
-            .as_ref()
-            .and_then(|dir| std::fs::read(dir.join("devices.json")).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+    /// The server on `config`'s data. A devices file it cannot read is an
+    /// error: starting without it would save an empty list over it.
+    pub fn new(config: Config) -> Result<Self, String> {
+        let devices = load(config.data.as_deref(), "devices.json")?;
         let build_token = build::token(config.data.as_deref());
-        let admins = config
-            .data
-            .as_ref()
-            .and_then(|dir| std::fs::read(dir.join(SESSIONS_FILE)).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        // Lost logins only ask the admin to log in again.
+        let admins = load(config.data.as_deref(), SESSIONS_FILE).unwrap_or_else(|error| {
+            eprintln!("{error}; the admin logs in again");
+            sessions::Sessions::default()
+        });
         let captchas = captcha::Gate::new(config.login_work, &mut rand::rng());
-        Self(Arc::new(Inner {
+        Ok(Self(Arc::new(Inner {
             build_token,
             agent_token: random_hex(16),
             config,
@@ -140,7 +136,7 @@ impl App {
             admins: Mutex::new(admins),
             captchas: Mutex::new(captchas),
             bans: Mutex::default(),
-        }))
+        })))
     }
 
     pub fn router(self) -> Router {
@@ -178,7 +174,7 @@ impl App {
         self.0
             .links
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .entry(id.to_string())
             .or_insert_with(|| Arc::new(Link::new()))
             .clone()
@@ -188,7 +184,18 @@ impl App {
         let Some(dir) = &self.0.config.data else {
             return;
         };
-        let json = serde_json::to_vec_pretty(&*self.0.devices.lock().unwrap()).unwrap_or_default();
+        let json = serde_json::to_vec_pretty(
+            &*self
+                .0
+                .devices
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        // Never an empty file over the devices: keep the last good one.
+        let json = match json {
+            Ok(json) => json,
+            Err(error) => return eprintln!("saving devices: {error}"),
+        };
         let temp = dir.join("devices.json.tmp");
         if let Err(error) = std::fs::write(&temp, json)
             .and_then(|()| std::fs::rename(&temp, dir.join("devices.json")))
@@ -211,7 +218,11 @@ impl App {
             field("x-device-secret")
         );
         let identity = remote::Identity::from_form(&identity).ok_or(StatusCode::FORBIDDEN)?;
-        let mut devices = self.0.devices.lock().unwrap();
+        let mut devices = self
+            .0
+            .devices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let device = devices.get_mut(&identity.id).ok_or(StatusCode::FORBIDDEN)?;
         let check = match &device.secret {
             Some(secret) if same(secret, &identity.secret) => Check::Known,
@@ -243,7 +254,7 @@ impl App {
             .0
             .admins
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .check(&sha256(token), unix_now());
         if checked.changed {
             self.save_sessions();
@@ -257,7 +268,7 @@ impl App {
         self.0
             .admins
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .open(sha256(&token), unix_now());
         self.save_sessions();
         token
@@ -267,7 +278,12 @@ impl App {
         let Some(dir) = &self.0.config.data else {
             return;
         };
-        let json = serde_json::to_vec(&*self.0.admins.lock().unwrap()).unwrap_or_default();
+        let json =
+            serde_json::to_vec(&*self.0.admins.lock().unwrap_or_else(PoisonError::into_inner));
+        let json = match json {
+            Ok(json) => json,
+            Err(error) => return eprintln!("saving admin sessions: {error}"),
+        };
         let temp = dir.join("admin-sessions.json.tmp");
         if let Err(error) = std::fs::write(&temp, json)
             .and_then(|()| std::fs::rename(&temp, dir.join(SESSIONS_FILE)))
@@ -298,6 +314,23 @@ fn self_registered(device: &mut Device, secret: &str) -> Check {
     device.pending_secret_hash = Some(hash);
     device.pending_since = unix_now();
     Check::NewKey
+}
+
+/// The JSON file `name` of the data folder; nothing yet (no folder, no
+/// file) is the empty value.
+fn load<T: serde::de::DeserializeOwned + Default>(
+    dir: Option<&Path>,
+    name: &str,
+) -> Result<T, String> {
+    let Some(dir) = dir else {
+        return Ok(T::default());
+    };
+    let path = dir.join(name);
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
 }
 
 pub(crate) fn sha256(text: &str) -> String {

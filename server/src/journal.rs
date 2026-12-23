@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use std::sync::PoisonError;
 
 use crate::admin::{login_first, unknown_device};
 use crate::App;
@@ -55,7 +56,13 @@ async fn show(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>
     if !app.is_admin(&headers) {
         return login_first();
     }
-    let notes: Vec<Note> = match app.0.devices.lock().unwrap().get(&id) {
+    let notes: Vec<Note> = match app
+        .0
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&id)
+    {
         Some(device) => device.notes.iter().rev().cloned().collect(),
         None => return unknown_device(),
     };

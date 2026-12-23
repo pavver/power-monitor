@@ -60,7 +60,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn app() -> App {
-    App::new(config(data_dir()))
+    App::new(config(data_dir())).unwrap()
 }
 
 async fn call(app: &App, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
@@ -117,6 +117,7 @@ async fn captcha(app: &App) -> String {
     .await;
     let challenge = serde_json::from_slice(&body).unwrap();
     remote_server::captcha::solve(&challenge)
+        .unwrap()
         .replace('+', "%2B")
         .replace('/', "%2F")
         .replace('=', "%3D")
@@ -1340,7 +1341,7 @@ async fn forgetting_a_device_in_a_session_ends_it() {
 #[tokio::test(start_paused = true)]
 async fn a_started_session_is_no_longer_asked_for_after_a_restart() {
     let dir = data_dir();
-    let app = App::new(config(dir.clone()));
+    let app = App::new(config(dir.clone())).unwrap();
     checkin(&app).await;
     let cookies = admin(&app).await;
     call(
@@ -1350,9 +1351,18 @@ async fn a_started_session_is_no_longer_asked_for_after_a_restart() {
     .await;
     assert_eq!(checkin(&app).await["session"], true);
     poll(&app).await;
-    let restarted = App::new(config(dir));
+    let restarted = App::new(config(dir)).unwrap();
     let session = checkin(&restarted).await["session"].clone();
     assert_eq!(session, false);
+}
+
+#[test]
+fn a_devices_file_it_cannot_read_stops_the_start_and_stays_as_it_was() {
+    let dir = data_dir();
+    let file = dir.join("devices.json");
+    std::fs::write(&file, "{ not json").unwrap();
+    assert!(App::new(config(dir)).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1741,7 +1751,7 @@ async fn a_build_script_adds_a_device_with_the_build_token_and_gets_its_build() 
 #[tokio::test]
 async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
     let dir = data_dir();
-    let app = App::new(config(dir.clone()));
+    let app = App::new(config(dir.clone())).unwrap();
     let cookies = admin(&app).await;
     let token = build_token(&app, &cookies).await;
     let with = |method: &str, uri: String, body: &'static str| {
@@ -1776,7 +1786,7 @@ async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
         BOT_CHAT_ID=-1005\nPAGE_PASSWORD=open sesame\nTIME_ZONE=UTC0\nMQTT_ENABLED=1\nMQTT_HOST=homeassistant.local\n\
         MQTT_PORT=1883\nMQTT_USER=mqttuser\nMQTT_PASSWORD=passwdpasswd\n";
 
-    let restarted = App::new(config(dir));
+    let restarted = App::new(config(dir)).unwrap();
     let (status, _, body) = call(&restarted, with("GET", format!("/build/{id}"), "")).await;
     assert_eq!(status, StatusCode::OK);
     let text = String::from_utf8(body).unwrap();
@@ -1786,7 +1796,7 @@ async fn settings_given_with_a_new_device_come_with_its_build_and_stay() {
 #[tokio::test]
 async fn an_admin_stays_logged_in_across_browser_and_server_restarts() {
     let dir = data_dir();
-    let app = App::new(config(dir.clone()));
+    let app = App::new(config(dir.clone())).unwrap();
     let solved = captcha(&app).await;
     let (_, headers, _) = call(
         &app,
@@ -1805,7 +1815,7 @@ async fn an_admin_stays_logged_in_across_browser_and_server_restarts() {
         "only the token's hash is stored"
     );
 
-    let restarted = App::new(config(dir));
+    let restarted = App::new(config(dir)).unwrap();
     let (status, _, _) = call(
         &restarted,
         browser("GET", "/admin/api/devices", &cookies, ""),
@@ -1823,7 +1833,7 @@ async fn an_admin_stays_logged_in_across_browser_and_server_restarts() {
 #[tokio::test]
 async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
     let dir = data_dir();
-    let app = App::new(config(dir.clone()));
+    let app = App::new(config(dir.clone())).unwrap();
     let cookies = admin(&app).await;
     let token = build_token(&app, &cookies).await;
     assert_eq!(
@@ -1832,7 +1842,7 @@ async fn the_build_token_outlives_a_restart_and_only_the_admin_sees_it() {
             .0,
         StatusCode::UNAUTHORIZED
     );
-    let restarted = App::new(config(dir));
+    let restarted = App::new(config(dir)).unwrap();
     let cookies = admin(&restarted).await;
     assert_eq!(build_token(&restarted, &cookies).await, token);
 }
