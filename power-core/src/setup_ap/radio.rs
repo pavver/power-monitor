@@ -40,16 +40,19 @@ pub fn setup_channel(seen: &[Seen], preferred: Option<&str>) -> u8 {
         .map_or(FALLBACK_CHANNEL, |s| s.channel)
 }
 
-/// While the setup network is up the station joins only a network heard in
-/// the last scan. A scan this old is repeated, so a router that starts after
-/// the device (both powered back on together) is still found. Scans disturb
+/// The station is aimed by the last scan: at its channel and access point.
+/// A scan this old is repeated when it did not hear the saved network, so a
+/// router that starts after the device (both powered back on together) is
+/// still found, or when a join aimed by it failed: a router restarted on
+/// another channel is no longer where that scan heard it. Scans disturb
 /// phones on the setup network, hence the long interval.
-const RESCAN_UNHEARD_AFTER: Duration = Duration::from_secs(60);
+const RESCAN_AFTER: Duration = Duration::from_secs(60);
 
-/// Whether to scan again for a saved network the last scan did not hear,
-/// given how long ago that scan was (`None`: never).
-pub fn rescan_due(last_scan_age: Option<Duration>) -> bool {
-    last_scan_age.is_none_or(|age| age >= RESCAN_UNHEARD_AFTER)
+/// Whether to scan again before joining the saved network: `heard` by the
+/// last scan, `join_failed` the last join aimed by it, that scan as old as
+/// `last_scan_age` (`None`: never).
+pub fn rescan_due(heard: bool, join_failed: bool, last_scan_age: Option<Duration>) -> bool {
+    (!heard || join_failed) && last_scan_age.is_none_or(|age| age >= RESCAN_AFTER)
 }
 
 /// What to do with the setup network on a check of the link.
@@ -134,9 +137,20 @@ mod tests {
 
     #[test]
     fn an_unheard_network_is_looked_for_again_once_the_scan_is_old() {
-        assert!(rescan_due(None));
-        assert!(!rescan_due(Some(Duration::from_secs(59))));
-        assert!(rescan_due(Some(Duration::from_secs(60))));
+        assert!(rescan_due(false, false, None));
+        assert!(!rescan_due(false, false, Some(Duration::from_secs(59))));
+        assert!(rescan_due(false, false, Some(Duration::from_secs(60))));
+    }
+
+    #[test]
+    fn a_failed_join_looks_again_for_a_router_that_moved_channel() {
+        let old = Some(Duration::from_secs(60));
+        assert!(rescan_due(true, true, old), "heard, but the join failed");
+        assert!(!rescan_due(true, false, old), "heard and joined");
+        assert!(
+            !rescan_due(true, true, Some(Duration::from_secs(59))),
+            "at most once a minute"
+        );
     }
 
     #[test]

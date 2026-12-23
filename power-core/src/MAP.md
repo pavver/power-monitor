@@ -18,6 +18,7 @@ The modules of the group folders keep their paths at the root (`power_core::jk`,
 - `ha/` - Home Assistant over MQTT: the entities and their states
 - `inverters/` - inverters over Modbus RTU and their energy by day
 - `json/` - escaping JSON, counting its length, reading it a byte at a time
+- `liveness.rs` - when a stuck or long-offline device restarts itself
 - `ota.rs` - checks an uploaded firmware image before it is written
 - `pins.rs` - which ESP32 pins the board wires
 - `power.rs` - mains presence from an unfiltered optocoupler

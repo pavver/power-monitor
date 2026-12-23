@@ -43,6 +43,7 @@ pub fn spawn(
     }
     let mut lines = Lines::new(CONFIRM_WINDOWS, kept, mains2);
     crate::tasks::spawn("sensor", 3 * 1024, move || loop {
+        crate::watchdog::beat(crate::watchdog::Duty::Sensor);
         let started_ms = now_ms();
         let windows = window(&inputs);
         for (line, event) in lines.observe(windows, started_ms) {

@@ -5,6 +5,7 @@ The firmware's modules: one thread per job (see tasks.rs), each with its own sta
 - `main.rs` - start-up: the board, the threads, the web server
 - `startup.rs` - start-up one step at a time, each with its timeout
 - `tasks.rs` - our threads, their stacks, and keeping a thread running after a panic
+- `watchdog.rs` - restarts the device when a duty stops coming round or Wi-Fi is gone a day
 - `watched.rs` - a driver's state shared between its thread and the page
 - `battery/` - the battery's BMS drivers: Bluetooth, Wi-Fi, wired
 - `inverter/` - the inverter driver of this build and the register maps

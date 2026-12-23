@@ -47,6 +47,7 @@ pub fn spawn(
             kept,
         );
         loop {
+            crate::watchdog::beat(crate::watchdog::Duty::Notifier);
             notifier.tick(&notices);
             std::thread::sleep(TICK);
         }

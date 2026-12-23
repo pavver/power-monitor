@@ -6,7 +6,10 @@
 //! use: the main task's locals turned to 0xa5 fill and the device crashed on
 //! its first Wi-Fi join. So each thread records its own task here instead.
 
+use std::any::Any;
+use std::ffi::CString;
 use std::io;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
@@ -23,6 +26,9 @@ struct Task(TaskHandle_t);
 unsafe impl Send for Task {}
 
 /// Spawns `run` on a thread listed as `name` with `stack_size` bytes of stack.
+/// A panic that leaves `run` (one `keep_running` did not catch) would end
+/// the thread and leave its job undone for good, with the rest of the
+/// device going on half alive: it restarts the device instead.
 pub fn spawn<T: Send + 'static>(
     name: &'static str,
     stack_size: usize,
@@ -32,8 +38,36 @@ pub fn spawn<T: Send + 'static>(
         .stack_size(stack_size)
         .spawn(move || {
             let _listed = Listed::new(name, stack_size);
-            run()
+            match panic::catch_unwind(AssertUnwindSafe(run)) {
+                Ok(done) => done,
+                Err(panic) => abort_after_panic(name, panic.as_ref()),
+            }
         })
+}
+
+/// The message a panic was raised with, if it was text.
+fn panic_text(panic: &(dyn Any + Send)) -> &str {
+    panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("(no message)")
+}
+
+/// Restarts through ESP-IDF's abort, so the crash record (`crash`) keeps
+/// which thread panicked and why.
+fn abort_after_panic(name: &str, panic: &(dyn Any + Send)) -> ! {
+    abort_with(&format!("panic in {name}: {}", panic_text(panic)))
+}
+
+/// Restarts through ESP-IDF's abort, `why` kept in the crash record.
+pub fn abort_with(why: &str) -> ! {
+    let mut text = why.as_bytes().to_vec();
+    text.retain(|&byte| byte != 0);
+    // SAFETY: the NUL bytes were taken out just above.
+    let details = unsafe { CString::from_vec_unchecked(text) };
+    // SAFETY: a NUL-terminated string that lives until the restart.
+    unsafe { sys::esp_system_abort(details.as_ptr()) }
 }
 
 /// Runs `run` for good: a panic ends only its thread, which would leave
@@ -48,7 +82,6 @@ pub fn spawn<T: Send + 'static>(
     wired_bms
 ))]
 pub fn keep_running(mut run: impl FnMut(), mut panicked: impl FnMut(&str)) -> ! {
-    use std::panic::{self, AssertUnwindSafe};
     use std::time::Duration;
 
     /// Before a thread's work starts again after a panic.
@@ -56,12 +89,7 @@ pub fn keep_running(mut run: impl FnMut(), mut panicked: impl FnMut(&str)) -> ! 
 
     loop {
         if let Err(panic) = panic::catch_unwind(AssertUnwindSafe(&mut run)) {
-            let what = panic
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or_default();
-            panicked(what);
+            panicked(panic_text(panic.as_ref()));
         }
         thread::sleep(AFTER_PANIC);
     }

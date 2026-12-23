@@ -77,6 +77,8 @@ struct Radio {
     last_scan: Option<Instant>,
     /// Access points heard in the last scan.
     seen: Vec<Seen>,
+    /// The last join of the saved network, aimed by that scan, failed.
+    join_failed: bool,
     settings: Arc<Settings>,
     status: Arc<Status>,
     notices: Sender<Notice>,
@@ -100,6 +102,7 @@ pub fn start(
         hold_until: None,
         last_scan: None,
         seen: Vec::new(),
+        join_failed: false,
         settings,
         status,
         notices,
@@ -147,6 +150,7 @@ impl Radio {
     fn run(mut self, inbox: Receiver<Command>) {
         let mut next_check = Instant::now() + RECONNECT_EVERY;
         loop {
+            crate::watchdog::beat(crate::watchdog::Duty::Network);
             match inbox.recv_timeout(next_check.saturating_duration_since(Instant::now())) {
                 Ok(Command::Scan) => self.scan(),
                 Ok(Command::Connect(credentials)) => self.switch_to(credentials),
@@ -283,22 +287,28 @@ impl Radio {
         if self.wifi.is_connected().unwrap_or(false) {
             return;
         }
-        if self.setup_ap && !self.heard(saved.ssid()) {
+        let heard = self.heard(saved.ssid());
+        if self.setup_ap && !heard {
             return;
         }
         if self.aim_station(&saved).is_ok() {
-            if let Err(error) = self.connect(&saved) {
+            let joined = self.connect(&saved);
+            self.join_failed = joined.is_err();
+            if let Err(error) = joined {
                 log::warn!("wifi: joining the saved network: {error}");
             }
         }
     }
 
-    /// Whether `ssid` is on the air, scanning again when the last scan that
-    /// missed it is old.
+    /// Whether `ssid` is on the air, scanning again when the last scan
+    /// missed it or aimed a join that failed, and is old (radio::rescan_due).
     fn heard(&mut self, ssid: &str) -> bool {
-        if radio::strongest(&self.seen, ssid).is_none()
-            && radio::rescan_due(self.last_scan.map(|at| at.elapsed()))
-        {
+        let heard = radio::strongest(&self.seen, ssid).is_some();
+        if radio::rescan_due(
+            heard,
+            self.join_failed,
+            self.last_scan.map(|at| at.elapsed()),
+        ) {
             self.scan();
         }
         radio::strongest(&self.seen, ssid).is_some()

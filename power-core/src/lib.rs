@@ -14,6 +14,7 @@ pub mod form;
 pub mod ha;
 pub mod inverters;
 pub mod json;
+pub mod liveness;
 pub mod ota;
 pub mod pins;
 pub mod power;

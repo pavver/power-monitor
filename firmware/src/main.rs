@@ -36,6 +36,7 @@ mod tasks;
 #[cfg(feature = "telegram")]
 mod telegram;
 mod voltmeter;
+mod watchdog;
 #[cfg(any(feature = "bluetooth", feature = "bms-felicity", inverter, wired_bms))]
 mod watched;
 mod web;
@@ -93,6 +94,7 @@ fn main() -> anyhow::Result<()> {
         status.clone(),
         notices,
     )?;
+    watchdog::start(settings.clone(), status.clone())?;
     #[cfg(any(feature = "bms-felicity", feature = "bms-probe"))]
     bms.attach(network.clone());
     #[cfg(feature = "remote")]
