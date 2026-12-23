@@ -381,9 +381,11 @@ async fn the_password_alone_does_not_log_in() {
         assert!(headers.get(header::SET_COOKIE).is_none());
         assert_eq!(json(&body)["field"], "captcha");
     }
-    // A wrong password uses the solution up.
+    // A wrong password uses the solution up, a second later.
     let solved = captcha(&app).await;
+    let started = tokio::time::Instant::now();
     call(&app, login(&format!("password=guess&altcha={solved}"))).await;
+    assert!(started.elapsed() >= Duration::from_secs(1));
     let (_, headers, _) = call(
         &app,
         login(&format!("password=correct+horse+battery&altcha={solved}")),
@@ -2208,7 +2210,8 @@ async fn a_build_script_sends_a_device_its_own_image_through_a_session() {
     let (status, _, _) = call(&app, script("POST", uri.clone(), "wrong", image.clone())).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     // Built for another device: it would take that one's identity.
-    let (status, _, _) = call(&app, script("POST", uri.clone(), &token, "firmware")).await;
+    let other = format!("\u{1}firmware {} more", "f".repeat(id.len()));
+    let (status, _, _) = call(&app, script("POST", uri.clone(), &token, other)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(listed(&app, &cookies, &id).await["requested"], false);
     // One that registered itself has no build.

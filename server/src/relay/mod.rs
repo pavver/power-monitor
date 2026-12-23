@@ -280,4 +280,31 @@ mod tests {
             "offline"
         );
     }
+
+    /// The panel session `link` keeps after the device set `set_cookie`.
+    fn kept(link: &Link, set_cookie: &str) -> Option<String> {
+        link.update_panel_session(set_cookie);
+        link.panel_session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    #[test]
+    fn the_panel_session_follows_the_devices_set_cookie() {
+        let link = Link::new();
+        let cookie = remote::PANEL_COOKIE;
+        assert_eq!(
+            kept(&link, &format!("{cookie}=a; Max-Age=60")),
+            Some("a".into())
+        );
+        assert_eq!(
+            kept(&link, &format!("{cookie}=b; Version=0")),
+            Some("b".into())
+        );
+        assert_eq!(kept(&link, &format!("{cookie}=c; max-age=0")), None);
+        assert_eq!(kept(&link, &format!("{cookie}=d")), Some("d".into()));
+        assert_eq!(kept(&link, &format!("{cookie}=")), None);
+        assert_eq!(kept(&link, "other=e"), None, "another cookie leaves it");
+    }
 }

@@ -121,4 +121,13 @@ mod tests {
             serde_json::json!({ "new": 40 * DAY })
         );
     }
+
+    #[test]
+    fn a_login_ends_on_the_second_its_idle_limit_is_reached() {
+        let mut sessions = Sessions::default();
+        sessions.open("a".into(), 0);
+        assert!(sessions.check("a", IDLE_LIMIT_S - 1).valid);
+        sessions.open("b".into(), 0);
+        assert!(!sessions.check("b", IDLE_LIMIT_S).valid);
+    }
 }

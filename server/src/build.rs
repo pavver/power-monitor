@@ -497,4 +497,16 @@ mod tests {
             (32, true, Some(268_600))
         );
     }
+
+    #[test]
+    fn a_kept_build_token_of_32_characters_or_more_stays() {
+        let dir = std::env::temp_dir().join(format!("build-token-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("build-token");
+        for (kept, stays) in [("a".repeat(32), true), ("b".repeat(31), false)] {
+            std::fs::write(&path, &kept).unwrap();
+            assert_eq!(token(Some(&dir)) == kept, stays, "{}", kept.len());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

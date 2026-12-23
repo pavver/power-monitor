@@ -271,3 +271,18 @@ pub(crate) async fn change(
     link.drop_cache();
     outcome
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_head_ends_at_the_first_blank_line() {
+        assert_eq!(
+            split_head(b"status: 200\n\nbody"),
+            Some(("status: 200\n".to_string(), 13))
+        );
+        assert_eq!(split_head(b"\nbody"), Some((String::new(), 1)));
+        assert_eq!(split_head(b"status: 200\nbody"), None);
+    }
+}

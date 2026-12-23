@@ -176,4 +176,13 @@ mod tests {
         gate.redeem("", now() + LIFETIME_S + 1);
         assert!(gate.used.is_empty());
     }
+
+    #[test]
+    fn a_used_solution_is_kept_until_the_second_it_expires() {
+        let mut gate = gate();
+        let at = now();
+        let payload = solve(&gate.challenge(&mut rand::rng(), at).unwrap()).unwrap();
+        assert!(gate.redeem(&payload, at));
+        assert!(!gate.redeem(&payload, at + LIFETIME_S), "still used");
+    }
 }
