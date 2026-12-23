@@ -13,6 +13,6 @@ The server's modules.
 - `features.rs` - the features a build may have, for the admin's form
 - `journal.rs` - a device's journal: the notes its check-ins carried
 - `label.rs` - the admin's own name and note for a device
-- `relay.rs` - the shared proxy per device: coalesced GETs, cache
+- `relay/` - the shared proxy per device: coalesced GETs, cache
 - `sessions.rs` - the admin's logins
 - `update.rs` - sends a device the image built for it
