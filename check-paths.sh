@@ -11,7 +11,7 @@ status=0
 # Home folders (Linux, macOS, Windows), tool scratch folders, file URLs,
 # and "~/" paths to project checkouts.
 LOCAL='(/home/[A-Za-z0-9_.-]+/|/Users/[A-Za-z0-9_.-]+/|[A-Za-z]:\\Users\\|/tmp/claude|file://|~/(rust|src|projects|code)/)'
-if hits=$(git ls-files -z | grep -zv -e '^check-paths\.sh$' -e '^firmware/vendor/' \
+if hits=$(git ls-files -z | grep -zv -e '^check-paths\.sh$' \
     | xargs -0 grep -nIE "$LOCAL" 2>/dev/null); then
   echo "Local paths in tracked files:"
   echo "$hits"
@@ -28,6 +28,6 @@ while IFS= read -r manifest; do
       *) echo "$manifest: path dependency \"$dep\" is outside the repository"; status=1 ;;
     esac
   done < <(grep -oE 'path *= *"[^"]+"' "$manifest" | sed -E 's/.*"([^"]+)"/\1/')
-done < <(git ls-files '*Cargo.toml' | grep -v '^firmware/vendor/')
+done < <(git ls-files '*Cargo.toml')
 
 exit $status

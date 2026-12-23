@@ -11,7 +11,7 @@ use altcha::{
     VerifySolutionOptions,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use rand::Rng;
+use rand::{Rng, RngExt};
 
 pub const LIFETIME_S: i64 = 300;
 const ALGORITHM: &str = "PBKDF2/SHA-256";

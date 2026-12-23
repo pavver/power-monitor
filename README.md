@@ -549,7 +549,4 @@ Bluetooth бракує пам'яті прийняти повний образ, �
 
 [MIT](LICENSE). Шрифт сторінки — [SIL Open Font License](firmware/ui/OFL.txt). Записи кадрів BMS у
 `power-core/src/jk_frames.rs` взято з [esphome-jk-bms](https://github.com/syssi/esphome-jk-bms)
-(Apache-2.0). У `firmware/vendor/esp32-nimble/` лежить копія бібліотеки
-[esp32-nimble](https://github.com/taks/esp32-nimble) 0.13.0 (Apache-2.0) з виправленням підключення;
-що змінено й навіщо — у [PATCHED.md](firmware/vendor/esp32-nimble/PATCHED.md), запит на включення в
-бібліотеку — [taks/esp32-nimble#210](https://github.com/taks/esp32-nimble/pull/210).
+(Apache-2.0).
