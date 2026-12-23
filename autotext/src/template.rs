@@ -1067,4 +1067,24 @@ mod tests {
             );
         }
     }
+
+    /// A writer whose first write fails, as a full buffer would.
+    struct FailsOnce(bool, String);
+
+    impl fmt::Write for FailsOnce {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            if std::mem::replace(&mut self.0, false) {
+                return Err(fmt::Error);
+            }
+            self.1.push_str(s);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_called_template_that_fails_to_write_fails_the_render() {
+        let lib = [("a", "x")];
+        let mut out = FailsOnce(true, String::new());
+        assert_eq!(render_with("{@a}", &[], &lib, &mut out), Err(fmt::Error));
+    }
 }

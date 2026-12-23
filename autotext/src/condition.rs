@@ -295,4 +295,10 @@ mod tests {
         assert!(neg_lt.holds(Some("abc")));
         assert!(neg_lt.holds(None));
     }
+
+    #[test]
+    fn a_bang_negates_the_condition() {
+        assert!(parse("!x=1").is_ok_and(|c| c.negated()));
+        assert!(parse("x=1").is_ok_and(|c| !c.negated()));
+    }
 }

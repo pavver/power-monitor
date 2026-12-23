@@ -1141,4 +1141,18 @@ mod tests {
         let values = [Some("off"), Some("idle"), Some("on"), Some("off")];
         assert_eq!(fired(&autos, &values), [NONE, NONE, vec![0], NONE]);
     }
+
+    #[test]
+    fn a_sound_step_and_minute_are_no_fault() {
+        let known = |s: &str| s == "temp";
+        for trigger in [
+            Trigger::Step {
+                sensor: "temp".into(),
+                step: 0.5,
+            },
+            Trigger::At { minute: 1439 },
+        ] {
+            assert_eq!(validate(&one(trigger)[0], &known), Ok(()));
+        }
+    }
 }
