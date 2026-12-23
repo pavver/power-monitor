@@ -1012,6 +1012,15 @@ mod tests {
     }
 
     #[test]
+    fn a_section_body_is_checked_and_searched_too() {
+        assert_eq!(
+            validate("{name?{@missing}}", &|_| None, &|_| false),
+            Err(TemplateError::NoTemplate)
+        );
+        assert!(uses_with("{name?{secret}}", &NoTemplates, &|n| n == "secret"));
+    }
+
+    #[test]
     fn uses_with_follows_calls() {
         let lib = [
             ("battery", "{bms_soc}% ({bms_voltage} В)"),

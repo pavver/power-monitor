@@ -1082,4 +1082,63 @@ mod tests {
         .to_string()
         .is_empty());
     }
+
+    fn one(trigger: Trigger) -> [Automation; 1] {
+        [Automation {
+            trigger,
+            conditions: vec![],
+            action: Action::Send,
+            text: "x".into(),
+        }]
+    }
+
+    /// The indexes `values` fires, tick after tick.
+    fn fired(autos: &[Automation], values: &[Option<&str>]) -> Vec<Vec<usize>> {
+        let mut engine = Engine::new(autos.len());
+        let ticks = values.iter().zip(1..);
+        ticks
+            .map(|(value, ms)| engine.tick(autos, dummy_now(ms), &[("temp", *value)]))
+            .collect()
+    }
+
+    fn below() -> [Automation; 1] {
+        one(Trigger::Below {
+            sensor: "temp".into(),
+            threshold: 20.0,
+            hysteresis: 1.0,
+        })
+    }
+
+    const NONE: Vec<usize> = Vec::new();
+
+    #[test]
+    fn a_first_value_right_at_the_threshold_arms_below() {
+        assert_eq!(fired(&below(), &[Some("20"), Some("19")]), [NONE, vec![0]]);
+    }
+
+    #[test]
+    fn reaching_the_threshold_is_not_falling_under_it() {
+        assert_eq!(fired(&below(), &[Some("25"), Some("20")]), [NONE, NONE]);
+    }
+
+    #[test]
+    fn rising_just_to_threshold_plus_hysteresis_does_not_arm_again() {
+        let values = [Some("25"), Some("19"), Some("21"), Some("19")];
+        assert_eq!(fired(&below(), &values), [NONE, vec![0], NONE, NONE]);
+    }
+
+    #[test]
+    fn a_missing_value_does_not_fire_below() {
+        assert_eq!(fired(&below(), &[Some("25"), None]), [NONE, NONE]);
+    }
+
+    #[test]
+    fn becomes_fires_only_on_the_change_to_its_value() {
+        let autos = one(Trigger::Becomes {
+            sensor: "temp".into(),
+            value: "on".into(),
+        });
+        let values = [Some("off"), Some("idle"), Some("on"), Some("off")];
+        assert_eq!(fired(&autos, &values), [NONE, NONE, vec![0], NONE]);
+    }
 }

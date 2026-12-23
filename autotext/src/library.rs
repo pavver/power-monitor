@@ -103,11 +103,10 @@ pub fn check_calls(name: &str, text: &str, library: &dyn Library) -> Result<(), 
     if !name.is_empty() {
         chain.push(name.to_string());
     }
-    check_calls_inner(name, text, library, &mut chain)
+    check_calls_inner(text, library, &mut chain)
 }
 
 fn check_calls_inner(
-    root_name: &str,
     text: &str,
     library: &dyn Library,
     chain: &mut Vec<String>,
@@ -124,15 +123,11 @@ fn check_calls_inner(
             return Err(CallError::TooDeep(chain.clone()));
         }
 
+        // A template the library does not have has no calls to check.
         let mut err = None;
-        if !root_name.is_empty() && called == root_name {
-            err = check_calls_inner(root_name, text, library, chain).err();
-        } else {
-            // A template the library does not have has no calls to check.
-            library.read(called, &mut |callee_text| {
-                err = check_calls_inner(root_name, callee_text, library, chain).err();
-            });
-        }
+        library.read(called, &mut |callee_text| {
+            err = check_calls_inner(callee_text, library, chain).err();
+        });
 
         chain.pop();
 
@@ -141,4 +136,25 @@ fn check_calls_inner(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `library` answers for `name`: whether it has it, and the text.
+    fn lookup(library: &dyn Library, name: &str) -> (bool, Option<String>) {
+        let mut text = None;
+        let found = library.read(name, &mut |t| text = Some(t.to_string()));
+        (found, text)
+    }
+
+    #[test]
+    fn a_library_says_whether_it_has_the_template() {
+        let lib = [("a", "x")];
+        assert_eq!(lookup(&lib, "a"), (true, Some("x".into())));
+        assert_eq!(lookup(&lib, "b"), (false, None));
+        assert_eq!(lookup(&&lib[..], "b"), (false, None));
+        assert_eq!(lookup(&NoTemplates, "a"), (false, None));
+    }
 }
