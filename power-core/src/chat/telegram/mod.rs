@@ -22,15 +22,39 @@ pub fn fit_text(text: &str) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
-    let mut units = 0;
-    Some(
-        text.chars()
-            .take_while(|c| {
-                units += c.len_utf16();
-                units <= MAX_TEXT_CHARS
-            })
-            .collect(),
-    )
+    let mut out = String::new();
+    fmt::Write::write_str(&mut Fitting::new(&mut out), text).ok()?;
+    Some(out)
+}
+
+/// Passes text on up to `MAX_TEXT_CHARS`, then drops the rest: a render
+/// written through it holds no more than Telegram takes, however much its
+/// template gives.
+pub struct Fitting<'a> {
+    out: &'a mut dyn fmt::Write,
+    units: usize,
+}
+
+impl<'a> Fitting<'a> {
+    pub fn new(out: &'a mut dyn fmt::Write) -> Self {
+        Fitting { out, units: 0 }
+    }
+}
+
+impl fmt::Write for Fitting<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut end = 0;
+        for (at, c) in text.char_indices() {
+            if self.units + c.len_utf16() > MAX_TEXT_CHARS {
+                // Full: nothing after this fits, a shorter char neither.
+                self.units = MAX_TEXT_CHARS;
+                break;
+            }
+            self.units += c.len_utf16();
+            end = at + c.len_utf8();
+        }
+        self.out.write_str(&text[..end])
+    }
 }
 
 /// A chat (or a topic of a forum group) that wrote to the bot, offered as
@@ -212,6 +236,24 @@ mod tests {
         let cut = fit_text(&long).unwrap();
         assert_eq!(cut.chars().count(), MAX_TEXT_CHARS);
         assert!(long.starts_with(&cut));
+    }
+
+    #[test]
+    fn a_text_written_in_pieces_stops_growing_at_telegrams_limit() {
+        // A render writes piece by piece: what it holds stays bounded
+        // however much the template would give.
+        use std::fmt::Write;
+        let mut out = String::new();
+        let mut fitting = Fitting::new(&mut out);
+        for _ in 0..10_000 {
+            fitting.write_str("😀ї").unwrap();
+        }
+        let units: usize = out.chars().map(char::len_utf16).sum();
+        assert!(
+            units <= MAX_TEXT_CHARS && units > MAX_TEXT_CHARS - 3,
+            "{units}"
+        );
+        assert!(out.starts_with("😀ї😀ї"));
     }
 
     const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";

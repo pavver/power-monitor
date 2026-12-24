@@ -104,6 +104,15 @@ pub struct Settings {
     pub(super) status_config: RwLock<StatusConfig>,
 }
 
+/// Keeps the setup network's password as the panel's, at once: still the
+/// panel's once a network is saved.
+fn setup_password(nvs: &EspNvs<NvsDefault>) -> anyhow::Result<PasswordHash> {
+    let setup = crate::network::setup_login().password;
+    let new = NewPassword::parse(&setup).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let hash = PasswordHash::new(&new, crate::random());
+    nvs.set_str(PASSWORD, &PasswordHash::to_kept(Some(&hash)))?;
+    Ok(hash)
+}
 impl Settings {
     /// Loads what is stored; a part that is missing or no longer valid counts as unset.
     pub fn load(partition: EspDefaultNvsPartition) -> anyhow::Result<Self> {
@@ -122,12 +131,12 @@ impl Settings {
         let mut password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
         let built_in = built_in_password().is_some();
         if power_core::auth::starts_with_setup_password(kept.as_deref(), built_in, wifi.is_some()) {
-            // Kept at once: still the panel's once a network is saved.
-            let setup = crate::network::setup_login().password;
-            let new = NewPassword::parse(&setup).map_err(|e| anyhow::anyhow!("{e}"))?;
-            let hash = PasswordHash::new(&new, crate::random());
-            nvs.set_str(PASSWORD, &PasswordHash::to_kept(Some(&hash)))?;
-            password = Some(hash);
+            // Not fatal: a failed load would restart the device into the
+            // same failure; the panel then stays open, as before this.
+            match setup_password(&nvs) {
+                Ok(hash) => password = Some(hash),
+                Err(error) => log::error!("the setup password not kept: {error:#}"),
+            }
         }
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
         #[cfg(bms)]

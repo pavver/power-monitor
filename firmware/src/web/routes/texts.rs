@@ -107,8 +107,10 @@ fn preview(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Re
         Box::new(move |_, body| {
             check_template(&dev, body)?;
             let v = current_values(&dev);
+            // As Telegram gets it, and no bigger: see `Fitting`.
             let mut out = String::new();
-            autotext::template::render_with(body, &v.as_slice(), &*dev.settings, &mut out)
+            let mut fitting = power_core::telegram::Fitting::new(&mut out);
+            autotext::template::render_with(body, &v.as_slice(), &*dev.settings, &mut fitting)
                 .map_err(|e| e.to_string())?;
             json(&serde_json::json!({ "text": out }))
         }),

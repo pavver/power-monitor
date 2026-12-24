@@ -103,15 +103,26 @@ pub fn check_calls(name: &str, text: &str, library: &dyn Library) -> Result<(), 
     if !name.is_empty() {
         chain.push(name.to_string());
     }
-    check_calls_inner(text, library, &mut chain)
+    check_calls_inner(text, library, &mut chain, &mut Vec::new())
 }
 
+/// `checked`: each template already checked whole, and the longest chain
+/// it was checked at. Any cycle reachable from it was found then; a chain
+/// no longer than that one is no deeper: no need to read it again.
 fn check_calls_inner(
     text: &str,
     library: &dyn Library,
     chain: &mut Vec<String>,
+    checked: &mut Vec<(String, usize)>,
 ) -> Result<(), CallError> {
     for called in calls(text) {
+        let at = chain.len() + 1;
+        if checked
+            .iter()
+            .any(|(name, len)| name == called && at <= *len)
+        {
+            continue;
+        }
         if let Some(pos) = chain.iter().position(|n| n == called) {
             let mut cycle = chain[pos..].to_vec();
             cycle.push(called.to_string());
@@ -126,7 +137,7 @@ fn check_calls_inner(
         // A template the library does not have has no calls to check.
         let mut err = None;
         library.read(called, &mut |callee_text| {
-            err = check_calls_inner(callee_text, library, chain).err();
+            err = check_calls_inner(callee_text, library, chain, checked).err();
         });
 
         chain.pop();
@@ -134,6 +145,8 @@ fn check_calls_inner(
         if let Some(e) = err {
             return Err(e);
         }
+        checked.retain(|(name, _)| name != called);
+        checked.push((called.to_string(), at));
     }
     Ok(())
 }
@@ -147,6 +160,49 @@ mod tests {
         let mut text = None;
         let found = library.read(name, &mut |t| text = Some(t.to_string()));
         (found, text)
+    }
+
+    /// Counts the reads it answers.
+    struct Counting<'a>(&'a [(&'a str, &'a str)], std::cell::Cell<usize>);
+
+    impl Library for Counting<'_> {
+        fn read(&self, name: &str, with: &mut dyn FnMut(&str)) -> bool {
+            self.1.set(self.1.get() + 1);
+            self.0.read(name, with)
+        }
+    }
+
+    #[test]
+    fn a_template_called_many_times_is_checked_once() {
+        // Checked as written, each call read again: 64 * 64 * 64 reads, on
+        // every start (the device reads its automations back).
+        let fan = |name: &str| format!("{{@{name}}}").repeat(64);
+        let (c, b) = (fan("d"), fan("c"));
+        let lib = [("d", "x"), ("c", c.as_str()), ("b", b.as_str())];
+        let counting = Counting(&lib, std::cell::Cell::new(0));
+        assert_eq!(check_calls("a", &fan("b"), &counting), Ok(()));
+        assert!(
+            counting.1.get() <= 3 * MAX_DEPTH,
+            "{} reads",
+            counting.1.get()
+        );
+    }
+
+    #[test]
+    fn a_template_checked_under_one_caller_is_not_read_again_under_another() {
+        let lib = [("b", "{@d}"), ("c", "{@d}"), ("d", "x")];
+        let counting = Counting(&lib, std::cell::Cell::new(0));
+        assert_eq!(check_calls("a", "{@b}{@c}", &counting), Ok(()));
+        assert_eq!(counting.1.get(), 3, "b, d, c");
+    }
+
+    #[test]
+    fn a_template_checked_already_does_not_vouch_for_another() {
+        let lib = [("x", ""), ("y", "{@y}")];
+        assert!(matches!(
+            check_calls("a", "{@x}{@y}", &lib),
+            Err(CallError::Cycle(_))
+        ));
     }
 
     #[test]

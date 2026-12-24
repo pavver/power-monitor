@@ -98,10 +98,11 @@ impl Device {
             &status_tpl,
             &v.as_slice(),
             &*self.settings,
-            &mut status_rendered,
+            &mut power_core::telegram::Fitting::new(&mut status_rendered),
         )
         .map_err(|e| format!("{e:?}"))?;
         let text = format!("🔔 Тестове повідомлення\n\n{status_rendered}");
+        let text = power_core::telegram::fit_text(&text).unwrap_or(text);
         telegram::send(bot, &text).map(|_| ())
     }
 }

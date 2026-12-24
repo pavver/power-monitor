@@ -13,6 +13,7 @@ use power_core::outbox::Outbox;
 use power_core::power::Line;
 use power_core::settings::Bot;
 use power_core::startup::Step as Starting;
+use power_core::telegram::Fitting;
 use power_core::telegram::Outcome;
 use power_core::texts::{self, Snapshot};
 
@@ -168,9 +169,13 @@ impl Messenger {
     fn act(&mut self, automation: &Automation, values: &[(&str, Option<&str>)]) {
         match automation.action {
             Action::Send => {
+                // Through `Fitting`: a template giving more than Telegram
+                // takes would otherwise need one block as big, and the
+                // allocation failing restarts the device.
                 let mut text = String::new();
+                let mut fitting = Fitting::new(&mut text);
                 if let Err(error) =
-                    render_with(&automation.text, values, &*self.settings, &mut text)
+                    render_with(&automation.text, values, &*self.settings, &mut fitting)
                 {
                     log::warn!("automation text: {error:?}");
                 }
@@ -233,7 +238,11 @@ impl Messenger {
             .template(texts::STATUS_TEMPLATE)
             .unwrap_or_default();
         let settings = self.settings.clone();
-        let render = |out: &mut dyn fmt::Write| render_with(&template, values, &*settings, out);
+        // Bounded: Telegram refuses a longer text, and would be asked again
+        // every tick.
+        let render = |out: &mut dyn fmt::Write| {
+            render_with(&template, values, &*settings, &mut Fitting::new(out))
+        };
         match step {
             Step::Wait => Ok(()),
             Step::Edit(id) => self.edit_status(bot, id, &render),
