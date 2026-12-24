@@ -24,6 +24,7 @@ pub fn request(address: u8) -> [u8; 8] {
 /// The block's registers from what came; `Ok(None)` while more is due.
 /// About one reply in ten comes a byte short: it fails its CRC.
 pub fn registers(address: u8, reply: &[u8]) -> Result<Option<Vec<u16>>, Error> {
+    let reply = modbus::past_glitch(reply);
     let [count_hi, count_lo] = COUNT.to_be_bytes();
     let length = 4 + 2 * usize::from(COUNT) + 2;
     match reply {
@@ -102,6 +103,15 @@ mod tests {
                 power_mw: 16_032,
             })
         );
+    }
+
+    #[test]
+    fn a_line_glitch_before_the_reply_is_passed_over() {
+        let mut line = vec![0x00];
+        line.extend_from_slice(&REPLY);
+        assert_eq!(registers(1, &line), registers(1, &REPLY));
+        let exception = [0xFF, 0x01, 0x83, 0x02, 0xc0, 0xf1];
+        assert_eq!(registers(1, &exception), Err(Error::Exception(2)));
     }
 
     #[test]

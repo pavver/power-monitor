@@ -32,8 +32,19 @@ const LOST: u32 = 30;
 struct Found {
     /// The pack's address on a bus, once one answered.
     address: Option<u8>,
+    /// Polls in a row that failed at that address.
+    misses: u8,
     device: Option<DeviceInfo>,
+    /// Device info was asked for: a bus master that does not answer it is
+    /// not asked again every poll.
+    #[cfg(any(feature = "bms-jk-rs485", feature = "bms-wired-auto"))]
+    device_asked: bool,
 }
+
+/// Failed polls in a row before the bus is searched again: one damaged
+/// reply (Felicity sends about one in ten) is no pack gone, and a search
+/// costs seconds and may settle on another pack of the bus.
+const FORGET_ADDRESS_AFTER: u8 = 5;
 
 /// How a BMS is asked.
 struct Protocol {
@@ -100,7 +111,7 @@ fn jk_pb(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
         })
     };
     let (address, frame) = on_bus(found, ADDRESSES, |address| ask(address, Ask::CellInfo))?;
-    if found.device.is_none() {
+    if !std::mem::replace(&mut found.device_asked, true) {
         // The master of the bus may not say; the cells are read anyway.
         if let Ok(Frame::DeviceInfo(device)) = ask(address, Ask::DeviceInfo) {
             found.device = Some(device);
@@ -260,6 +271,8 @@ impl Bms {
                 return false;
             }
         };
+        // Nothing found through another protocol, or before giving up, holds.
+        self.shared.update(|state| state.found = Found::default());
         let (mut answered, mut misses) = (false, 0);
         loop {
             let mut found = std::mem::take(&mut self.shared.lock().found);
@@ -295,10 +308,15 @@ impl State {
                 self.reading = Some((Instant::now(), reading));
                 self.searching = false;
                 self.error = None;
+                self.found.misses = 0;
             }
             Err(error) => {
                 // A pack moved or gone: look along the bus again.
-                self.found.address = None;
+                self.found.misses = self.found.misses.saturating_add(1);
+                if self.found.misses >= FORGET_ADDRESS_AFTER {
+                    self.found.address = None;
+                    self.found.misses = 0;
+                }
                 self.error = Some(error);
             }
         }

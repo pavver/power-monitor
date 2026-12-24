@@ -9,6 +9,7 @@ pub const MAX_SPREAD_MV: u16 = 100;
 /// What the pin showed over one burst of conversions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pin {
+    /// The mean of the 10th to 90th percentile: a rare spike does not move it.
     pub mean_mv: u32,
     /// The 10th to 90th percentile range: a rare spike is left out.
     pub spread_mv: u16,
@@ -19,9 +20,10 @@ impl Pin {
         let mut sorted = samples.to_vec();
         sorted.sort_unstable();
         let tail = sorted.len() / 10;
-        let spread_mv = sorted.get(sorted.len().checked_sub(1 + tail)?)? - sorted[tail];
-        let total: u32 = samples.iter().map(|&mv| u32::from(mv)).sum();
-        let mean_mv = total / u32::try_from(samples.len()).ok()?;
+        let middle = sorted.get(tail..sorted.len().checked_sub(tail)?)?;
+        let spread_mv = middle.last()? - middle.first()?;
+        let total: u32 = middle.iter().map(|&mv| u32::from(mv)).sum();
+        let mean_mv = total / u32::try_from(middle.len()).ok()?;
         Some(Self { mean_mv, spread_mv })
     }
 
@@ -57,6 +59,17 @@ mod tests {
         samples[40] = 0;
         assert_eq!(Pin::of(&samples).unwrap().spread_mv, 0);
         assert!(Pin::of(&samples).unwrap().steady_mv().is_some());
+    }
+
+    #[test]
+    fn a_rare_spike_does_not_move_the_voltage() {
+        // A 0 mV conversion among 64 would pull the mean down 30 mV: on the
+        // pack, through the divider, near a volt.
+        let mut samples = [1_900; 64];
+        samples[20] = 0;
+        assert_eq!(Pin::of(&samples).unwrap().mean_mv, 1_900);
+        samples[30] = 4_095;
+        assert_eq!(Pin::of(&samples).unwrap().mean_mv, 1_900);
     }
 
     #[test]

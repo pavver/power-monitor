@@ -238,7 +238,8 @@ impl State {
     fn took(&mut self, mut reading: Reading) -> Keep {
         let now = Instant::now();
         let mut keep = Keep::default();
-        if reading.counters.is_none() {
+        let metered = reading.counters.is_none();
+        if metered {
             if let Some((at, _)) = &self.reading {
                 let ms = now.duration_since(*at).as_millis();
                 self.meter
@@ -256,6 +257,12 @@ impl State {
         if let (Some(counters), Some(local)) = (reading.counters, crate::clock::local()) {
             if self.days.take(counters, local) {
                 keep.days = Some(self.days);
+                // The day starts from the meter as it is now: a restart
+                // must not bring back an older one, behind that start.
+                if metered {
+                    self.meter_kept = Some(now);
+                    keep.meter = Some(counters);
+                }
             }
         }
         self.reading = Some((now, reading));

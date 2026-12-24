@@ -112,3 +112,20 @@ fn a_write_of_registers_is_laid_out_as_jk_pb_hears_it() {
         })
     );
 }
+
+#[test]
+fn a_line_glitch_before_the_reply_is_passed_over() {
+    // RS485 lines often show a 0x00 or 0xFF as the driver turns round: no
+    // unit has that address (1..=247), so it starts no reply.
+    let reply = framed(&[1, 3, 4, 0x14, 0xB8, 0xFF, 0xF6]);
+    for glitch in [[0x00].as_slice(), &[0xFF], &[0xF8], &[0x00, 0xFF]] {
+        let mut line = glitch.to_vec();
+        line.extend_from_slice(&reply);
+        assert_eq!(
+            registers(1, 2, &line),
+            Ok(Some(vec![5304, 0xFFF6])),
+            "{glitch:?}"
+        );
+        assert_eq!(registers(1, 2, &line[..line.len() - 1]), Ok(None));
+    }
+}

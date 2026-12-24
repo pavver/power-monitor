@@ -60,6 +60,7 @@ pub fn read_holding(unit: u8, start: u16, count: u16) -> [u8; 8] {
 /// The registers in `reply` to `read_holding(unit, _, count)`; `None`
 /// while more bytes are due.
 pub fn registers(unit: u8, count: u16, reply: &[u8]) -> Result<Option<Vec<u16>>, Error> {
+    let reply = past_glitch(reply);
     // An exception is five bytes; registers come after their byte count.
     let [address, function, third, ..] = *reply else {
         return Ok(None);
@@ -83,6 +84,16 @@ pub fn registers(unit: u8, count: u16, reply: &[u8]) -> Result<Option<Vec<u16>>,
     }
     let (words, _) = frame[3..length - 2].as_chunks::<2>();
     Ok(Some(words.iter().map(|w| u16::from_be_bytes(*w)).collect()))
+}
+
+/// `reply` from its first byte that can be a unit's address (1..=247): a
+/// line turning round often shows a 0x00 or 0xFF before the reply.
+pub fn past_glitch(reply: &[u8]) -> &[u8] {
+    let start = reply
+        .iter()
+        .position(|byte| (1..=247).contains(byte))
+        .unwrap_or(reply.len());
+    &reply[start..]
 }
 
 /// The answers to blocks of registers read one after another, by address.
