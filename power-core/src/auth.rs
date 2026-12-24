@@ -148,6 +148,18 @@ impl Sessions {
     }
 }
 
+/// Whether a change asked of the panel comes from its own page: a page on
+/// another site, open in the owner's browser at home, can send the panel
+/// forms too (and the browser sends the owner's cookie with them). Browsers
+/// name the page in `Origin`; without it the request is no page elsewhere.
+pub fn same_origin(origin: Option<&str>, host: Option<&str>) -> bool {
+    match (origin, host) {
+        (None, _) => true,
+        (Some(origin), Some(host)) => origin.strip_prefix("http://") == Some(host),
+        (Some(_), None) => false,
+    }
+}
+
 /// `Set-Cookie` value that removes the session cookie.
 pub fn expired_cookie() -> String {
     format!("{COOKIE}=; Path=/; Max-Age=0")
@@ -372,5 +384,18 @@ mod tests {
             !starts_with_setup_password(None, false, true),
             "already in use"
         );
+    }
+
+    #[test]
+    fn a_change_is_taken_from_the_panels_own_page_only() {
+        let host = Some("192.168.1.20");
+        assert!(same_origin(Some("http://192.168.1.20"), host));
+        assert!(same_origin(None, host), "no Origin: not a browser's page elsewhere");
+        assert!(same_origin(Some("http://192.168.1.20:8080"), Some("192.168.1.20:8080")));
+        assert!(!same_origin(Some("http://evil.example"), host));
+        assert!(!same_origin(Some("http://192.168.1.20.evil.example"), host));
+        assert!(!same_origin(Some("null"), host));
+        assert!(!same_origin(Some("https://192.168.1.20"), host));
+        assert!(!same_origin(Some("http://192.168.1.20"), None));
     }
 }

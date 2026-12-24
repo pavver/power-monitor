@@ -156,7 +156,7 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
 
 /// Joining a chosen network: on trial when chosen over remote support,
 /// where a network that does not lead back to the server would strand
-/// the device (power_core::wifi_trial).
+/// the device (power_core::remote::trial).
 fn connect_command(credentials: WifiCredentials, via_relay: bool) -> Command {
     #[cfg(feature = "remote")]
     if via_relay {
@@ -272,14 +272,31 @@ pub(super) fn mains2(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> 
 #[cfg(feature = "remote")]
 pub(super) fn remote(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
-    post(server, auth, "/api/remote", move |body| {
-        let settings = RemoteSettings::from_form(body).map_err(|e| e.to_string())?;
-        dev.settings
-            .save_remote(settings)
-            .map_err(|e| e.to_string())?;
-        dev.remote.reconfigure();
-        json(&"saved")
-    })?;
+    super::accept_seeing(
+        server,
+        auth,
+        "/api/remote",
+        MAX_FORM,
+        move |_, body, via_relay| {
+            use power_core::remote::trial::{relayed_change, RelayedChange};
+            let settings = RemoteSettings::from_form(body).map_err(|e| e.to_string())?;
+            if via_relay {
+                match relayed_change(&dev.settings.remote(), &settings) {
+                    RelayedChange::Refuse(why) => return Err(why.into()),
+                    RelayedChange::Trial => {
+                        dev.remote.try_server(settings);
+                        return json(&"trial");
+                    }
+                    RelayedChange::Keep => {}
+                }
+            }
+            dev.settings
+                .save_remote(settings)
+                .map_err(|e| e.to_string())?;
+            dev.remote.reconfigure();
+            json(&"saved")
+        },
+    )?;
 
     let dev = d.clone();
     post(server, auth, "/api/remote/connect", move |_| {

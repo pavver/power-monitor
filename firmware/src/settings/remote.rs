@@ -7,6 +7,8 @@ use power_core::remote::{Identity, RemoteSettings};
 use super::built_in::{built_in_identity, built_in_remote};
 use super::{current, read, Settings};
 use crate::locks::held;
+#[cfg(feature = "remote")]
+use crate::locks::writing;
 
 const REMOTE: &str = "remote";
 const IDENTITY: &str = "remote_id";
@@ -23,6 +25,13 @@ impl Settings {
 
     pub fn save_remote(&self, remote: RemoteSettings) -> anyhow::Result<()> {
         self.keep(REMOTE, Some(remote.to_form()), &self.remote, remote)
+    }
+
+    /// Holds `remote` without storing it: a change on trial (see
+    /// `Remote::try_server`). A restart goes back to the settings stored.
+    #[cfg(feature = "remote")]
+    pub fn hold_remote(&self, remote: RemoteSettings) {
+        *writing(&self.remote) = remote;
     }
 
     /// Who this device is to the remote server: the one built in for it

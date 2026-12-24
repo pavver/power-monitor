@@ -2545,10 +2545,12 @@ async function mains2Back(on) {
 let remoteDirty = false;
 $("remote-server").addEventListener("input", () => { remoteDirty = true; });
 
+/* "trial": another server chosen over remote support, kept once it answers. */
 async function saveRemote(enabled) {
-  await api("/api/remote", {enabled: enabled ? "1" : "", server: $("remote-server").value.trim()});
+  const answer = await api("/api/remote", {enabled: enabled ? "1" : "", server: $("remote-server").value.trim()});
   remoteDirty = false;
   await refreshState();
+  return answer;
 }
 
 /* The switch moves only when the device took the new value. */
@@ -2559,8 +2561,10 @@ const remoteSwitch = opToggle($("remote-switch"), async enabled => {
 
 actionButton($("remote-save"), async () => {
   say("remote-msg", "");
-  await saveRemote(remoteSwitch.checked);
-  say("remote-msg", "Адресу збережено.", "ok");
+  const answer = await saveRemote(remoteSwitch.checked);
+  say("remote-msg", answer === "trial"
+    ? "Новий сервер на випробуванні: якщо він не відповість за 5 хвилин, пристрій повернеться до попереднього."
+    : "Адресу збережено.", "ok");
 }, {msg: "remote-msg"});
 
 actionButton($("remote-connect"), async () => {

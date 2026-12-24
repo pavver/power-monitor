@@ -12,7 +12,10 @@ use embedded_svc::io::{Read, Write};
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use esp_idf_svc::timer::EspTaskTimerService;
 use power_core::api::Link;
-use power_core::remote::{self, Due, Identity, Next, Phase, Schedule, Server, Silence};
+use power_core::remote::trial::{trial_step, TrialStep, TRIAL_MS};
+use power_core::remote::{
+    self, Due, Identity, Next, Phase, RemoteSettings, Schedule, Server, Silence,
+};
 use power_core::startup::Step;
 use serde_json::json;
 
@@ -55,6 +58,14 @@ struct State {
     /// Counts the asks from outside (settings, connect, end): a sleep that
     /// began after the one it saw last does not miss the next.
     wakes: u32,
+    /// A server chosen over remote support, held but not yet stored.
+    trial: Option<Trial>,
+}
+
+/// Since when a server change is on trial, and the settings before it.
+struct Trial {
+    started_ms: u64,
+    before: RemoteSettings,
 }
 
 #[derive(Clone)]
@@ -72,6 +83,7 @@ impl Remote {
             error: None,
             last_contact_ms: None,
             wakes: 0,
+            trial: None,
         };
         let remote = Self {
             shared: Arc::new((Mutex::new(state), Condvar::new())),
@@ -149,13 +161,59 @@ impl Remote {
         })
     }
 
-    /// The settings changed.
+    /// The settings changed (and were stored: a trial is over).
     pub fn reconfigure(&self) {
         let enabled = self.settings.remote().enabled;
         self.wake(|state| {
+            state.trial = None;
             state.schedule.set_enabled(enabled, now_ms());
             state.error = None;
         });
+    }
+
+    /// Another server, chosen over remote support: held, and stored only
+    /// once it answers; `TRIAL_MS` without that and the one before is back
+    /// (power_core::remote::trial). A restart meanwhile goes back too.
+    pub fn try_server(&self, settings: RemoteSettings) {
+        self.wake(|state| {
+            let before = match state.trial.take() {
+                Some(trial) => trial.before,
+                None => self.settings.remote(),
+            };
+            self.settings.hold_remote(settings);
+            let now = now_ms();
+            state.trial = Some(Trial {
+                started_ms: now,
+                before,
+            });
+            state.schedule.check_in_again(now);
+            state.error = None;
+        });
+    }
+
+    /// Ends a trial the server decided: stored once it answered, else the
+    /// settings before it back.
+    fn settle_trial(&self) {
+        let mut state = self.lock();
+        let Some(trial) = &state.trial else { return };
+        let now = now_ms();
+        match trial_step(trial.started_ms, now, state.last_contact_ms) {
+            TrialStep::Wait => {}
+            TrialStep::Keep => {
+                state.trial = None;
+                drop(state);
+                if let Err(error) = self.settings.save_remote(self.settings.remote()) {
+                    log::error!("remote: storing the server on trial: {error}");
+                }
+            }
+            TrialStep::GoBack => {
+                if let Some(trial) = state.trial.take() {
+                    self.settings.hold_remote(trial.before);
+                }
+                state.schedule.check_in_again(now);
+                state.error = Some("новий сервер не відповів: повернуто попередній".into());
+            }
+        }
     }
 
     pub fn connect_now(&self) {
@@ -187,8 +245,17 @@ impl Remote {
 
     /// Sleeps for `ms` (`None`: for as long as it takes) unless woken since
     /// `wakes` was seen.
+    /// A trial cuts the sleep short to be settled in time.
     fn sleep(&self, ms: Option<u64>, wakes: u32) {
         let state = self.lock();
+        let trial_left = state
+            .trial
+            .as_ref()
+            .map(|trial| (trial.started_ms + TRIAL_MS).saturating_sub(now_ms()));
+        let ms = match (ms, trial_left) {
+            (Some(ms), Some(left)) => Some(ms.min(left)),
+            (ms, left) => ms.or(left),
+        };
         let asleep = |state: &mut State| state.wakes == wakes;
         match ms {
             Some(ms) => drop(
@@ -220,6 +287,7 @@ impl Remote {
     fn run(self) {
         let mut session = Session::default();
         loop {
+            self.settle_trial();
             let Some((server, identity, due)) = self.next(&mut session) else {
                 continue;
             };

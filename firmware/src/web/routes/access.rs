@@ -19,12 +19,18 @@ pub(in crate::web) fn access(
 fn sessions(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
     let a = auth.clone();
     server.fn_handler::<anyhow::Error, _>("/api/login", Method::Post, move |mut req| {
+        if crate::web::foreign(&req) {
+            return respond(req, Err(crate::web::FOREIGN.into()));
+        }
         let reply = read_body(&mut req, MAX_FORM).and_then(|body| login(&a, &body));
         respond(req, reply)
     })?;
 
     let a = auth.clone();
     server.fn_handler::<anyhow::Error, _>("/api/logout", Method::Post, move |req| {
+        if crate::web::foreign(&req) {
+            return respond(req, Err(crate::web::FOREIGN.into()));
+        }
         held(&a.sessions).close(req.header("Cookie"));
         respond(
             req,
@@ -64,14 +70,27 @@ fn password(server: &mut Server, auth: &Arc<Auth>) -> anyhow::Result<()> {
 /// Starting over: a factory reset, or a firmware update.
 fn firmware(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::Result<()> {
     let dev = d.clone();
-    post(server, auth, "/api/factory-reset", move |_| {
-        dev.settings.factory_reset().map_err(|e| e.to_string())?;
-        restart_soon();
-        json(&"reset")
-    })?;
+    crate::web::accept_seeing(
+        server,
+        auth,
+        "/api/factory-reset",
+        MAX_FORM,
+        move |_, _, via_relay| {
+            // It forgets the Wi-Fi: a device far away would never be heard again.
+            if via_relay {
+                return Err("Скинути налаштування можна лише на самому пристрої.".into());
+            }
+            dev.settings.factory_reset().map_err(|e| e.to_string())?;
+            restart_soon();
+            json(&"reset")
+        },
+    )?;
 
     let (a, dev) = (auth.clone(), d.clone());
     server.fn_handler::<anyhow::Error, _>("/api/ota", Method::Post, move |mut req| {
+        if crate::web::foreign(&req) {
+            return respond(req, Err(crate::web::FOREIGN.into()));
+        }
         if !a.allows(&req) {
             return deny(req);
         }

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::form;
 
 mod schedule;
-pub mod wifi_trial;
+pub mod trial;
 
 pub use schedule::{Due, Phase, Schedule, Silence, RESTART_AFTER_SILENCE_MS};
 
@@ -663,6 +663,24 @@ mod tests {
             headers,
             "content-type: text/html\ncontent-encoding: gzip\nset-cookie: session=x; Path=/\ncache-control: no-store\n"
         );
+    }
+
+    #[test]
+    fn another_server_is_checked_in_with_at_once_even_mid_session() {
+        let mut schedule = Schedule::new(true, 0);
+        schedule.connect_now(HOUR);
+        assert_eq!(schedule.due(HOUR), Due::Poll);
+        schedule.check_in_again(HOUR);
+        assert_eq!(
+            schedule.due(HOUR),
+            Due::Sleep {
+                ms: FIRST_CHECKIN_MS
+            }
+        );
+        assert_eq!(schedule.due(HOUR + FIRST_CHECKIN_MS), Due::CheckIn);
+        let mut off = Schedule::new(false, 0);
+        off.check_in_again(HOUR);
+        assert_eq!(off.due(HOUR * 2), Due::Never);
     }
 
     #[test]

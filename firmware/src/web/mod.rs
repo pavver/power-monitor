@@ -288,6 +288,14 @@ fn relayed<C: esp_idf_svc::http::server::Connection>(_: &Request<C>) -> bool {
     false
 }
 
+/// A change asked by a page on another site (power_core::auth::same_origin);
+/// the relay's requests carry its key instead.
+fn foreign<C: esp_idf_svc::http::server::Connection>(req: &Request<C>) -> bool {
+    !relayed(req) && !power_core::auth::same_origin(req.header("Origin"), req.header("Host"))
+}
+
+const FOREIGN: &str = "Запит не зі сторінки пристрою: відхилено.";
+
 /// Like `get`, answered only to the support server's relay: what a phone
 /// on the open setup network must not read.
 #[cfg(feature = "remote")]
@@ -385,6 +393,9 @@ pub(super) fn accept_seeing(
 ) -> anyhow::Result<()> {
     let auth = auth.clone();
     server.fn_handler::<anyhow::Error, _>(uri, Method::Post, move |mut req| {
+        if foreign(&req) {
+            return respond(req, Err(FOREIGN.into()));
+        }
         if !auth.allows(&req) {
             return deny(req);
         }

@@ -104,6 +104,16 @@ impl Schedule {
         }
     }
 
+    /// Another server: whatever session there was is with the one before,
+    /// so the new one is checked in with soon.
+    pub fn check_in_again(&mut self, now_ms: u64) {
+        if self.phase != Phase::Off {
+            self.phase = Phase::Waiting {
+                at_ms: now_ms + FIRST_CHECKIN_MS,
+            };
+        }
+    }
+
     /// A request went through the session.
     pub fn used(&mut self, now_ms: u64) {
         if let Phase::Session { last_ms } = &mut self.phase {

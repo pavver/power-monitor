@@ -313,7 +313,7 @@ impl Radio {
     }
 
     /// Joins a network chosen over remote support: kept only once the
-    /// server is reached through it (power_core::wifi_trial).
+    /// server is reached through it (power_core::remote::trial).
     #[cfg(feature = "remote")]
     fn try_network(&mut self, credentials: WifiCredentials) {
         if self.join_chosen(&credentials) {
@@ -332,7 +332,7 @@ impl Radio {
     /// it, else left for the saved one.
     #[cfg(feature = "remote")]
     fn settle_trial(&mut self) {
-        use power_core::remote::wifi_trial::{trial_step, TrialStep};
+        use power_core::remote::trial::{trial_step, TrialStep};
         let Some(trial) = &self.trial else { return };
         let now = crate::status::now_ms();
         match trial_step(trial.started_ms, now, self.status.server_contact_ms()) {
