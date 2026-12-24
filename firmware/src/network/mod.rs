@@ -10,6 +10,7 @@
 //! touched: re-applying the access point's restarts it and drops every phone,
 //! closing the portal before it can show a failed connection.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -27,6 +28,7 @@ use power_core::api::SetupAp;
 use power_core::message::Notice;
 use power_core::portal::{portal_url, SETUP_IP};
 use power_core::radio::{self, Seen, SetupApStep};
+use power_core::reset;
 use power_core::settings::WifiCredentials;
 
 use crate::settings::Settings;
@@ -38,11 +40,11 @@ mod station;
 use station::station;
 #[cfg(feature = "bms-felicity")]
 mod visit;
+pub use setup_ap::setup_login;
 use setup_ap::{announce_channel_switches, offer_portal_uri, setup_ap, setup_ap_netif, spawn_dns};
 #[cfg(feature = "bms-felicity")]
 pub use visit::Visit;
 
-pub const SETUP_SSID: &str = "PowerMonitor-Setup";
 const RECONNECT_EVERY: Duration = Duration::from_secs(10);
 /// Scans disturb clients of the setup access point, so they are rationed.
 const SCAN_AT_MOST_EVERY: Duration = Duration::from_secs(8);
@@ -58,6 +60,10 @@ const HOLD_AFTER_JOIN: Duration = Duration::from_secs(180);
 pub enum Command {
     Scan,
     Connect(WifiCredentials),
+    /// Like `Connect`, chosen over remote support: kept only once the
+    /// server is reached through it.
+    #[cfg(feature = "remote")]
+    TryNetwork(WifiCredentials),
     /// The user is moving to the home network, or setup is complete.
     CloseSetup,
     /// A short visit to another network, back home after it.
@@ -66,6 +72,13 @@ pub enum Command {
 }
 
 type Wifi = BlockingWifi<EspWifi<'static>>;
+
+/// A network chosen over remote support, on trial since `started_ms`.
+#[cfg(feature = "remote")]
+struct Trial {
+    network: WifiCredentials,
+    started_ms: u64,
+}
 
 struct Radio {
     wifi: Wifi,
@@ -79,9 +92,24 @@ struct Radio {
     seen: Vec<Seen>,
     /// The last join of the saved network, aimed by that scan, failed.
     join_failed: bool,
+    /// Until when the saved network is left alone: the owner asked for the
+    /// setup network (`ask_for_setup`) and has not chosen a network since.
+    setup_asked_until: Option<Instant>,
+    /// A network chosen over remote support, joined but not yet saved.
+    #[cfg(feature = "remote")]
+    trial: Option<Trial>,
     settings: Arc<Settings>,
     status: Arc<Status>,
     notices: Sender<Notice>,
+}
+
+/// Set before `start` when the owner asked for the setup network by quick
+/// power-ons (power_core::reset): it opens without joining the saved one.
+static SETUP_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// The next `start` opens the setup network for `reset::SETUP_ASKED_FOR`.
+pub fn ask_for_setup() {
+    SETUP_ASKED.store(true, Ordering::Relaxed);
 }
 
 pub fn start(
@@ -103,6 +131,11 @@ pub fn start(
         last_scan: None,
         seen: Vec::new(),
         join_failed: false,
+        setup_asked_until: SETUP_ASKED
+            .load(Ordering::Relaxed)
+            .then(|| Instant::now() + reset::SETUP_ASKED_FOR),
+        #[cfg(feature = "remote")]
+        trial: None,
         settings,
         status,
         notices,
@@ -135,7 +168,7 @@ impl Radio {
         self.wifi
             .set_configuration(&Configuration::Client(station(saved.as_ref())?))?;
         self.wifi.start()?;
-        if let Some(saved) = &saved {
+        if let Some(saved) = saved.as_ref().filter(|_| !self.setup_asked()) {
             if self.connect(saved).is_ok() {
                 return Ok(());
             }
@@ -158,6 +191,8 @@ impl Radio {
             match inbox.recv_timeout(next_check.saturating_duration_since(Instant::now())) {
                 Ok(Command::Scan) => self.scan(),
                 Ok(Command::Connect(credentials)) => self.switch_to(credentials),
+                #[cfg(feature = "remote")]
+                Ok(Command::TryNetwork(credentials)) => self.try_network(credentials),
                 Ok(Command::CloseSetup) => self.close_setup(),
                 #[cfg(feature = "bms-felicity")]
                 Ok(Command::Visit(visit)) => {
@@ -175,6 +210,8 @@ impl Radio {
 
     /// Reconnects if needed, then opens or closes the setup access point.
     fn check_link(&mut self) {
+        #[cfg(feature = "remote")]
+        self.settle_trial();
         self.keep_connected();
         let linked = self.wifi.is_connected().unwrap_or(false);
         let held = self.hold_until.is_some_and(|until| Instant::now() < until);
@@ -236,19 +273,87 @@ impl Radio {
         }
     }
 
+    /// Whether the owner's ask for the setup network still holds.
+    fn setup_asked(&self) -> bool {
+        self.setup_asked_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
     /// Joins a network chosen on the page; it is saved only once it works.
     fn switch_to(&mut self, credentials: WifiCredentials) {
+        if self.join_chosen(&credentials) {
+            if let Err(error) = self.settings.save_wifi(credentials) {
+                log::error!("saving wifi: {error}");
+            }
+        }
+    }
+
+    /// Leaves the network for `credentials`'s; whether it joined.
+    fn join_chosen(&mut self, credentials: &WifiCredentials) -> bool {
+        self.setup_asked_until = None;
+        #[cfg(feature = "remote")]
+        {
+            self.trial = None;
+        }
         if let Err(error) = self.wifi.disconnect() {
             log::warn!("wifi: leaving the network: {error}");
         }
-        if let Err(error) = self.aim_station(&credentials) {
-            self.fail(&credentials, &error.to_string());
-            return;
+        if let Err(error) = self.aim_station(credentials) {
+            self.fail(credentials, &error.to_string());
+            return false;
         }
-        if self.connect(&credentials).is_ok() {
+        let joined = self.connect(credentials).is_ok();
+        if joined {
             self.hold_until = Some(Instant::now() + HOLD_AFTER_JOIN);
-            if let Err(error) = self.settings.save_wifi(credentials) {
-                log::error!("saving wifi: {error}");
+        }
+        joined
+    }
+
+    /// Joins a network chosen over remote support: kept only once the
+    /// server is reached through it (power_core::wifi_trial).
+    #[cfg(feature = "remote")]
+    fn try_network(&mut self, credentials: WifiCredentials) {
+        if self.join_chosen(&credentials) {
+            log::info!(
+                "wifi: {} on trial until the server answers",
+                credentials.ssid()
+            );
+            self.trial = Some(Trial {
+                network: credentials,
+                started_ms: crate::status::now_ms(),
+            });
+        }
+    }
+
+    /// Settles a network on trial: saved once the server answered through
+    /// it, else left for the saved one.
+    #[cfg(feature = "remote")]
+    fn settle_trial(&mut self) {
+        use power_core::remote::wifi_trial::{trial_step, TrialStep};
+        let Some(trial) = &self.trial else { return };
+        let now = crate::status::now_ms();
+        match trial_step(trial.started_ms, now, self.status.server_contact_ms()) {
+            TrialStep::Wait => {}
+            TrialStep::Keep => {
+                if let Some(trial) = self.trial.take() {
+                    log::info!(
+                        "wifi: the server answered through {}: kept",
+                        trial.network.ssid()
+                    );
+                    if let Err(error) = self.settings.save_wifi(trial.network) {
+                        log::error!("saving wifi: {error}");
+                    }
+                }
+            }
+            TrialStep::GoBack => {
+                log::warn!(
+                    "wifi: no server through {}: back to the saved network",
+                    trial.network.ssid()
+                );
+                self.trial = None;
+                if let Err(error) = self.wifi.disconnect() {
+                    log::warn!("wifi: leaving the network: {error}");
+                }
             }
         }
     }
@@ -285,11 +390,19 @@ impl Radio {
     /// the setup network, only when the saved network was heard, so the radio
     /// does not sweep every channel each time; now and then it listens again.
     fn keep_connected(&mut self) {
+        if self.setup_asked() {
+            return;
+        }
         let Some(saved) = self.settings.wifi() else {
             return;
         };
         if self.wifi.is_connected().unwrap_or(false) {
             return;
+        }
+        // A network on trial that dropped is given up: back to the saved one.
+        #[cfg(feature = "remote")]
+        {
+            self.trial = None;
         }
         let heard = self.heard(saved.ssid());
         if self.setup_ap && !heard {
@@ -334,10 +447,12 @@ impl Radio {
         self.setup_ap = true;
         offer_portal_uri(self.wifi.wifi().ap_netif())?;
         log::info!(
-            "setup access point {SETUP_SSID} on channel {channel} at {}",
+            "setup access point {} on channel {channel} at {}",
+            setup_login().ssid,
             portal_url()
         );
-        self.status.set_setup_ap(Some(SetupAp::new(SETUP_SSID)));
+        self.status
+            .set_setup_ap(Some(SetupAp::new(setup_login().ssid)));
         if !self.dns_running {
             spawn_dns(SETUP_IP)?;
             self.dns_running = true;

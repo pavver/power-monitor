@@ -165,6 +165,14 @@ struct DeviceView {
     pending_since: u64,
     /// Of a device the admin added: what its firmware is built with.
     build: Option<BuildView>,
+    /// Its setup network and the password it and the panel start with.
+    setup: Option<SetupView>,
+}
+
+#[derive(Serialize)]
+struct SetupView {
+    ssid: String,
+    password: String,
 }
 
 #[derive(Serialize)]
@@ -205,6 +213,12 @@ async fn device_list(State(app): State<App>, headers: HeaderMap) -> Response {
                 view: link.get_view(),
                 pending_key: d.pending_secret_hash.is_some(),
                 pending_since: d.pending_since,
+                setup: power_core::setup_ap::name::SetupLogin::from_ssid(&d.setup).map(|login| {
+                    SetupView {
+                        ssid: login.ssid,
+                        password: login.password,
+                    }
+                }),
                 build: server
                     .as_ref()
                     .and_then(|server| crate::build::build_of(id, d, server))

@@ -133,18 +133,38 @@ pub(super) fn setup(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> a
     })?;
 
     let dev = d.clone();
-    post(server, auth, "/api/wifi", move |body| {
-        let credentials = WifiCredentials::from_form(body).map_err(|e| e.to_string())?;
-        // Set before replying, so the page never mistakes the previous
-        // attempt's result for this one's.
-        dev.status.set_link(Link::Connecting {
-            ssid: credentials.ssid().to_string(),
-        });
-        dev.network
-            .send(Command::Connect(credentials))
-            .map_err(|e| e.to_string())?;
-        json(&"connecting")
-    })
+    super::accept_seeing(
+        server,
+        auth,
+        "/api/wifi",
+        super::MAX_FORM,
+        move |_, body, via_relay| {
+            let credentials = WifiCredentials::from_form(body).map_err(|e| e.to_string())?;
+            // Set before replying, so the page never mistakes the previous
+            // attempt's result for this one's.
+            dev.status.set_link(Link::Connecting {
+                ssid: credentials.ssid().to_string(),
+            });
+            dev.network
+                .send(connect_command(credentials, via_relay))
+                .map_err(|e| e.to_string())?;
+            json(&"connecting")
+        },
+    )
+}
+
+/// Joining a chosen network: on trial when chosen over remote support,
+/// where a network that does not lead back to the server would strand
+/// the device (power_core::wifi_trial).
+fn connect_command(credentials: WifiCredentials, via_relay: bool) -> Command {
+    #[cfg(feature = "remote")]
+    if via_relay {
+        return Command::TryNetwork(credentials);
+    }
+    // No remote support in this build: nothing is relayed.
+    #[cfg(not(feature = "remote"))]
+    let _ = via_relay;
+    Command::Connect(credentials)
 }
 
 /// The saved Wi-Fi, for building it into a new image; only through remote

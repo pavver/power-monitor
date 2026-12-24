@@ -44,6 +44,9 @@ pub struct Status {
     standing_down: AtomicBool,
     /// The notifier has stopped Telegram and MQTT for it.
     notifier_down: AtomicBool,
+    /// When the support server last answered.
+    #[cfg(feature = "remote")]
+    server_contact_ms: Mutex<Option<u64>>,
 }
 
 impl Status {
@@ -117,6 +120,18 @@ impl Status {
 
     pub fn link(&self) -> Link {
         held(&self.link).clone()
+    }
+
+    /// The support server answered just now.
+    #[cfg(feature = "remote")]
+    pub fn server_answered(&self) {
+        *held(&self.server_contact_ms) = Some(now_ms());
+    }
+
+    /// When the support server last answered, if it has.
+    #[cfg(feature = "remote")]
+    pub fn server_contact_ms(&self) -> Option<u64> {
+        *held(&self.server_contact_ms)
     }
 
     pub fn set_setup_ap(&self, setup_ap: Option<SetupAp>) {

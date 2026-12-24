@@ -18,12 +18,12 @@ pub enum Stage {
 /// The setup access point while it is up, with the page's address on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SetupAp {
-    pub ssid: &'static str,
+    pub ssid: String,
     pub portal: String,
 }
 
 impl SetupAp {
-    pub fn new(ssid: &'static str) -> Self {
+    pub fn new(ssid: String) -> Self {
         Self {
             ssid,
             portal: crate::portal::portal_url(),
@@ -175,10 +175,10 @@ mod tests {
 
     #[test]
     fn setup_ap_tells_the_page_its_portal_address() {
-        let value = serde_json::to_value(SetupAp::new("PowerMonitor-Setup")).unwrap();
+        let value = serde_json::to_value(SetupAp::new("pm_5A3C91".to_string())).unwrap();
         assert_eq!(
             value,
-            json!({"ssid": "PowerMonitor-Setup", "portal": "http://192.168.71.1/"})
+            json!({"ssid": "pm_5A3C91", "portal": "http://192.168.71.1/"})
         );
     }
 

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::form;
 
 mod schedule;
+pub mod wifi_trial;
 
 pub use schedule::{Due, Phase, Schedule, Silence, RESTART_AFTER_SILENCE_MS};
 
@@ -217,12 +218,13 @@ pub fn clip_note(text: &str) -> &str {
     &text[..end]
 }
 
-/// The check-in body: who and what this device is, whether it has just
+/// The check-in body: who and what this device is (its setup network's
+/// name among it, so the admin can tell its default passwords), whether it has just
 /// started (the server then waits for it), and its note: what the server
 /// keeps in the device's journal, such as why it started or how it last
 /// crashed. A server from before notes ignores it.
-pub fn checkin_form(name: &str, version: &str, start: bool, note: &str) -> String {
-    let mut fields = vec![("name", name), ("version", version)];
+pub fn checkin_form(name: &str, version: &str, setup: &str, start: bool, note: &str) -> String {
+    let mut fields = vec![("name", name), ("version", version), ("setup", setup)];
     if start {
         fields.push(("start", "1"));
     }
@@ -679,12 +681,12 @@ mod tests {
     #[test]
     fn a_check_in_carries_the_device_note_when_it_has_one() {
         assert_eq!(
-            checkin_form("Дім", "0.1.0", false, "запуск: PowerOn"),
-            "name=%D0%94%D1%96%D0%BC&version=0.1.0&note=%D0%B7%D0%B0%D0%BF%D1%83%D1%81%D0%BA%3A+PowerOn"
+            checkin_form("Дім", "0.1.0", "pm_5A3C91", false, "запуск: PowerOn"),
+            "name=%D0%94%D1%96%D0%BC&version=0.1.0&setup=pm_5A3C91&note=%D0%B7%D0%B0%D0%BF%D1%83%D1%81%D0%BA%3A+PowerOn"
         );
         assert_eq!(
-            checkin_form("Дім", "0.1.0", false, "  "),
-            checkin_form("Дім", "0.1.0", false, "")
+            checkin_form("Дім", "0.1.0", "pm_5A3C91", false, "  "),
+            checkin_form("Дім", "0.1.0", "pm_5A3C91", false, "")
         );
     }
 
@@ -704,12 +706,12 @@ mod tests {
         let mut schedule = Schedule::new(true, 0);
         assert!(schedule.starting());
         assert_eq!(
-            checkin_form("Дім", "0.1.0", true, ""),
-            "name=%D0%94%D1%96%D0%BC&version=0.1.0&start=1"
+            checkin_form("Дім", "0.1.0", "pm_5A3C91", true, ""),
+            "name=%D0%94%D1%96%D0%BC&version=0.1.0&setup=pm_5A3C91&start=1"
         );
         assert_eq!(
-            checkin_form("Дім", "0.1.0", false, ""),
-            "name=%D0%94%D1%96%D0%BC&version=0.1.0"
+            checkin_form("Дім", "0.1.0", "pm_5A3C91", false, ""),
+            "name=%D0%94%D1%96%D0%BC&version=0.1.0&setup=pm_5A3C91"
         );
         // No server yet (Wi-Fi still joining): tried again in two minutes, not an hour.
         schedule.checked_in(Err(RemoteError::BadAnswer), FIRST_CHECKIN_MS);

@@ -106,6 +106,13 @@ impl PasswordHash {
     }
 }
 
+/// Whether the panel starts with the setup network's password: on a fresh
+/// install only (no password ever chosen, none built in, no network known
+/// yet). A device already in use stays as its owner left it.
+pub fn starts_with_setup_password(kept: Option<&str>, built_in: bool, wifi_known: bool) -> bool {
+    kept.is_none() && !built_in && !wifi_known
+}
+
 /// Open sessions; the oldest is dropped when there are too many.
 pub struct Sessions {
     tokens: Outbox<String>,
@@ -347,5 +354,23 @@ mod tests {
             "Пароль має бути від 4 до 64 символів."
         );
         assert_eq!(AuthError::Mismatch.to_string(), "Паролі не збігаються.");
+    }
+
+    #[test]
+    fn only_a_fresh_install_starts_with_the_setup_password() {
+        assert!(starts_with_setup_password(None, false, false));
+        assert!(
+            !starts_with_setup_password(Some(""), false, false),
+            "removed by its owner"
+        );
+        assert!(!starts_with_setup_password(Some("kept"), false, false));
+        assert!(
+            !starts_with_setup_password(None, true, false),
+            "one built in"
+        );
+        assert!(
+            !starts_with_setup_password(None, false, true),
+            "already in use"
+        );
     }
 }

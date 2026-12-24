@@ -2,5 +2,6 @@
 //! DNS that sends every name to it.
 
 pub mod dns;
+pub mod name;
 pub mod portal;
 pub mod radio;

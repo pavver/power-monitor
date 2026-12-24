@@ -27,7 +27,7 @@ use autotext::automation::Automation;
 use autotext::status::StatusConfig;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use power_core::api::{self, Stage};
-use power_core::auth::PasswordHash;
+use power_core::auth::{NewPassword, PasswordHash};
 use power_core::clock::TimeZone;
 use power_core::pack::Pack;
 use power_core::power::{Line, PowerState};
@@ -119,7 +119,16 @@ impl Settings {
         let messages =
             Messages::from_stored(|key| read(&texts, key, |s| Ok::<_, ()>(s.to_string())));
         let kept = read(&nvs, PASSWORD, |s| Ok::<_, ()>(s.to_string()));
-        let password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
+        let mut password = PasswordHash::from_kept(kept.as_deref(), built_in_password());
+        let built_in = built_in_password().is_some();
+        if power_core::auth::starts_with_setup_password(kept.as_deref(), built_in, wifi.is_some()) {
+            // Kept at once: still the panel's once a network is saved.
+            let setup = crate::network::setup_login().password;
+            let new = NewPassword::parse(&setup).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let hash = PasswordHash::new(&new, crate::random());
+            nvs.set_str(PASSWORD, &PasswordHash::to_kept(Some(&hash)))?;
+            password = Some(hash);
+        }
         let last_ip = read(&nvs, LAST_IP, |s| Ok::<_, ()>(s.to_string()));
         #[cfg(bms)]
         let battery = bms::load(&nvs, preset.bms.clone());

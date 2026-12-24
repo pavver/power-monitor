@@ -26,7 +26,7 @@ The modules of the group folders keep their paths at the root (`power_core::jk`,
 - `probation.rs` - a fresh image on probation and its rollback
 - `relay_key.rs` - telling a relayed request from a local one
 - `remote/` - remote support: check-ins, sessions, the silence restart
-- `reset.rs` - factory reset by power cycles
+- `reset.rs` - quick power-ons in a row that open the setup network
 - `serial.rs` - the board's serial lines and the chips on them
 - `settings/` - device settings in independent parts
 - `setup_ap/` - the setup access point: channel, captive portal, DNS

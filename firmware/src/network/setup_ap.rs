@@ -17,8 +17,7 @@ use esp_idf_svc::sys::{
 use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod};
 use power_core::dns;
 use power_core::portal::{portal_url, SETUP_IP};
-
-use super::SETUP_SSID;
+use power_core::setup_ap::name::SetupLogin;
 
 /// When the station joins a network on another channel, the access point has
 /// to follow it. With a Channel Switch Announcement phones move along instead
@@ -117,13 +116,26 @@ pub(super) fn spawn_dns(ip: [u8; 4]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// This board's setup network name and password (power_core::name).
+pub fn setup_login() -> SetupLogin {
+    power_core::setup_ap::name::setup_login(crate::mac())
+}
+
 pub(super) fn setup_ap(channel: u8) -> anyhow::Result<AccessPointConfiguration> {
+    let login = setup_login();
     Ok(AccessPointConfiguration {
-        ssid: SETUP_SSID
+        ssid: login
+            .ssid
+            .as_str()
             .try_into()
             .map_err(|_| anyhow::anyhow!("the setup network's name is too long"))?,
+        password: login
+            .password
+            .as_str()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("the setup network's password is too long"))?,
         channel,
-        auth_method: AuthMethod::None,
+        auth_method: AuthMethod::WPA2Personal,
         max_connections: 4,
         ..Default::default()
     })

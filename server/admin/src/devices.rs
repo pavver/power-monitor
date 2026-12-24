@@ -101,6 +101,15 @@ fn DeviceCard(admin: Admin, device: DeviceItem, message: Option<(Tone, String)>)
                 <span class="admin-devhead-meta">{device.display_meta()}</span>
             </div>
             <Note note=device.note.clone()/>
+            {device.setup.clone().map(|setup| view! {
+                <ListItem
+                    title=Signal::stored(format!("Точка доступу {}", setup.ssid))
+                    subtitle=Signal::stored(format!(
+                        "пароль {}, і панелі, поки власник не змінив",
+                        setup.password
+                    ))
+                />
+            })}
 
             <ListItem
                 title=Signal::stored("Чекаю пристрій".to_string())

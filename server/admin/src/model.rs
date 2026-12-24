@@ -29,6 +29,16 @@ pub struct DeviceItem {
     /// Of a device the admin added; `None` for one that registered itself.
     #[serde(default)]
     pub build: Option<Build>,
+    /// Its setup network and default password; `None` before it said.
+    #[serde(default)]
+    pub setup: Option<Setup>,
+}
+
+/// A device's setup network and the password it and the panel start with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setup {
+    pub ssid: String,
+    pub password: String,
 }
 
 /// What a device's firmware is built with.
@@ -139,6 +149,7 @@ mod tests {
             pending_key: false,
             pending_since: 0,
             build: None,
+            setup: None,
         }
     }
 

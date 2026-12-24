@@ -63,7 +63,7 @@ function device() {
     },
     state() {
       return {
-        stage: this.stage, link: this.link, setup_ap: this.setupAp ? { ssid: "PowerMonitor-Setup", portal: "http://192.168.71.1/" } : null, power: { present: true, lasted: "5 хв" },
+        stage: this.stage, link: this.link, setup_ap: this.setupAp ? { ssid: "pm_5A3C91", portal: "http://192.168.71.1/" } : null, power: { present: true, lasted: "5 хв" },
         telegram: "бот не налаштовано", chat_id: this.chatId ?? null, bot_built_in: this.botBuiltIn ?? null, pending: 0, password_set: false,
         messages: { device_name: "Дім" },
         firmware: { version: "0.1.0", built: "", slot: "ota_0" },

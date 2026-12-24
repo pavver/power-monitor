@@ -267,9 +267,8 @@ darkScheme.addEventListener("change", followScheme);
   </form>
   <div class="card alt">
     <h2>Забули пароль?</h2>
-    <p class="small muted">Скиньте пристрій до заводських налаштувань: 5 разів поспіль увімкніть живлення
-      і через 2–3 секунди знову вимкніть (кожне вмикання коротше за 10 секунд). Після п'ятого вмикання пристрій зітре всі налаштування
-      (Wi-Fi, бота, тексти, пароль) і знову створить точку доступу «PowerMonitor-Setup».</p>
+    <p class="small muted">Пароль, з яким пристрій прийшов, надруковано на його наклейці. Якщо його змінили й забули,
+      зверніться до того, хто встановлював пристрій: через віддалену підтримку пароль можна прибрати.</p>
   </div>
 </section>
 
@@ -317,14 +316,14 @@ darkScheme.addEventListener("change", followScheme);
     <div class="actions"><button class="btn wide" type="button" id="copy-btn">Скопіювати адресу</button></div>
   </div>
   <ol class="steps card" style="padding:0">
-    <li><div>Натисніть кнопку нижче. Мережа «PowerMonitor-Setup» зникне, і телефон сам повернеться до домашнього Wi-Fi.</div></li>
+    <li><div>Натисніть кнопку нижче. Мережа пристрою «pm_…» зникне, і телефон сам повернеться до домашнього Wi-Fi.</div></li>
     <li><div>Відкрийте браузер і введіть адресу <b class="move-url"></b>.</div></li>
   </ol>
   <div class="actions" style="margin:0 0 calc(var(--du)*4)"><button class="btn wide" type="button" id="close-btn">Перейти в домашню мережу</button></div>
   <div class="msg" id="close-msg" style="margin:0 0 calc(var(--du)*4)"></div>
   <div class="card alt">
     <p class="small muted">Адреса не відкривається? Переконайтеся, що телефон у мережі <b class="move-ssid"></b>, а не на мобільному інтернеті.
-      Адресу пристрою також видно в списку клієнтів роутера. Мережа «PowerMonitor-Setup» вимикається, щойно пристрій підключений
+      Адресу пристрою також видно в списку клієнтів роутера. Мережа пристрою «pm_…» вимикається, щойно пристрій підключений
       до роутера і з неї вийшли всі телефони, і з'являється знову, коли зв'язок із роутером зникає.</p>
   </div>
 </section>
@@ -536,8 +535,9 @@ darkScheme.addEventListener("change", followScheme);
   <div class="card">
     <h2>Заводські налаштування</h2>
     <p class="small muted">Стирає Wi-Fi, бота, тексти й пароль. Пристрій перезапуститься з точкою доступу
-      «PowerMonitor-Setup». Без доступу до панелі те саме робиться так: 5 разів поспіль увімкніть живлення
-      і через 2–3 секунди знову вимкніть (кожне вмикання має бути коротшим за 10 секунд).</p>
+      «pm_…»; її назву й пароль надруковано на наклейці, а пароль панелі знову стане таким самим.
+      Щоб лише змінити Wi-Fi без панелі, 5 разів поспіль увімкніть живлення і через 2–3 секунди знову вимкніть
+      (кожне вмикання коротше за 10 секунд): пристрій пів години триматиме свою точку доступу, нічого не стираючи.</p>
     <div class="actions"><button class="btn danger" type="button" id="reset-open">Скинути все</button></div>
   </div>
 </section>
@@ -1612,7 +1612,7 @@ async function waitForLink(ssid) {
     if (link.state === "failed") throw new Error(link.reason);
     say("join-msg", "Підключаюся до «" + ssid + "»…", "wait");
   }
-  throw new Error("Пристрій не відповідає. Перепідключіть телефон до «PowerMonitor-Setup».");
+  throw new Error("Пристрій не відповідає. Перепідключіть телефон до його мережі «pm_…».");
 }
 
 actionButton($("join-btn"), async () => {
@@ -2616,7 +2616,7 @@ actionButton($("reset-btn"), async () => {
   $("reset-cancel").disabled = true;
   try {
     await api("/api/factory-reset", {});
-    say("reset-msg", "Налаштування стерто. Пристрій перезапускається — підключіться до Wi-Fi «PowerMonitor-Setup».", "ok");
+    say("reset-msg", "Налаштування стерто. Пристрій перезапускається — підключіться до його Wi-Fi «pm_…» (назва й пароль на наклейці).", "ok");
   } finally { $("reset-cancel").disabled = false; }
 }, {msg: "reset-msg", danger: true, frame: dialogFrame});
 $("reset-btn").classList.add("danger");

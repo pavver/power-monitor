@@ -197,6 +197,7 @@ impl Remote {
             Ok(()) => {
                 state.error = None;
                 state.last_contact_ms = Some(now_ms());
+                self.status.server_answered();
             }
             Err(error) => state.error = Some(error.clone()),
         });
@@ -331,7 +332,13 @@ impl Remote {
         let start = self.lock().schedule.starting();
         let note = run_note();
         let body = self.settings.with_messages(|messages| {
-            remote::checkin_form(messages.device_name(), &version, start, &note)
+            remote::checkin_form(
+                messages.device_name(),
+                &version,
+                &crate::network::setup_login().ssid,
+                start,
+                &note,
+            )
         });
         let length = body.len().to_string();
         let mut headers = identity.headers().to_vec();

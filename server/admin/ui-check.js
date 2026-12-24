@@ -41,6 +41,7 @@ function createMockServer() {
         id: "fedcba9876543210",
         name: "Офіс",
         version: "0.2.0",
+        setup: { ssid: "pm_5A3C91", password: "55555555" },
         seen: 320,
         online: false,
         requested: false,
@@ -517,6 +518,10 @@ async function run() {
     return text.includes("запитано");
   });
   await page.screenshot({ path: path.join(OUT, "06-device-not-online-empty-state.png") });
+  const setupText = await page.evaluate(() => document.body.textContent);
+  if (!setupText.includes("Точка доступу pm_5A3C91") || !setupText.includes("пароль 55555555")) {
+    throw new Error("Expected the device's setup network and its default password");
+  }
 
   console.log("6b. Cancelling the request...");
   const cancel = await devCards[1].$("button:has-text('Скасувати запит')");

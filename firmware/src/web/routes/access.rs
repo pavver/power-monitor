@@ -72,7 +72,7 @@ fn firmware(server: &mut Server, auth: &Arc<Auth>, d: &Arc<Device>) -> anyhow::R
 
     let (a, dev) = (auth.clone(), d.clone());
     server.fn_handler::<anyhow::Error, _>("/api/ota", Method::Post, move |mut req| {
-        if !a.allows(req.header("Cookie")) {
+        if !a.allows(&req) {
             return deny(req);
         }
         let size = req.content_len().unwrap_or(0) as usize;

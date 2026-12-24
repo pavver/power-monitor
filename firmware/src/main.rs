@@ -309,8 +309,9 @@ pub fn mac() -> [u8; 6] {
     mac
 }
 
-/// Five power cycles in a row, each within 10 s of start-up, wipe the
-/// settings: the way back in for someone who forgot the page password.
+/// Five power cycles in a row, each within 10 s of start-up, open the
+/// setup network for half an hour instead of joining the saved one: the
+/// way in for an installer when the router changed. Nothing is erased.
 /// Only real power-ons count; brownouts and crashes leave the count alone.
 fn count_quick_boot(settings: &Arc<Settings>) -> anyhow::Result<()> {
     let reason = ResetReason::get();
@@ -320,16 +321,16 @@ fn count_quick_boot(settings: &Arc<Settings>) -> anyhow::Result<()> {
         Start::Other
     };
     match reset::on_boot(settings.quick_boots(), start) {
-        BootAction::FactoryReset => {
+        BootAction::OpenSetup => {
             log::warn!(
-                "factory reset: {} quick start-ups in a row",
-                reset::QUICK_BOOTS_FOR_RESET
+                "{} quick start-ups in a row: the setup network first",
+                reset::QUICK_BOOTS_FOR_SETUP
             );
-            settings.factory_reset()?;
-            esp_idf_svc::hal::reset::restart();
+            settings.set_quick_boots(0)?;
+            network::ask_for_setup();
         }
         BootAction::Count(count) => {
-            log::info!("quick start-up {count} of {}", reset::QUICK_BOOTS_FOR_RESET);
+            log::info!("quick start-up {count} of {}", reset::QUICK_BOOTS_FOR_SETUP);
             settings.set_quick_boots(count)?;
         }
         BootAction::Keep => log::warn!("started after {reason:?}, not a power-on: not counted"),

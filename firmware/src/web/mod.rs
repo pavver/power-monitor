@@ -67,8 +67,16 @@ pub(super) struct Auth {
 }
 
 impl Auth {
-    fn allows(&self, cookie_header: Option<&str>) -> bool {
-        self.settings.password().is_none() || held(&self.sessions).is_open(cookie_header)
+    /// Whether `req` may use the panel: no password set, a session open,
+    /// or relayed by the support server, whose admin logged in there (and
+    /// reaches the device even after its owner changed the password).
+    fn allows<C>(&self, req: &Request<C>) -> bool
+    where
+        C: esp_idf_svc::http::server::Connection,
+    {
+        self.settings.password().is_none()
+            || relayed(req)
+            || held(&self.sessions).is_open(req.header("Cookie"))
     }
 
     /// Opens a session and returns its `Set-Cookie` value.
@@ -269,6 +277,17 @@ where
     serve_get(server, auth, uri, Box::new(move |_, _| handler()))
 }
 
+/// Whether the support server's relay sent `req` (power_core::relay_key).
+#[cfg(feature = "remote")]
+fn relayed<C: esp_idf_svc::http::server::Connection>(req: &Request<C>) -> bool {
+    crate::remote::relay_key().admits(req.header(power_core::relay_key::HEADER))
+}
+
+#[cfg(not(feature = "remote"))]
+fn relayed<C: esp_idf_svc::http::server::Connection>(_: &Request<C>) -> bool {
+    false
+}
+
 /// Like `get`, answered only to the support server's relay: what a phone
 /// on the open setup network must not read.
 #[cfg(feature = "remote")]
@@ -283,10 +302,10 @@ where
 {
     let auth = auth.clone();
     server.fn_handler::<anyhow::Error, _>(uri, Method::Get, move |req| {
-        if !auth.allows(req.header("Cookie")) {
+        if !auth.allows(&req) {
             return deny(req);
         }
-        if !crate::remote::relay_key().admits(req.header(power_core::relay_key::HEADER)) {
+        if !relayed(&req) {
             return respond(req, Err("Видно лише через віддалену підтримку.".into()));
         }
         respond(req, handler())
@@ -302,7 +321,7 @@ fn serve_get(
 ) -> anyhow::Result<()> {
     let auth = auth.clone();
     server.fn_handler::<anyhow::Error, _>(uri, Method::Get, move |req| {
-        if !auth.allows(req.header("Cookie")) {
+        if !auth.allows(&req) {
             return deny(req);
         }
         respond(req, handler("", ""))
@@ -350,9 +369,23 @@ pub(super) fn accept(
     limit: usize,
     handler: Handler,
 ) -> anyhow::Result<()> {
+    accept_seeing(server, auth, uri, limit, move |query, body, _| {
+        handler(query, body)
+    })
+}
+
+/// Like `accept`; the handler also hears whether the support server's
+/// relay sent the request.
+pub(super) fn accept_seeing(
+    server: &mut EspHttpServer<'static>,
+    auth: &Arc<Auth>,
+    uri: &str,
+    limit: usize,
+    handler: impl Fn(&str, &str, bool) -> Reply + Send + Sync + 'static,
+) -> anyhow::Result<()> {
     let auth = auth.clone();
     server.fn_handler::<anyhow::Error, _>(uri, Method::Post, move |mut req| {
-        if !auth.allows(req.header("Cookie")) {
+        if !auth.allows(&req) {
             return deny(req);
         }
         let query = req
@@ -360,7 +393,8 @@ pub(super) fn accept(
             .split_once('?')
             .map_or("", |(_, query)| query)
             .to_string();
-        let reply = read_body(&mut req, limit).and_then(|body| handler(&query, &body));
+        let via_relay = relayed(&req);
+        let reply = read_body(&mut req, limit).and_then(|body| handler(&query, &body, via_relay));
         respond(req, reply)
     })?;
     Ok(())

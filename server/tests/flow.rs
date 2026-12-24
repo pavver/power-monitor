@@ -190,6 +190,26 @@ async fn a_started_device_is_waited_for() {
 }
 
 #[tokio::test]
+async fn the_admin_sees_the_setup_network_and_its_default_password() {
+    let app = app();
+    let cookies = admin(&app).await;
+    checkin(&app).await;
+    let (_, _, body) = call(&app, browser("GET", "/admin/api/devices", &cookies, "")).await;
+    assert_eq!(
+        json(&body)[0]["setup"],
+        Value::Null,
+        "firmware from before says none"
+    );
+    let said = "version=0.1.0&setup=pm_5A3C91";
+    call(&app, device("POST", "/device/checkin", SECRET, said)).await;
+    let (_, _, body) = call(&app, browser("GET", "/admin/api/devices", &cookies, "")).await;
+    assert_eq!(
+        json(&body)[0]["setup"],
+        serde_json::json!({ "ssid": "pm_5A3C91", "password": "55555555" })
+    );
+}
+
+#[tokio::test]
 async fn the_notes_of_check_ins_make_the_device_journal() {
     let app = app();
     let cookies = admin(&app).await;

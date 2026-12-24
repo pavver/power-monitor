@@ -75,6 +75,9 @@ struct Device {
     #[serde(default)]
     note: String,
     version: String,
+    /// Its setup network's name, as it last said (power_core::name).
+    #[serde(default)]
+    setup: String,
     /// Of a self-registered device (the old way); empty for one added by the admin.
     secret_hash: String,
     /// Of a device added by the admin: built into its firmware, kept so the
