@@ -9,6 +9,7 @@ with the support server that reaches devices in the field. Each subproject is it
 - `server/` - the remote support server and its Leptos admin
 - `ui-bundle/` - builds the Operator UI part of the device page
 - `hardware/` - schematics and board generators
+- `tools/` - agent tools (ub-mode checks)
 - `check-paths.sh` - fails when a tracked file names a local path or a path dependency leaves the repo
 - `flash.sh` - builds the firmware with a feature list and flashes or sends it
 - `measure-features.sh` - measures the flash and memory cost of each feature list on a board
