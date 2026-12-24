@@ -204,6 +204,7 @@ impl App {
         let Some(dir) = &self.0.config.data else {
             return;
         };
+        let saving = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
         let devices = self
             .0
             .devices
@@ -212,6 +213,7 @@ impl App {
         let json = serde_json::to_vec_pretty(&*devices);
         drop(devices);
         store(dir, "devices.json", "devices", json);
+        drop(saving);
     }
 
     /// The device making this call; only a known one.
@@ -288,10 +290,12 @@ impl App {
         let Some(dir) = &self.0.config.data else {
             return;
         };
+        let saving = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
         let admins = self.0.admins.lock().unwrap_or_else(PoisonError::into_inner);
         let json = serde_json::to_vec(&*admins);
         drop(admins);
         store(dir, SESSIONS_FILE, "admin sessions", json);
+        drop(saving);
     }
 }
 
@@ -335,18 +339,27 @@ fn load<T: serde::de::DeserializeOwned + Default>(
     }
 }
 
+/// Held from a snapshot to its file in place: two saves at once on the
+/// runtime's threads would share one temporary file (a torn file, which
+/// stops the next start) or rename an older snapshot over a newer one.
+static SAVING: Mutex<()> = Mutex::new(());
+
 /// Writes `json` to `name` in `dir` through a temporary file, so a crash
 /// halfway never leaves a torn file. A failure, of `json` too, is logged
 /// as saving `what`, and the last good file stays: never an empty one.
+/// The caller holds `SAVING`.
 fn store(dir: &Path, name: &str, what: &str, json: serde_json::Result<Vec<u8>>) {
     let json = match json {
         Ok(json) => json,
         Err(error) => return eprintln!("saving {what}: {error}"),
     };
     let temp = dir.join(format!("{name}.tmp"));
-    if let Err(error) =
-        std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, dir.join(name)))
-    {
+    let written = std::fs::File::create(&temp).and_then(|mut file| {
+        std::io::Write::write_all(&mut file, &json)?;
+        // On disk before the rename: a power cut leaves the old or the new.
+        file.sync_all()
+    });
+    if let Err(error) = written.and_then(|()| std::fs::rename(&temp, dir.join(name))) {
         eprintln!("saving {what}: {error}");
     }
 }

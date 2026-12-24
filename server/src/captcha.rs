@@ -91,15 +91,21 @@ impl Gate {
         let Some(signature) = payload.challenge.signature.clone() else {
             return false;
         };
-        let expires = payload.challenge.parameters.expires_at.unwrap_or(now);
-        if self.used.insert(signature, expires).is_some() {
+        if self.used.contains_key(&signature) {
             return false;
         }
         let options = VerifySolutionOptions {
             hmac_key_signature_secret: Some(self.key_secret.clone()),
             ..VerifySolutionOptions::new(&payload.challenge, &payload.solution, &self.secret)
         };
-        verify_solution(options).is_ok_and(|result| result.verified)
+        // Remembered only once checked: then the signature is this
+        // server's, and its expiry the one this server gave.
+        if !verify_solution(options).is_ok_and(|result| result.verified) {
+            return false;
+        }
+        let expires = payload.challenge.parameters.expires_at.unwrap_or(now);
+        self.used.insert(signature, expires);
+        true
     }
 }
 
@@ -151,6 +157,20 @@ mod tests {
         let mut unsigned = gate.challenge(&mut rand::rng(), now()).unwrap();
         unsigned.signature = None;
         assert!(!gate.redeem(&solve(&unsigned).unwrap(), now()));
+    }
+
+    #[test]
+    fn a_challenge_not_of_this_server_is_not_remembered() {
+        // Remembered before the check, a forged one with a huge signature
+        // and an expiry far ahead would stay in memory for good.
+        let mut gate = gate();
+        let mut forged = gate.challenge(&mut rand::rng(), now()).unwrap();
+        forged.parameters.expires_at = Some(i64::MAX);
+        forged.signature = Some("f".repeat(10_000));
+        for _ in 0..3 {
+            assert!(!gate.redeem(&solve(&forged).unwrap(), now()));
+        }
+        assert!(gate.used.is_empty());
     }
 
     #[test]
