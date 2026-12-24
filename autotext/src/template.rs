@@ -36,6 +36,13 @@ pub const MAX_BYTES: usize = 512;
 /// Maximum nesting depth for template calls (the message's own text is depth 0).
 pub const MAX_DEPTH: usize = 4;
 
+/// Sections and calls nest at most this deep in one render, counted
+/// together: each level costs about half a kilobyte of stack, on threads
+/// with a few. Measured on the board: 12 levels overflowed the notifier's
+/// 7 KB. Past it a section is an error, its body read as plain text, and a
+/// call writes `UNKNOWN`.
+pub const MAX_NESTING: usize = 6;
+
 /// Calls one render makes at most, however they nest. Each reads storage,
 /// and a short text calling templates that call others multiplies: a few
 /// hundred bytes could ask for millions. Past this a call writes `UNKNOWN`.
@@ -61,6 +68,8 @@ pub enum TemplateError {
     NoTemplate,
     /// Template name is not 1..=15 characters of [a-z0-9_].
     BadTemplateName,
+    /// Sections nested deeper than `MAX_NESTING`.
+    TooNested,
 }
 
 impl fmt::Display for TemplateError {
@@ -92,6 +101,9 @@ impl fmt::Display for TemplateError {
             TemplateError::BadTemplateName => {
                 f.write_str("назва шаблону — латинські малі літери, цифри та _, до 15 символів")
             }
+            TemplateError::TooNested => {
+                write!(f, "умовні частини вкладені глибше ніж {MAX_NESTING} рівнів")
+            }
         }
     }
 }
@@ -121,7 +133,7 @@ pub fn validate(
         &mut |event| match event {
             Event::Text(_) => {}
             Event::Value(name) => note(&|| check_name(name)),
-            Event::Call(name) => {
+            Event::Call(name, _) => {
                 note(&|| (!has_template(name)).then_some(TemplateError::NoTemplate))
             }
             Event::Unclosed => note(&|| Some(TemplateError::Unclosed)),
@@ -153,7 +165,7 @@ pub fn render_with(
             library,
             made: &calls,
         },
-        0,
+        (0, 0),
         out,
     )
 }
@@ -164,11 +176,14 @@ struct Calls<'a> {
     made: &'a Cell<usize>,
 }
 
+/// Renders `template`, `calls` deep in calls and `nesting` deep in
+/// sections: a called template counts on from where its call stands, so
+/// `MAX_NESTING` holds for the whole render, not for each template.
 fn render_depth(
     template: &str,
     values: &[(&str, Option<&str>)],
     library: &Calls,
-    depth: usize,
+    (calls, nesting): (usize, usize),
     out: &mut dyn fmt::Write,
 ) -> fmt::Result {
     let value = |name: &str| {
@@ -178,8 +193,9 @@ fn render_depth(
             .map(|(_, value)| *value)
     };
     let mut result = Ok(());
-    walk(
+    walk_from(
         template,
+        nesting,
         &mut |event| {
             if result.is_err() {
                 return;
@@ -187,7 +203,9 @@ fn render_depth(
             result = match event {
                 Event::Text(text) => write_text(text, out),
                 Event::Value(name) => write_value(name, value(name), out),
-                Event::Call(name) => render_call(name, values, library, depth, out),
+                Event::Call(name, nesting) => {
+                    render_call(name, values, library, (calls, nesting), out)
+                }
                 Event::Unclosed => out.write_char('{'),
                 Event::Error(TemplateError::BadTemplateName) => out.write_str(UNKNOWN),
                 Event::Error(_) => Ok(()),
@@ -214,16 +232,22 @@ fn render_call(
     name: &str,
     values: &[(&str, Option<&str>)],
     library: &Calls,
-    depth: usize,
+    (depth, nesting): (usize, usize),
     out: &mut dyn fmt::Write,
 ) -> fmt::Result {
-    if depth >= MAX_DEPTH || library.made.get() >= MAX_CALLS {
+    if depth >= MAX_DEPTH || nesting >= MAX_NESTING || library.made.get() >= MAX_CALLS {
         return out.write_str(UNKNOWN);
     }
     library.made.set(library.made.get() + 1);
     let mut rendered = None;
     let found = library.library.read(name, &mut |callee_text| {
-        rendered = Some(render_depth(callee_text, values, library, depth + 1, out));
+        rendered = Some(render_depth(
+            callee_text,
+            values,
+            library,
+            (depth + 1, nesting + 1),
+            out,
+        ));
     });
     match (found, rendered) {
         (_, Some(Err(err))) => Err(err),
@@ -286,7 +310,7 @@ pub fn uses_with(template: &str, library: &dyn Library, wanted: &dyn Fn(&str) ->
                         matched.set(true);
                     }
                 }
-                Event::Call(name) => {
+                Event::Call(name, _) => {
                     if matched.get() {
                         return;
                     }
@@ -326,7 +350,7 @@ pub(crate) fn each_call<'a>(template: &'a str, on: &mut dyn FnMut(&'a str)) {
     walk(
         template,
         &mut |event| {
-            if let Event::Call(name) = event {
+            if let Event::Call(name, _) = event {
                 on(name)
             }
         },
@@ -337,7 +361,9 @@ pub(crate) fn each_call<'a>(template: &'a str, on: &mut dyn FnMut(&'a str)) {
 enum Event<'a> {
     Text(&'a str),
     Value(&'a str),
-    Call(&'a str),
+    /// A call, and how deep in sections it stands (counted from the
+    /// render's start, across calls).
+    Call(&'a str, usize),
     Unclosed,
     Error(TemplateError),
 }
@@ -349,12 +375,26 @@ fn walk<'a>(
     on: &mut dyn FnMut(Event<'a>),
     section: &mut dyn FnMut(&Condition<'a>) -> bool,
 ) {
-    walk_until(template, false, true, on, section);
+    walk_from(template, 0, on, section);
 }
 
+/// Like `walk`, for a text that stands `depth` sections deep already: a
+/// called template inside its caller's sections.
+fn walk_from<'a>(
+    template: &'a str,
+    depth: usize,
+    on: &mut dyn FnMut(Event<'a>),
+    section: &mut dyn FnMut(&Condition<'a>) -> bool,
+) {
+    walk_until(template, (depth, false), true, on, section);
+}
+
+/// Walks `rest` at `depth` sections deep (0: not inside one).
+/// Walks `rest`, `depth` sections deep; `inside` a section of this text
+/// (a `}` then ends the walk), not only of a caller's.
 fn walk_until<'a>(
     mut rest: &'a str,
-    inside: bool,
+    (depth, inside): (usize, bool),
     active: bool,
     on: &mut dyn FnMut(Event<'a>),
     section: &mut dyn FnMut(&Condition<'a>) -> bool,
@@ -365,10 +405,11 @@ fn walk_until<'a>(
         if rest[at..].starts_with('}') {
             return Some(after);
         }
-        rest = match section_at(after, inside, active, on, section) {
+        rest = match section_at(after, (depth, inside), active, on, section) {
             Some(Some(tail)) => tail,
             Some(None) => return None,
-            None => match call_at(after, active, on).or_else(|| value_at(after, active, on)) {
+            None => match call_at(after, depth, active, on).or_else(|| value_at(after, active, on))
+            {
                 Some(tail) => tail,
                 None => {
                     show_text(active, "{", on);
@@ -392,15 +433,21 @@ fn show_text<'a>(active: bool, text: &'a str, on: &mut dyn FnMut(Event<'a>)) {
 /// goes on, or `Some(None)` when it runs to the end inside another section.
 fn section_at<'a>(
     after: &'a str,
-    inside: bool,
+    (depth, inside): (usize, bool),
     active: bool,
     on: &mut dyn FnMut(Event<'a>),
     section: &mut dyn FnMut(&Condition<'a>) -> bool,
 ) -> Option<Option<&'a str>> {
     let (cond_res, body) = section_start(after)?;
+    if depth >= MAX_NESTING {
+        if active {
+            on(Event::Error(TemplateError::TooNested));
+        }
+        return Some(Some(body));
+    }
     // A dry walk first: an unclosed section's body is plain text, so
     // nothing of it is shown before it is known to close.
-    let Some(tail) = walk_until(body, true, false, on, section) else {
+    let Some(tail) = walk_until(body, (depth + 1, true), false, on, section) else {
         // A section running to the end leaves every section around it
         // unclosed too: each would read the same rest. Going back up at
         // once keeps nested sections from multiplying the work.
@@ -419,7 +466,7 @@ fn section_at<'a>(
         match cond_res {
             Ok(condition) => {
                 if section(&condition) {
-                    walk_until(body, true, true, on, section);
+                    walk_until(body, (depth + 1, true), true, on, section);
                 }
             }
             Err(err) => on(Event::Error(err)),
@@ -429,7 +476,12 @@ fn section_at<'a>(
 }
 
 /// A call `{@name}` at `after`, if there is one: the text after it.
-fn call_at<'a>(after: &'a str, active: bool, on: &mut dyn FnMut(Event<'a>)) -> Option<&'a str> {
+fn call_at<'a>(
+    after: &'a str,
+    depth: usize,
+    active: bool,
+    on: &mut dyn FnMut(Event<'a>),
+) -> Option<&'a str> {
     let call = after.strip_prefix('@')?;
     let close = call.find('}')?;
     let name = &call[..close];
@@ -438,7 +490,7 @@ fn call_at<'a>(after: &'a str, active: bool, on: &mut dyn FnMut(Event<'a>)) -> O
     }
     if active {
         on(if template_name(name) {
-            Event::Call(name)
+            Event::Call(name, depth)
         } else {
             Event::Error(TemplateError::BadTemplateName)
         });
@@ -858,6 +910,66 @@ mod tests {
         let mut out = String::new();
         render_with("{@battery}", &values, &lib, &mut out).unwrap();
         assert_eq!(out, "80% (51.2 В)");
+    }
+
+    #[test]
+    fn sections_nest_at_most_max_nesting_deep() {
+        let nested = |levels: usize| format!("{}x{}", "{ip?".repeat(levels), "}".repeat(levels));
+        let ok = nested(MAX_NESTING);
+        assert_eq!(validate(&ok, &|_| None, &|_| false), Ok(()));
+        assert_eq!(render(&ok, &[("ip", Some("1"))]), "x");
+        let deep = nested(MAX_NESTING + 1);
+        assert_eq!(
+            validate(&deep, &|_| None, &|_| false),
+            Err(TemplateError::TooNested)
+        );
+        // Rendered anyway (stored before the limit): it goes no deeper.
+        let shown = render(&deep, &[("ip", Some("1"))]);
+        assert!(shown.contains('x'), "{shown}");
+    }
+
+    #[test]
+    fn a_text_nested_without_end_does_not_recurse_without_end() {
+        // Past MAX_NESTING the walk stays at one level: the depth of the
+        // text does not reach the stack.
+        let levels = 200_000;
+        let deep = format!("{}x{}", "{ip?".repeat(levels), "}".repeat(levels));
+        let shown = render(&deep, &[("ip", Some("1"))]);
+        assert!(shown.contains('x'));
+    }
+
+    #[test]
+    fn nesting_is_counted_across_calls() {
+        // Each template is fine alone; the limit holds for the whole render,
+        // whose stack is one thread's.
+        let nested = |levels: usize, body: &str| {
+            format!("{}{body}{}", "{ip?".repeat(levels), "}".repeat(levels))
+        };
+        // The innermost section is shown only when `ip` is missing: never.
+        // The callee: three sections deep. The call is a level too.
+        let callee = format!("{}}} x", nested(2, "{!ip?y"));
+        let lib = [("d", callee.as_str())];
+        let values = [("ip", Some("1"))];
+        let mut out = String::new();
+        render_with(&nested(2, "{@d}"), &values, &lib, &mut out).unwrap();
+        assert_eq!(out, " x", "2 + 1 + 3: six in all");
+        let mut out = String::new();
+        render_with(&nested(3, "{@d}"), &values, &lib, &mut out).unwrap();
+        assert!(
+            out.starts_with('y'),
+            "seven: the deepest is no section: {out}"
+        );
+        let mut out = String::new();
+        render_with(&nested(MAX_NESTING, "{@d}"), &values, &lib, &mut out).unwrap();
+        assert_eq!(out, UNKNOWN, "a call past the budget is not made");
+    }
+
+    #[test]
+    fn a_called_template_called_inside_a_section_keeps_its_own_braces() {
+        let lib = [("t", "a}b")];
+        let mut out = String::new();
+        render_with("{ip?[{@t}]}", &[("ip", Some("1"))], &lib, &mut out).unwrap();
+        assert_eq!(out, "[a}b]");
     }
 
     #[test]

@@ -273,11 +273,19 @@ impl Memory {
 
     fn at(&mut self, local: Option<LocalTime>, minute: u16) -> bool {
         let Some(local) = local else { return false };
-        // Set already past the minute: today's is missed, not late.
-        if self.day.is_none() && local.minute > minute {
-            self.day = Some(local.day);
+        // First seen past the minute (started or set late): today's is
+        // missed, not late. Seen before it: today's is still to come.
+        if self.day.is_none() {
+            let past = local.minute > minute;
+            self.day = Some(if past {
+                local.day
+            } else {
+                local.day.wrapping_sub(1)
+            });
         }
-        let fires = local.minute == minute && self.day != Some(local.day);
+        // From the minute on, not only at it: a tick may skip the minute
+        // (a slow send holds the thread), and the day's message comes late.
+        let fires = local.minute >= minute && self.day != Some(local.day);
         if fires {
             self.day = Some(local.day);
         }
@@ -756,6 +764,45 @@ mod tests {
 
         // Next day minute 600: fires!
         assert_eq!(engine.tick(&autos, timed_now(200, 2, 600), &[]), vec![0]);
+    }
+
+    #[test]
+    fn at_a_minute_the_device_was_busy_through_fires_late_not_never() {
+        let autos = [Automation {
+            trigger: Trigger::At { minute: 600 },
+            conditions: vec![],
+            action: Action::Send,
+            text: "at 10am".into(),
+        }];
+        let mut engine = Engine::new(1);
+        assert_eq!(
+            engine.tick(&autos, timed_now(100, 1, 599), &[]),
+            Vec::<usize>::new()
+        );
+        // Minute 600 passed without a tick (a slow send held the thread).
+        assert_eq!(engine.tick(&autos, timed_now(200, 1, 602), &[]), vec![0]);
+        assert_eq!(
+            engine.tick(&autos, timed_now(300, 1, 603), &[]),
+            Vec::<usize>::new()
+        );
+        // The next day only from its own minute.
+        assert_eq!(
+            engine.tick(&autos, timed_now(400, 2, 599), &[]),
+            Vec::<usize>::new()
+        );
+        assert_eq!(engine.tick(&autos, timed_now(500, 2, 601), &[]), vec![0]);
+    }
+
+    #[test]
+    fn at_fires_when_first_seen_at_its_very_minute() {
+        let autos = [Automation {
+            trigger: Trigger::At { minute: 600 },
+            conditions: vec![],
+            action: Action::Send,
+            text: "at 10am".into(),
+        }];
+        let mut engine = Engine::new(1);
+        assert_eq!(engine.tick(&autos, timed_now(100, 1, 600), &[]), vec![0]);
     }
 
     #[test]
