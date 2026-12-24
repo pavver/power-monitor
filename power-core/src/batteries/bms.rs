@@ -94,6 +94,17 @@ impl Found {
         self.service || self.kind.is_some()
     }
 
+    /// Another packet of the same device: what either told, at the
+    /// stronger signal.
+    fn join(&mut self, other: Found) {
+        if self.name.is_empty() {
+            self.name = other.name;
+            self.kind = other.kind;
+        }
+        self.service |= other.service;
+        self.rssi = self.rssi.max(other.rssi);
+    }
+
     /// Lower comes first in the list: likely BMS, then by signal.
     fn rank(&self) -> (bool, std::cmp::Reverse<i8>) {
         (!self.likely(), std::cmp::Reverse(self.rssi))
@@ -105,25 +116,24 @@ impl Found {
 pub const MAX_HEARD: usize = 32;
 
 /// Adds what a search just heard to `heard`, as `candidates` would show
-/// it: named devices once each at their best, and no more than
-/// `MAX_HEARD`, the last in the list giving way.
+/// it: each device once, and no more than `MAX_HEARD`, the last in the
+/// list giving way. A module may name itself in one packet and offer the
+/// service in another, so the packets of one address are put together; a
+/// nameless one is kept only while it offers the service, for its name to
+/// join it.
 pub fn hear(heard: &mut Vec<Found>, found: Found) {
-    if found.name.is_empty() {
-        return;
-    }
-    let slot = match heard.iter().position(|f| f.address == found.address) {
-        Some(same) => same,
-        None if heard.len() < MAX_HEARD => {
-            heard.push(found);
-            return;
+    match heard.iter().position(|f| f.address == found.address) {
+        Some(same) => heard[same].join(found),
+        None if found.name.is_empty() && !found.service => {}
+        None if heard.len() < MAX_HEARD => heard.push(found),
+        None => {
+            let worst = heard.iter().enumerate().max_by_key(|(_, f)| f.rank());
+            if let Some((last, kept)) = worst {
+                if found.rank() < kept.rank() {
+                    heard[last] = found;
+                }
+            }
         }
-        None => match heard.iter().enumerate().max_by_key(|(_, f)| f.rank()) {
-            Some((last, _)) => last,
-            None => return,
-        },
-    };
-    if found.rank() < heard[slot].rank() {
-        heard[slot] = found;
     }
 }
 
@@ -288,7 +298,8 @@ mod tests {
             hear(&mut heard, found("Phone", "01", rssi, false));
         }
         hear(&mut heard, found("", "02", -30, true));
-        let kept: Vec<_> = heard.iter().map(|f| (f.address.as_str(), f.rssi)).collect();
+        let list = candidates(heard);
+        let kept: Vec<_> = list.iter().map(|f| (f.address.as_str(), f.rssi)).collect();
         assert_eq!(kept, [("01", -50)]);
     }
 
@@ -305,6 +316,40 @@ mod tests {
         assert_eq!(list[0].address, "bms");
         let weakest = list.last().map(|f| f.rssi);
         assert_eq!(weakest, Some(-100 + 21));
+    }
+
+    #[test]
+    fn a_module_that_names_itself_in_one_packet_and_offers_the_service_in_another_is_likely() {
+        // A JK renamed by its owner: FFE0 in the advertisement, the name in
+        // the scan response, in either order.
+        for order in [[0, 1], [1, 0]] {
+            let packets = [
+                found("", "C8:47", -75, true),
+                found("508279G2A001516", "C8:47", -71, false),
+            ];
+            let mut heard = Vec::new();
+            for i in order {
+                hear(&mut heard, packets[i].clone());
+            }
+            let list = candidates(heard);
+            let shown: Vec<_> = list
+                .iter()
+                .map(|f| (f.name.as_str(), f.rssi, f.likely()))
+                .collect();
+            assert_eq!(shown, [("508279G2A001516", -71, true)], "{order:?}");
+        }
+    }
+
+    #[test]
+    fn nameless_devices_with_no_service_take_no_room() {
+        let mut heard = Vec::new();
+        for n in 0..MAX_HEARD {
+            hear(&mut heard, found("", &format!("{n}"), -40, false));
+        }
+        hear(&mut heard, found("Phone", "phone", -90, false));
+        let list = candidates(heard);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].address, "phone");
     }
 
     #[test]

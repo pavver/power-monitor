@@ -390,8 +390,14 @@ mod tests {
     fn a_change_is_taken_from_the_panels_own_page_only() {
         let host = Some("192.168.1.20");
         assert!(same_origin(Some("http://192.168.1.20"), host));
-        assert!(same_origin(None, host), "no Origin: not a browser's page elsewhere");
-        assert!(same_origin(Some("http://192.168.1.20:8080"), Some("192.168.1.20:8080")));
+        assert!(
+            same_origin(None, host),
+            "no Origin: not a browser's page elsewhere"
+        );
+        assert!(same_origin(
+            Some("http://192.168.1.20:8080"),
+            Some("192.168.1.20:8080")
+        ));
         assert!(!same_origin(Some("http://evil.example"), host));
         assert!(!same_origin(Some("http://192.168.1.20.evil.example"), host));
         assert!(!same_origin(Some("null"), host));
