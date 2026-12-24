@@ -105,8 +105,9 @@ impl DeviceInfo {
     }
 }
 
-/// Reads a cell info frame laid out as `layout`.
-pub fn reading(frame: &[u8], layout: Layout) -> Reading {
+/// Reads a cell info frame laid out as `layout`; `None` for a charge over
+/// 100 %, a frame the checksum let through corrupted.
+pub fn reading(frame: &[u8], layout: Layout) -> Option<Reading> {
     // Hardware 11 lists 32 cells instead of 24, moving every later field.
     let shift = match layout {
         Layout::Cells24 => 0,
@@ -120,14 +121,15 @@ pub fn reading(frame: &[u8], layout: Layout) -> Reading {
     let current_ma = i32_at(at(126));
     let power = (u32_at(at(122)) as i32).abs();
     let power_mw = if current_ma < 0 { -power } else { power };
-    Reading {
+    let soc = frame[at(141)];
+    (soc <= 100).then(|| Reading {
         voltage_mv: u32_at(at(118)),
-        soc: frame[at(141)],
+        soc,
         remaining_mah: u32_at(at(142)),
         capacity_mah: u32_at(at(146)),
         current_ma,
         power_mw,
-    }
+    })
 }
 
 /// A zero-padded ASCII field.
@@ -161,7 +163,7 @@ mod tests {
     fn measured(device_frame: &[u8], cells_frame: &[u8]) -> Reading {
         let layout = device(device_frame).layout();
         match receive(cells_frame) {
-            Some(Frame::CellInfo(bytes)) => reading(&bytes, layout),
+            Some(Frame::CellInfo(bytes)) => reading(&bytes, layout).unwrap(),
             other => panic!("not a cell info frame: {other:?}"),
         }
     }
@@ -243,13 +245,26 @@ mod tests {
         let mut frame = CELL_INFO_JK02_32S_V15;
         let current = 126 + 32;
         frame[current..current + 4].copy_from_slice(&(-31_881_i32).to_le_bytes());
-        let discharge = reading(&frame, Layout::Cells32);
+        let discharge = reading(&frame, Layout::Cells32).unwrap();
         assert_eq!(
             (discharge.current_ma, discharge.power_mw),
             (-31_881, -1_696_842)
         );
         frame[current..current + 4].copy_from_slice(&0_i32.to_le_bytes());
-        assert_eq!(reading(&frame, Layout::Cells32).power_mw, 1_696_842);
+        assert_eq!(
+            reading(&frame, Layout::Cells32).unwrap().power_mw,
+            1_696_842
+        );
+    }
+
+    #[test]
+    fn a_frame_past_its_checksum_with_a_charge_over_100_is_no_reading() {
+        // An 8-bit sum lets about one noisy frame in 256 through.
+        let mut frame = CELL_INFO_JK02_32S_V15;
+        frame[141 + 32] = 180;
+        assert_eq!(reading(&frame, Layout::Cells32), None);
+        frame[141 + 32] = 100;
+        assert_eq!(reading(&frame, Layout::Cells32).map(|r| r.soc), Some(100));
     }
 
     #[test]

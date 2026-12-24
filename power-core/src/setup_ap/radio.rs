@@ -55,6 +55,16 @@ pub fn rescan_due(heard: bool, join_failed: bool, last_scan_age: Option<Duration
     (!heard || join_failed) && last_scan_age.is_none_or(|age| age >= RESCAN_AFTER)
 }
 
+/// How often the saved network is tried while no scan hears it.
+const BLIND_JOIN_EVERY: Duration = Duration::from_secs(10 * 60);
+
+/// Whether to try the saved network though no scan heard it (a hidden
+/// network never shows), the last such try `since` ago (`None`: never).
+/// Not every check: each try takes the radio off the setup network's phones.
+pub fn blind_join_due(since: Option<Duration>) -> bool {
+    since.is_none_or(|age| age >= BLIND_JOIN_EVERY)
+}
+
 /// What to do with the setup network on a check of the link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupApStep {
@@ -109,6 +119,15 @@ mod tests {
             ap("", -30, 3),
             ap("Cafe", -50, 1),
         ]
+    }
+
+    #[test]
+    fn a_network_not_heard_is_still_tried_now_and_then() {
+        // A hidden network never shows in a scan.
+        let min = |m: u64| Some(Duration::from_secs(60 * m));
+        assert!(blind_join_due(None), "never tried");
+        assert!(!blind_join_due(min(9)));
+        assert!(blind_join_due(min(10)));
     }
 
     #[test]

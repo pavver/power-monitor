@@ -92,6 +92,8 @@ struct Radio {
     seen: Vec<Seen>,
     /// The last join of the saved network, aimed by that scan, failed.
     join_failed: bool,
+    /// The last try of the saved network when no scan heard it.
+    blind_join: Option<Instant>,
     /// Until when the saved network is left alone: the owner asked for the
     /// setup network (`ask_for_setup`) and has not chosen a network since.
     setup_asked_until: Option<Instant>,
@@ -131,6 +133,7 @@ pub fn start(
         last_scan: None,
         seen: Vec::new(),
         join_failed: false,
+        blind_join: None,
         setup_asked_until: SETUP_ASKED
             .load(Ordering::Relaxed)
             .then(|| Instant::now() + reset::SETUP_ASKED_FOR),
@@ -406,7 +409,10 @@ impl Radio {
         }
         let heard = self.heard(saved.ssid());
         if self.setup_ap && !heard {
-            return;
+            if !radio::blind_join_due(self.blind_join.map(|at| at.elapsed())) {
+                return;
+            }
+            self.blind_join = Some(Instant::now());
         }
         if self.aim_station(&saved).is_ok() {
             let joined = self.connect(&saved);
@@ -445,7 +451,10 @@ impl Radio {
             return Err(error);
         }
         self.setup_ap = true;
-        offer_portal_uri(self.wifi.wifi().ap_netif())?;
+        // Not fatal: without it phones still reach the page through DNS.
+        if let Err(error) = offer_portal_uri(self.wifi.wifi().ap_netif()) {
+            log::warn!("setup access point: portal address not offered: {error:#}");
+        }
         log::info!(
             "setup access point {} on channel {channel} at {}",
             setup_login().ssid,

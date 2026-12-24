@@ -122,7 +122,9 @@ fn jk_pb(line: &mut Line, found: &mut Found) -> Result<Reading, String> {
         .as_ref()
         .map_or(Layout::Cells32, |device| device.layout());
     match frame {
-        Frame::CellInfo(bytes) => Ok(jk::reading(&bytes, layout)),
+        Frame::CellInfo(bytes) => {
+            jk::reading(&bytes, layout).ok_or_else(|| "BMS надіслала пошкоджений кадр".into())
+        }
         _ => Err("BMS відповіла не тим кадром".into()),
     }
 }
@@ -314,8 +316,9 @@ impl State {
                 // A pack moved or gone: look along the bus again.
                 self.found.misses = self.found.misses.saturating_add(1);
                 if self.found.misses >= FORGET_ADDRESS_AFTER {
-                    self.found.address = None;
-                    self.found.misses = 0;
+                    // Whatever answers next may be another pack: its
+                    // device info is asked again.
+                    self.found = Found::default();
                 }
                 self.error = Some(error);
             }

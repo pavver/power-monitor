@@ -38,7 +38,7 @@ impl Driver for Jk {
 
     async fn next(_: &mut BLEClient, link: &mut Link) -> Result<Option<Reading>, String> {
         Ok(wait_for(&link.frames, |frame| match frame {
-            Frame::CellInfo(bytes) => Some(jk::reading(&bytes, link.layout)),
+            Frame::CellInfo(bytes) => jk::reading(&bytes, link.layout),
             _ => None,
         }))
     }

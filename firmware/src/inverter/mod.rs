@@ -160,6 +160,9 @@ impl Inverter {
             Err(error) => {
                 self.shared
                     .update(|state| state.error = Some(error.to_string()));
+                // With one model built in, the search returns at once:
+                // without a pause the thread would spin.
+                std::thread::sleep(POLL);
                 return false;
             }
         };

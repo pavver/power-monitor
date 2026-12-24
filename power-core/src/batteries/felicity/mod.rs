@@ -315,7 +315,7 @@ pub fn reading(json: &[u8]) -> Option<Reading> {
     let voltage_mv = u32::try_from(at(&raw.batt, 0, 0)?)
         .ok()
         .filter(|&mv| mv > 0)?;
-    let current_ma = i32::try_from(at(&raw.batt, 1, 0)? * 100).ok()?;
+    let current_ma = i32::try_from(at(&raw.batt, 1, 0)?.checked_mul(100)?).ok()?;
     let soc = u8::try_from(at(&raw.soc, 0, 0)? / 100)
         .ok()
         .filter(|&soc| soc <= 100)?;
