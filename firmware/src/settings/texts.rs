@@ -84,12 +84,15 @@ impl Settings {
         }
         let mut tmpls = writing(&self.templates);
         if !tmpls.contains(name) {
-            if let Err(e) = tmpls.add(name) {
+            // Stored first, then held: a write that fails changes nothing.
+            let mut grown = tmpls.clone();
+            if let Err(e) = grown.add(name) {
                 return Ok(Err(e));
             }
             let tpl = held(&self.tpl);
             tpl.set_str(name, text)?;
-            tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
+            tpl.set_str(NAMES_KEY, &grown.to_stored())?;
+            *tmpls = grown;
         } else {
             let tpl = held(&self.tpl);
             tpl.set_str(name, text)?;
@@ -122,9 +125,11 @@ impl Settings {
         drop(tmpls);
 
         let mut tmpls = writing(&self.templates);
-        tmpls.remove(name);
+        let mut shrunk = tmpls.clone();
+        shrunk.remove(name);
         let tpl = held(&self.tpl);
-        tpl.set_str(NAMES_KEY, &tmpls.to_stored())?;
+        tpl.set_str(NAMES_KEY, &shrunk.to_stored())?;
+        *tmpls = shrunk;
         // The list of names says what exists: a text left behind is unread.
         if let Err(error) = tpl.remove(name) {
             log::warn!("texts: the deleted template's text stays in NVS: {error}");
@@ -140,10 +145,11 @@ impl Settings {
     /// Returns the current automations and generation counter.
     #[cfg(feature = "telegram")]
     pub fn automations_with_gen(&self) -> (Vec<Automation>, u32) {
-        (
-            current(&self.automations),
-            self.auto_generation.load(Ordering::Relaxed),
-        )
+        // The generation first: a change between the two reads shows as a
+        // new generation on the next call (`change_automations` counts it
+        // while it holds the list).
+        let generation = self.auto_generation.load(Ordering::Acquire);
+        (current(&self.automations), generation)
     }
 
     /// Parses and saves an automation (updating an existing index or adding a new rule).
@@ -164,28 +170,32 @@ impl Settings {
     }
 
     /// Changes the list and, when the change is made, stores the list,
-    /// removes what is left past its end and tells the notifier.
+    /// removes what is left past its end, holds the list and tells the
+    /// notifier. A write that fails leaves the list held as it was.
     fn change_automations(
         &self,
         change: impl FnOnce(&mut Vec<Automation>) -> Result<(), TextsError>,
     ) -> anyhow::Result<Result<(), TextsError>> {
         let mut autos = writing(&self.automations);
         let old_count = autos.len();
-        if let Err(e) = change(&mut autos) {
+        let mut changed = autos.clone();
+        if let Err(e) = change(&mut changed) {
             return Ok(Err(e));
         }
         let nvs = held(&self.auto);
-        nvs.set_u32(N_KEY, autos.len() as u32)?;
-        for (i, a) in autos.iter().enumerate() {
+        // The rules, then their count: one added is read only once whole.
+        for (i, a) in changed.iter().enumerate() {
             nvs.set_str(&format!("a{i}"), &texts::automation_to_form(a))?;
         }
+        nvs.set_u32(N_KEY, changed.len() as u32)?;
         // The count says how many are read: one left past it is unread.
-        for i in autos.len()..old_count {
+        for i in changed.len()..old_count {
             if let Err(error) = nvs.remove(&format!("a{i}")) {
                 log::warn!("texts: automation a{i} past the end stays in NVS: {error}");
             }
         }
-        self.auto_generation.fetch_add(1, Ordering::Relaxed);
+        *autos = changed;
+        self.auto_generation.fetch_add(1, Ordering::Release);
         Ok(Ok(()))
     }
 

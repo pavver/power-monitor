@@ -151,15 +151,18 @@ impl Bms {
 
     /// Reads `saved` from now on; where it is gets looked for if unknown.
     pub fn choose(&self, saved: Option<Saved>) -> Result<(), String> {
+        // Under the lock: a reading of the battery chosen before, taken
+        // meanwhile, is kept or dropped as a whole (see `is_chosen`).
+        let mut state = self.lock();
         self.settings
             .save_felicity(saved)
             .map_err(|e| e.to_string())?;
-        self.update(|state| {
-            state.device = None;
-            state.reading = None;
-            state.error = None;
-            state.failures = 0;
-        });
+        state.device = None;
+        state.reading = None;
+        state.error = None;
+        state.failures = 0;
+        drop(state);
+        self.shared.changed.notify_all();
         Ok(())
     }
 
@@ -264,6 +267,15 @@ impl Bms {
         }
     }
 
+    /// Whether `saved` is still the battery chosen: one forgotten or
+    /// changed meanwhile has its say no more. Asked under the lock, which
+    /// `choose` holds while it saves.
+    fn is_chosen(&self, saved: &Saved) -> bool {
+        self.settings
+            .felicity()
+            .is_some_and(|chosen| chosen.serial == saved.serial)
+    }
+
     fn home_linked(&self) -> bool {
         home_address(&self.status).is_some()
     }
@@ -289,16 +301,17 @@ impl Bms {
                     self.failed(&saved, "за цією адресою інша батарея".into());
                     return;
                 }
-                self.update(|state| {
-                    state.link = Link::Connected;
-                    state.error = None;
-                    state.failures = 0;
-                    state.reading = Some((Instant::now(), reading));
-                    if basic.is_some() {
-                        state.device = basic;
-                    }
-                });
-                self.status.startup().done(Step::Bms);
+                let mut state = self.lock();
+                if !self.is_chosen(&saved) {
+                    return;
+                }
+                state.link = Link::Connected;
+                state.error = None;
+                state.failures = 0;
+                state.reading = Some((Instant::now(), reading));
+                if basic.is_some() {
+                    state.device = basic;
+                }
                 if saved.address != Some(address) {
                     let moved = Saved {
                         address: Some(address),
@@ -308,6 +321,9 @@ impl Bms {
                         log::error!("felicity: saving the address: {error}");
                     }
                 }
+                drop(state);
+                self.shared.changed.notify_all();
+                self.status.startup().done(Step::Bms);
             }
             Err(error) => self.failed(&saved, error),
         }
@@ -315,13 +331,16 @@ impl Bms {
 
     fn failed(&self, saved: &Saved, error: String) {
         log::warn!("felicity {}: {error}", saved.serial);
-        let mut failures = 0;
-        self.update(|state| {
-            state.link = Link::Failed;
-            state.error = Some(error);
-            state.failures += 1;
-            failures = state.failures;
-        });
+        let mut state = self.lock();
+        if !self.is_chosen(saved) {
+            return;
+        }
+        state.link = Link::Failed;
+        state.error = Some(error);
+        state.failures += 1;
+        let failures = state.failures;
+        drop(state);
+        self.shared.changed.notify_all();
         self.status.startup().done(Step::Bms);
         // Not straight back at it; what the page asks for does not wait.
         let pause = if failures > LOST_AFTER {

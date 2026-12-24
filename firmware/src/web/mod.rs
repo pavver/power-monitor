@@ -461,10 +461,15 @@ pub(crate) fn planned_restart(settings: &Settings, status: &Status) {
     restart_soon();
 }
 
-/// Lets the response reach the browser before the reboot.
+/// Lets the response reach the browser before the reboot; short of memory
+/// for that, restarts now.
 fn restart_soon() {
-    thread::spawn(|| {
+    let spawned = thread::Builder::new().spawn(|| {
         thread::sleep(Duration::from_secs(2));
         esp_idf_svc::hal::reset::restart();
     });
+    if let Err(error) = spawned {
+        log::error!("restart thread: {error}");
+        esp_idf_svc::hal::reset::restart();
+    }
 }

@@ -52,6 +52,9 @@ struct State {
     schedule: Schedule,
     error: Option<String>,
     last_contact_ms: Option<u64>,
+    /// Counts the asks from outside (settings, connect, end): a sleep that
+    /// began after the one it saw last does not miss the next.
+    wakes: u32,
 }
 
 #[derive(Clone)]
@@ -68,6 +71,7 @@ impl Remote {
             schedule,
             error: None,
             last_contact_ms: None,
+            wakes: 0,
         };
         let remote = Self {
             shared: Arc::new((Mutex::new(state), Condvar::new())),
@@ -148,18 +152,18 @@ impl Remote {
     /// The settings changed.
     pub fn reconfigure(&self) {
         let enabled = self.settings.remote().enabled;
-        self.update(|state| {
+        self.wake(|state| {
             state.schedule.set_enabled(enabled, now_ms());
             state.error = None;
         });
     }
 
     pub fn connect_now(&self) {
-        self.update(|state| state.schedule.connect_now(now_ms()));
+        self.wake(|state| state.schedule.connect_now(now_ms()));
     }
 
     pub fn end(&self) {
-        self.update(|state| state.schedule.end(now_ms()));
+        self.wake(|state| state.schedule.end(now_ms()));
     }
 
     /// A panic of the remote thread leaves `State` whole: each change of it
@@ -170,23 +174,33 @@ impl Remote {
 
     fn update(&self, change: impl FnOnce(&mut State)) {
         change(&mut self.lock());
+    }
+
+    /// A change from outside the remote thread, which wakes it.
+    fn wake(&self, change: impl FnOnce(&mut State)) {
+        self.update(|state| {
+            change(state);
+            state.wakes = state.wakes.wrapping_add(1);
+        });
         self.shared.1.notify_all();
     }
 
-    /// Sleeps for `ms` (or until woken); `None` sleeps until woken.
-    fn sleep(&self, ms: Option<u64>) {
+    /// Sleeps for `ms` (`None`: for as long as it takes) unless woken since
+    /// `wakes` was seen.
+    fn sleep(&self, ms: Option<u64>, wakes: u32) {
         let state = self.lock();
+        let asleep = |state: &mut State| state.wakes == wakes;
         match ms {
             Some(ms) => drop(
                 self.shared
                     .1
-                    .wait_timeout(state, Duration::from_millis(ms))
+                    .wait_timeout_while(state, Duration::from_millis(ms), asleep)
                     .unwrap_or_else(PoisonError::into_inner),
             ),
             None => drop(
                 self.shared
                     .1
-                    .wait(state)
+                    .wait_while(state, asleep)
                     .unwrap_or_else(PoisonError::into_inner),
             ),
         }
@@ -220,31 +234,37 @@ impl Remote {
     /// What is due now with whom; `None` after sleeping while nothing is,
     /// or while there is no Wi-Fi, and then no session is kept.
     fn next(&self, session: &mut Session) -> Option<(Server, Identity, Due)> {
-        let due = self.lock().schedule.due(now_ms());
+        let (due, wakes) = {
+            let mut state = self.lock();
+            (state.schedule.due(now_ms()), state.wakes)
+        };
         let server = self.settings.remote().active_server().cloned();
         let (Some(server), Due::CheckIn | Due::Poll) = (server, due) else {
             session.client = None;
-            self.sleep(match due {
-                Due::Sleep { ms } => Some(ms),
-                _ => None,
-            });
+            self.sleep(
+                match due {
+                    Due::Sleep { ms } => Some(ms),
+                    _ => None,
+                },
+                wakes,
+            );
             return None;
         };
         if !matches!(self.status.link(), Link::Connected { .. }) {
             session.client = None;
-            self.sleep(Some(NO_WIFI_RETRY_MS));
+            self.sleep(Some(NO_WIFI_RETRY_MS), wakes);
             return None;
         }
         if due == Due::CheckIn && !self.status.startup().may(Step::Server) {
             // Wi-Fi and the BMS first: one connection setting up at a time.
-            self.sleep(Some(STARTUP_LOOK_MS));
+            self.sleep(Some(STARTUP_LOOK_MS), wakes);
             return None;
         }
         match self.settings.identity() {
             Ok(identity) => Some((server, identity, due)),
             Err(error) => {
                 self.record(&Err(format!("не вдалося зберегти ідентифікатор: {error}")));
-                self.sleep(Some(NO_WIFI_RETRY_MS));
+                self.sleep(Some(NO_WIFI_RETRY_MS), wakes);
                 None
             }
         }
@@ -322,7 +342,8 @@ impl Remote {
             session.failures = 0;
             self.update(|state| state.schedule.end(now_ms()));
         } else {
-            self.sleep(Some(FAILED_POLL_RETRY_MS));
+            let wakes = self.lock().wakes;
+            self.sleep(Some(FAILED_POLL_RETRY_MS), wakes);
         }
     }
 

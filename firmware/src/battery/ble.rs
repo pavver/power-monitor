@@ -101,18 +101,21 @@ pub async fn scan(stuck: impl FnOnce()) -> Vec<Found> {
             .start(device, SCAN_MS, |seen, data| {
                 let address = seen.addr();
                 let name = data.name().map(|n| n.to_string()).unwrap_or_default();
-                heard.push(Found {
-                    kind: Kind::by_name(&name),
-                    name,
-                    address: address.to_string().to_uppercase(),
-                    random: matches!(
-                        address.addr_type(),
-                        BLEAddressType::Random | BLEAddressType::RandomID
-                    ),
-                    rssi: seen.rssi(),
-                    service: data.is_advertising_service(&uuid16(bms::SERVICE)),
-                    confirmed: false,
-                });
+                bms::hear(
+                    &mut heard,
+                    Found {
+                        kind: Kind::by_name(&name),
+                        name,
+                        address: address.to_string().to_uppercase(),
+                        random: matches!(
+                            address.addr_type(),
+                            BLEAddressType::Random | BLEAddressType::RandomID
+                        ),
+                        rssi: seen.rssi(),
+                        service: data.is_advertising_service(&uuid16(bms::SERVICE)),
+                        confirmed: false,
+                    },
+                );
                 None::<()>
             }));
         match within(SCAN_LIMIT, search.as_mut()).await {

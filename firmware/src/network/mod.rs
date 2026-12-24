@@ -229,7 +229,7 @@ impl Radio {
                 log::info!("linked and nobody on the setup access point");
                 self.close_setup_ap();
             }
-            SetupApStep::Keep => {}
+            SetupApStep::Keep => self.keep_dns(),
         }
     }
 
@@ -462,11 +462,20 @@ impl Radio {
         );
         self.status
             .set_setup_ap(Some(SetupAp::new(setup_login().ssid)));
-        if !self.dns_running {
-            spawn_dns(SETUP_IP)?;
-            self.dns_running = true;
-        }
+        self.keep_dns();
         Ok(())
+    }
+
+    /// The portal's DNS for as long as the setup network is open; one that
+    /// would not start is tried again on the next look.
+    fn keep_dns(&mut self) {
+        if !self.setup_ap || self.dns_running {
+            return;
+        }
+        match spawn_dns(SETUP_IP) {
+            Ok(()) => self.dns_running = true,
+            Err(error) => log::error!("setup access point: dns: {error:#}"),
+        }
     }
 
     /// The stopped driver started again with the station and the setup

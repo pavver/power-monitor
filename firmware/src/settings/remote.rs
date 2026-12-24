@@ -32,12 +32,13 @@ impl Settings {
         if let Some(identity) = built_in_identity() {
             return Ok(identity);
         }
-        let stored = read(&held(&self.nvs), IDENTITY, |s| {
-            Identity::from_form(s).ok_or(())
-        });
+        // One lock from reading to writing: two threads asking at once on
+        // the first start would each make a secret, and keep different ones.
+        let nvs = held(&self.nvs);
+        let stored = read(&nvs, IDENTITY, |s| Identity::from_form(s).ok_or(()));
         let (identity, changed) = Identity::bound(crate::mac(), stored, &crate::random());
         if changed {
-            self.write(IDENTITY, &identity.to_form())?;
+            nvs.set_str(IDENTITY, &identity.to_form())?;
         }
         Ok(identity)
     }

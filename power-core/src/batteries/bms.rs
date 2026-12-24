@@ -93,13 +93,45 @@ impl Found {
     pub fn likely(&self) -> bool {
         self.service || self.kind.is_some()
     }
+
+    /// Lower comes first in the list: likely BMS, then by signal.
+    fn rank(&self) -> (bool, std::cmp::Reverse<i8>) {
+        (!self.likely(), std::cmp::Reverse(self.rssi))
+    }
+}
+
+/// The most devices one search keeps: a crowded place sends far more
+/// advertisements than the heap holds.
+pub const MAX_HEARD: usize = 32;
+
+/// Adds what a search just heard to `heard`, as `candidates` would show
+/// it: named devices once each at their best, and no more than
+/// `MAX_HEARD`, the last in the list giving way.
+pub fn hear(heard: &mut Vec<Found>, found: Found) {
+    if found.name.is_empty() {
+        return;
+    }
+    let slot = match heard.iter().position(|f| f.address == found.address) {
+        Some(same) => same,
+        None if heard.len() < MAX_HEARD => {
+            heard.push(found);
+            return;
+        }
+        None => match heard.iter().enumerate().max_by_key(|(_, f)| f.rank()) {
+            Some((last, _)) => last,
+            None => return,
+        },
+    };
+    if found.rank() < heard[slot].rank() {
+        heard[slot] = found;
+    }
 }
 
 /// The list the page shows: named devices once each (strongest signal),
 /// likely BMS first, then by signal.
 pub fn candidates(mut found: Vec<Found>) -> Vec<Found> {
     found.retain(|f| !f.name.is_empty());
-    found.sort_by_key(|f| (!f.likely(), std::cmp::Reverse(f.rssi)));
+    found.sort_by_key(Found::rank);
     crate::api::first_of_each(&mut found, |f| f.address.clone());
     found
 }
@@ -247,5 +279,40 @@ mod tests {
         );
         assert_eq!(ask_order(&found("JK-B2A24S", "1", 0, true)), Kind::ALL);
         assert_eq!(ask_order(&found("Battery", "1", 0, true)), Kind::ALL);
+    }
+
+    #[test]
+    fn a_device_heard_again_is_kept_once_at_its_strongest() {
+        let mut heard = Vec::new();
+        for rssi in [-80, -50, -70] {
+            hear(&mut heard, found("Phone", "01", rssi, false));
+        }
+        hear(&mut heard, found("", "02", -30, true));
+        let kept: Vec<_> = heard.iter().map(|f| (f.address.as_str(), f.rssi)).collect();
+        assert_eq!(kept, [("01", -50)]);
+    }
+
+    #[test]
+    fn a_crowded_search_keeps_at_most_max_heard_and_the_bms_among_them() {
+        let mut heard = Vec::new();
+        for n in 0..MAX_HEARD as i8 + 20 {
+            hear(&mut heard, found("Phone", &format!("{n}"), -100 + n, false));
+        }
+        hear(&mut heard, found("JK-B2A24S", "bms", -95, false));
+        hear(&mut heard, found("Phone", "weak", -100, false));
+        assert_eq!(heard.len(), MAX_HEARD);
+        let list = candidates(heard);
+        assert_eq!(list[0].address, "bms");
+        let weakest = list.last().map(|f| f.rssi);
+        assert_eq!(weakest, Some(-100 + 21));
+    }
+
+    #[test]
+    fn a_full_list_keeps_the_devices_heard_first_over_ones_no_better() {
+        let mut heard = Vec::new();
+        for n in 0..=MAX_HEARD {
+            hear(&mut heard, found("Phone", &format!("{n}"), -60, false));
+        }
+        assert!(heard.iter().all(|f| f.address != MAX_HEARD.to_string()));
     }
 }

@@ -28,7 +28,7 @@ const ANSWER: Duration = Duration::from_millis(500);
 const LOST: u32 = 30;
 
 /// What the protocol learned of the BMS and keeps between askings.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Found {
     /// The pack's address on a bus, once one answered.
     address: Option<u8>,
@@ -277,7 +277,8 @@ impl Bms {
         self.shared.update(|state| state.found = Found::default());
         let (mut answered, mut misses) = (false, 0);
         loop {
-            let mut found = std::mem::take(&mut self.shared.lock().found);
+            // A copy: the page goes on seeing the pack while it is asked.
+            let mut found = self.shared.lock().found.clone();
             let outcome = (protocol.ask)(&mut line, &mut found);
             let read = outcome.is_ok();
             self.shared
